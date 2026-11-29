@@ -63,8 +63,9 @@ rider boy/girl and clothes colour).
 
 - The pod speeds up on its own. Hold **Brake** to slow down.
 - Tap **◀ Lean** or **Lean ▶** to take the left or right branch at the next switch
-  (the blue hoop marks the next switch, the glowing blue path shows where you'll go, and a label says which way). The
-  choice stays for every switch until you change it; tap the label to go straight.
+  (the blue hoop marks the next switch, the glowing blue path shows where you'll go, and a label says which way). Each
+  tap moves one step (left, straight, right): from right, ◀ goes straight and ◀ again goes left. The choice stays
+  for every switch until you change it; tapping the label also goes straight.
 - Coin Run: hold **◀ Lean** / **Lean ▶** to lean (the last lean picks the branch at the
   next split) and tap **Jump** to jump.
 - Tap the minimap for the full map. The back gesture closes the map, then returns to the
