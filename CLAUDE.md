@@ -25,6 +25,12 @@ wrapper that shows that file offline.
   at a chosen difficulty 1–15 (same size as that level, a new maze each time). Player
   chooses 2D/3D (default 3D) and traffic on/off (default off). 3D uses 2 floors up to
   20 loops, 3 up to 60, then 4.
+- **Forced descents (fixed 3D levels only):** the fewest down ramps on any route to
+  the finish (`forcedDescents`) must equal `FIXED_DESCENTS[level - 1]`: 0 for levels
+  1–4 (just climb), then 1 for 5–7, 2 for 8–10, 3 for 11–13, 4 for 14–15. The 3D seeds
+  in `FIXED_SEEDS_3D` were picked by `tools/pick-fixed-seeds.js`. **Any change to the
+  maze generator changes the mazes, so rerun that script and paste in the new seeds.**
+  Random mazes and 2D levels have no such rule; random ones get hard from size alone.
 - **AI traffic is coaster trains:** 5–9 cars (`TRAIN_CARS`) spaced `CAR_GAP` apart, so
   a train is 5–10× the player's pod length. Car count is chosen per loop (seeded). A
   train's `edge`/`s` is its front car; `carAt(p, i)` places the others behind it round
@@ -62,6 +68,7 @@ wrapper that shows that file offline.
 - `.github/workflows/build-apk.yml`: builds a debug APK on every push; download it
   from the run's Artifacts.
 - `README.md`: build and install instructions.
+- `tools/pick-fixed-seeds.js`: Node script that checks/picks the fixed 3D level seeds.
 
 ## Code map (inside index.html)
 
@@ -97,7 +104,9 @@ The core half runs in Node without a browser: extract the script, cut it at
 `DOM, RENDERING, GAME`, and eval it. Useful checks after changes:
 
 - generate levels 1–15 in 2D and 3D: no rule violations (`problems`), no clearance
-  problems, every loop reachable from the start and able to reach the finish;
+  problems, every loop reachable from the start and able to reach the finish, and in
+  3D `forcedDescents` equal to `FIXED_DESCENTS` (`node tools/pick-fixed-seeds.js`
+  checks this and prints `ok` for each level that already matches);
 - simulate traffic: zero AI-to-AI contacts (check every car, not just front cars),
   AI never leaves its loop, trains keep top speed unless yielding to the player;
 - run the same scripted ride twice: identical end state (determinism);

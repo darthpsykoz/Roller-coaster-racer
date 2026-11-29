@@ -809,7 +809,27 @@ function validateTrack(nodes) {
 // played at any difficulty 1–15 (same size as that level, new maze each time).
 const LOOPS_PER_LEVEL = 6, MAX_LEVEL = 15;
 let mazeLevel = 1, maze3D = true, traffic = false, randomMaze = false;
-const fixedSeed = (level, three) => level * 1000 + (three ? 3 : 2);
+// Fixed 3D levels are picked so the route to the finish needs a set number of trips
+// back down: none in levels 1–4, then one more every three levels. The seeds below
+// were found by tools/pick-fixed-seeds.js; rerun it whenever the generator changes.
+const FIXED_DESCENTS = [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4];
+const FIXED_SEEDS_3D = [1003, 2003, 300001, 4003, 5003, 600002, 700003, 800010, 900001, 10003, 1100036, 1200028, 1300015, 1400001, 1500012];
+const fixedSeed = (level, three) => three ? FIXED_SEEDS_3D[level - 1] : level * 1000 + 2;
+
+// Fewest down ramps on any route from the start to the finish (0-1 breadth-first search)
+function forcedDescents(t) {
+  const d = new Map([['S', 0]]), dq = ['S'];
+  while (dq.length) {
+    const n = dq.shift();
+    for (const e of t.nodes[n].outs) {
+      const c = d.get(n) + (e.ramp === 'down' ? 1 : 0);
+      if (d.has(e.to) && c >= d.get(e.to)) continue;
+      d.set(e.to, c);
+      if (e.ramp === 'down') dq.push(e.to); else dq.unshift(e.to);
+    }
+  }
+  return d.get('D');
+}
 
 function generateTrack(seed) {
   for (let a = 0; a < 60; a++) {
