@@ -20,18 +20,29 @@ wrapper that shows that file offline.
   connected.
 - **Node rules:** start = 0 in / 1 out, split = 1 in / 2 out, merge = 2 in / 1 out,
   finish = in only. Never more than 3 tracks at a node.
-- **Difficulty:** level N has 10 × N loops. Levels 1–5 are fixed mazes (fixed seeds);
-  level 6+ generates a new maze each time. Player chooses 2D/3D (default 3D) and
-  traffic on/off (default off).
-- **AI pods** never leave their own loop and always run at the player's top speed,
-  evenly spaced, so they never bunch up. The player's start loop never has traffic.
-  AI pods give way to the player at merges; collisions are only ever the player's
-  fault.
+- **Difficulty:** level N has 6 × N loops (`LOOPS_PER_LEVEL`). Levels 1–15 are all
+  fixed mazes (fixed seeds, `fixedSeed`). Separately, the menu offers a **random maze**
+  at a chosen difficulty 1–15 (same size as that level, a new maze each time). Player
+  chooses 2D/3D (default 3D) and traffic on/off (default off). 3D uses 2 floors up to
+  20 loops, 3 up to 60, then 4.
+- **AI traffic is coaster trains:** 5–9 cars (`TRAIN_CARS`) spaced `CAR_GAP` apart, so
+  a train is 5–10× the player's pod length. Car count is chosen per loop (seeded). A
+  train's `edge`/`s` is its front car; `carAt(p, i)` places the others behind it round
+  the loop. Trains never leave their own loop and always run at the player's top
+  speed, evenly spaced with at least `TRAIN_GAP` of free track between them, so they
+  never bunch up. The player's start loop never has traffic. Trains give way to the
+  player at merges (front car only; the driver model subtracts the leader's whole
+  length); collisions are only ever the player's fault, e.g. merging into a passing
+  train's side. A train only interacts with trains on its own loop and the player
+  (`loop.trains`); keep it that way, the all-pairs version was too slow on phones.
 - **Cosmetic track shapes** (vertical loops, horizontal loops, corkscrews, camelbacks,
   inward weaves) sit on loop straights, at least 115 units from any switch, and only
   bend inward or upward so every loop stays inside its own cell box. They change edge
   lengths but never the maze. Each one is checked for 3D clearance and dropped if it
   doesn't fit.
+- **Ramps** are planned flat (`mazePath` uses z = 0) and get their heights after, so a
+  ramp has the same shape on every floor. (Planning in 3D made upper-floor ramps
+  overshoot and fail clearance, which broke every 4-floor maze.)
 - **Maps** (minimap and full map) always show the plain rectangular schematic, not
   the cosmetic shapes. 3D mazes show one panel per floor.
 - **Controls:** throttle is always on; the player only brakes (↓ / Brake button).
@@ -62,28 +73,33 @@ The script has two halves, split at the comment `DOM, RENDERING, GAME`:
    `mazeLinks`, `generateMazeDef`); cosmetic features (`FEAT`, `planFeatures`,
    `loopEdgePts`, `spliceVLoop`, `spliceHLoop`); geometry (`sampleEdge`, `pointAt`);
    track model (`buildTrack`, `validateTrack`, `clearanceProblems`, `generateTrack`);
-   simulation (`PLAYER`, `AI`, `GRAVITY`, `planAhead`, `aiAccel`, `stepWorld`,
-   `updatePlayer`, `findCollision`, `initTraffic`).
-2. **Browser side:** input, three.js scene (`buildWorld3`, `syncScene`, chase camera
+   simulation (`PLAYER`, `AI`, `GRAVITY`, trains `CAR_GAP`/`carAt`, `planAhead`,
+   `aiAccel`, `stepWorld`, `updatePlayer`, `findCollision`, `initTraffic`).
+2. **Browser side:** input, three.js scene (`buildWorld3`, `syncScene`, train cars as
+   instanced meshes in `syncTrains`, chase camera
    `updateCamera` that tucks in through loops), 2D minimap and full map
    (`buildMinimap`, `drawMap`, using each edge's `map` schematic), overlays and level
-   menu (`renderMenu`, `openLevel`, `loadTrack`, `startRide`), and the fixed-step
+   menu (`renderMenu` with the random-maze row, `openLevel(level, seed, random)`,
+   `loadTrack`, `startRide`), and the fixed-step
    game loop.
 
 Coordinates: map x/y with z = height; three.js uses (x, z, y). Track points carry a
 full frame (`ux, uy, uz` = up vector) so loops can go upside down.
 
 Best times are stored in localStorage under keys starting `switchback.maze.v1`
-(the game's old name). Keep that prefix so players don't lose their records.
+(the game's old name). Keep that prefix so players don't lose their records. The key
+also holds the loop count (`L3n18`) and `trains`/`empty`, so times from different
+level sizes or traffic types never mix.
 
 ## Testing
 
 The core half runs in Node without a browser: extract the script, cut it at
 `DOM, RENDERING, GAME`, and eval it. Useful checks after changes:
 
-- generate levels 1–10 in 2D and 3D: no rule violations (`problems`), no clearance
+- generate levels 1–15 in 2D and 3D: no rule violations (`problems`), no clearance
   problems, every loop reachable from the start and able to reach the finish;
-- simulate traffic: zero AI-to-AI contacts, AI never leaves its loop;
+- simulate traffic: zero AI-to-AI contacts (check every car, not just front cars),
+  AI never leaves its loop, trains keep top speed unless yielding to the player;
 - run the same scripted ride twice: identical end state (determinism);
 - scripted rides with traffic: AI must never run into the player from behind.
 

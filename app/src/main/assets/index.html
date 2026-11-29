@@ -100,6 +100,16 @@
   .lvl strong { font-size: 16px; font-weight: 600; }
   .lvl span { font-size: 13px; line-height: 1.35; color: var(--muted); }
   .lvl .rec { color: var(--text); font-variant-numeric: tabular-nums; }
+  .random-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; padding: 10px 12px; border-radius: 12px; border: 2px dashed var(--panel-edge); }
+  .random-label { font-weight: 600; font-size: 16px; flex-basis: 100%; }
+  .stepper { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+  .stepper output { flex: 1; text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stepper button, .random-row .go {
+    padding: 6px 14px; border-radius: 999px; cursor: pointer; border: 2px solid var(--panel-edge);
+    background: transparent; color: var(--text); font: 600 16px "Fredoka", system-ui, sans-serif; min-width: 40px;
+  }
+  .stepper button:disabled { opacity: 0.35; cursor: default; }
+  .random-row .go { background: var(--btn); border-color: var(--btn); color: var(--btn-text); padding: 6px 20px; }
   .tracks[hidden] { display: none; }
   .hint[hidden], .actions:empty { display: none; }
 
@@ -504,13 +514,16 @@ function spliceHLoop(pts, k, side) {
   return [...pts.slice(0, k + 1), ...loop, ...after];
 }
 
-function mazePath(nodes, from, to, vias) {      // plan-view Hermite between two nodes (and optional via points)
-  return resample(sampleEdge({ from, to, via: (vias || []).map(v => [v.x, v.y]) }, nodes), 3);
+// Plan-view Hermite between two nodes (and optional via points). Planned flat (z = 0):
+// heights are set afterwards, and a ramp's shape must not depend on which floor it's on.
+function mazePath(nodes, from, to, vias) {
+  const flat = { [from]: { ...nodes[from], z: 0 }, [to]: { ...nodes[to], z: 0 } };
+  return resample(sampleEdge({ from, to, via: (vias || []).map(v => [v.x, v.y]) }, flat), 3);
 }
 
 function generateMazeDef(level, three, seed) {
   const rng = mulberry32(seed), m = MAZE;
-  const n = 10 * level, d = mazeDims(n, three);
+  const n = LOOPS_PER_LEVEL * level, d = mazeDims(n, three);
   const cells = [], idx = new Map();
   for (let l = 0; l < d.layers; l++) for (let r = 0; r < d.rows; r++) for (let c = 0; c < d.cols; c++) {
     if (cells.length >= n) continue;
@@ -792,9 +805,10 @@ function validateTrack(nodes) {
   return problems;
 }
 
-// Level settings. Levels 1–5 are fixed mazes; from level 6 a new maze is generated each time.
-let mazeLevel = 1, maze3D = true, traffic = false;
-const FIXED_LEVELS = 5;
+// Level settings. Levels 1–15 are fixed mazes (fixed seeds). A random maze can also be
+// played at any difficulty 1–15 (same size as that level, new maze each time).
+const LOOPS_PER_LEVEL = 6, MAX_LEVEL = 15;
+let mazeLevel = 1, maze3D = true, traffic = false, randomMaze = false;
 const fixedSeed = (level, three) => level * 1000 + (three ? 3 : 2);
 
 function generateTrack(seed) {
@@ -829,7 +843,7 @@ const PLAYER = { maxSpeed: 4.5 * UNIT, accel: 65, brake: 260, drag: 4, airDrag: 
 const GRAVITY = 70;
 const MIN_INVERTED = 60;   // ≈ sqrt(g × loop radius): slower than this upside down and you fall
 const KMH = 40 / UNIT;                 // speed 1 shows as 40 km/h
-const AI = { a: 50, b: 140, s0: 14, T: 0.8, horizon: 650 };   // looks far enough ahead to give way safely at top speed
+const AI = { a: 50, b: 140, s0: 14, T: 0.8, horizon: 950, free: 600 };   // far enough ahead to give way safely at top speed, plus a train's length
 
 let track = null;
 let pods = [];          // AI pods
@@ -838,9 +852,27 @@ let nextPodId = 1;
 let spawners = [];
 let maxAI = 20;
 
+// AI traffic runs as coaster trains: several cars coupled behind the front car,
+// 5–10 times as long as your pod. A train's (edge, s) is its front car; the
+// other cars follow it round the same loop, CAR_GAP apart.
+const CAR_GAP = 32;
+const TRAIN_CARS = [5, 9];             // cars per train (min, max), chosen per loop
+const TRAIN_GAP = 700;                 // free track kept between trains on one loop
+
 function makePlayer() {
   return { id: 0, player: true, edge: track.start.outs[0], s: 0, v: 0, tilt: 0, bank: 0, trail: [], finished: false,
-           fell: null, tookSwitch: false };
+           fell: null, tookSwitch: false, len: POD_LEN, cars: 1 };
+}
+
+// Where car i of pod p is (0 = front car). Cars behind the front wrap round its loop.
+function carAt(p, i) {
+  if (i === 0) return { edge: p.edge, s: p.s };
+  const L = p.loop;
+  let d = L.off.get(p.edge) + p.s - i * CAR_GAP;
+  d = ((d % L.len) + L.len) % L.len;
+  for (const e of L.cyc) { if (d < e.length) return { edge: e, s: d }; d -= e.length; }
+  const e = L.cyc[L.cyc.length - 1];
+  return { edge: e, s: e.length };
 }
 
 // Deterministic randomness: same seed, same traffic, every time
@@ -852,8 +884,9 @@ function hash01(a, b, c) {
   return (h >>> 0) / 4294967296;
 }
 
-function spawnAI(edge, s, vDes) {
-  pods.push({ id: nextPodId++, player: false, edge, s, v: vDes, vDes, choices: new Map(), gone: false });
+function spawnAI(edge, s, vDes, loop, cars) {
+  pods.push({ id: nextPodId++, player: false, edge, s, v: vDes, vDes, choices: new Map(), gone: false,
+              loop, cars, len: (cars - 1) * CAR_GAP + POD_LEN });
 }
 
 function chooseBranch(node, tilt) {
@@ -899,6 +932,8 @@ function planAhead(p) {
   }
 }
 
+// Gaps are measured front to front, so the leader's own length (a whole train,
+// or one pod) is taken off before the driver model sees them.
 function aiAccel(p, everyone) {
   let gap = Infinity, leadV = 0;
   for (const q of everyone) {
@@ -906,7 +941,7 @@ function aiAccel(p, everyone) {
     const rd = p.routeD.get(q.edge);
     if (rd !== undefined) {
       const g = rd + q.s;
-      if (g > 0 && g < gap) { gap = g; leadV = q.v; }
+      if (g > 0 && g - q.len < gap) { gap = g - q.len; leadV = q.v; }
       continue;
     }
     // Just past a switch the two branches still overlap for `clear` units,
@@ -916,7 +951,7 @@ function aiAccel(p, everyone) {
       const dSplit = p.edge.from === qn.id ? -p.s : p.nodeD.get(qn.id);
       if (dSplit !== undefined) {
         const g = dSplit + q.s;
-        if (g > 0) { if (g < gap) { gap = g; leadV = q.v; } continue; }
+        if (g > 0) { if (g - q.len < gap) { gap = g - q.len; leadV = q.v; } continue; }
       }
     }
     // I'm in a switch zone and q is behind me through it: q waits for me, never the other way
@@ -928,7 +963,7 @@ function aiAccel(p, everyone) {
       if (dq === undefined) continue;
       if (dq < dp || (dq === dp && q.id < p.id)) {
         const g = dp - dq;
-        if (g < gap) { gap = g; leadV = q.v; }
+        if (g - q.len < gap) { gap = g - q.len; leadV = q.v; }
       }
       break;
     }
@@ -936,11 +971,12 @@ function aiAccel(p, everyone) {
   const v = p.v, v0 = p.vDes;
   let acc = AI.a * (1 - Math.pow(v / v0, 4));
   if (gap < Infinity) {
-    const s = gap - POD_LEN;
+    const s = gap;
     if (s <= 3) return -Infinity;
     const dv = v - leadV;
     const sStar = AI.s0 + Math.max(0, v * AI.T + v * dv / (2 * Math.sqrt(AI.a * AI.b)));
-    acc -= AI.a * (sStar / s) ** 2;
+    // fades to zero at AI.free, so evenly spaced trains keep exactly the top speed
+    acc -= AI.a * Math.max(0, (sStar / s) ** 2 - (sStar / AI.free) ** 2);
   }
   return Math.max(acc, -600);
 }
@@ -997,7 +1033,8 @@ function updateSpawns(dt) {
 function stepWorld(dt, playerInput) {
   const everyone = playerInput ? [player, ...pods] : pods;
   for (const p of everyone) planAhead(p);
-  const accs = pods.map(p => aiAccel(p, everyone));
+  // A train only ever meets trains on its own loop (loops share no nodes) and the player
+  const accs = pods.map(p => aiAccel(p, playerInput ? [player, ...p.loop.trains] : p.loop.trains));
   pods.forEach((p, i) => {
     const a = accs[i];
     p.v = a === -Infinity ? 0 : clamp(p.v + a * dt, 0, p.vDes * 1.05);
@@ -1007,14 +1044,22 @@ function stepWorld(dt, playerInput) {
   updateSpawns(dt);
 }
 
+function carCircles(c, out) {
+  const pt = pointAt(c.edge, c.s), h = POD_LEN / 4;
+  out.push({ x: pt.x + pt.fx * h, y: pt.y + pt.fy * h, z: pt.z + pt.fz * h }, { x: pt.x - pt.fx * h, y: pt.y - pt.fy * h, z: pt.z - pt.fz * h });
+  return out;
+}
 function podCircles(p) {
-  const pt = pointAt(p.edge, p.s), h = POD_LEN / 4;
-  return [{ x: pt.x + pt.fx * h, y: pt.y + pt.fy * h, z: pt.z + pt.fz * h }, { x: pt.x - pt.fx * h, y: pt.y - pt.fy * h, z: pt.z - pt.fz * h }];
+  const out = [];
+  for (let i = 0; i < p.cars; i++) carCircles(carAt(p, i), out);
+  return out;
 }
 
 function findCollision(a) {
-  const ca = podCircles(a);
+  const ca = podCircles(a), pa = pointAt(a.edge, a.s);
   for (const q of pods) {
+    const pq = pointAt(q.edge, q.s);   // quick reject: too far from the front car for any car to touch
+    if (Math.hypot(pa.x - pq.x, pa.y - pq.y, pa.z - pq.z) > q.len + a.len + 30) continue;
     const cb = podCircles(q);
     for (const u of ca) for (const w of cb) {
       if (Math.hypot(u.x - w.x, u.y - w.y, u.z - w.z) < 14) return q;
@@ -1042,10 +1087,10 @@ function trackLoops() {
   return loops;
 }
 
-const TRAFFIC_SPACING = 1200;   // world units of loop per AI pod: lower = busier
+const TRAFFIC_SPACING = 1200;   // world units of loop per AI train: lower = busier
 
-// Puts every AI pod in exactly the same starting state for this maze. Pods on a loop
-// are evenly spaced and all move at the same speed, so they never bunch up.
+// Puts every AI train in exactly the same starting state for this maze. Trains on a loop
+// are the same length, evenly spaced and all move at the same speed, so they never bunch up.
 // Your starting loop is always free of traffic.
 function initTraffic(seed) {
   simRng = mulberry32(seed * 7919 + 17);
@@ -1056,12 +1101,20 @@ function initTraffic(seed) {
     const startEdge = track.start.outs[0], startCell = track.nodes[startEdge.to].outs.find(o => o.kind === 'loop').cell;
     for (const cyc of trackLoops()) {
       if (cyc[0].cell === startCell) continue;
-      const len = cyc.reduce((a, e) => a + e.length, 0);
-      const k = Math.max(1, Math.round(len / TRAFFIC_SPACING)), offset = simRng() * len;
+      const off = new Map();
+      let len = 0;
+      for (const e of cyc) { off.set(e, len); len += e.length; }
+      const loop = { cyc, off, len, trains: [] };
+      const cars = TRAIN_CARS[0] + Math.floor(simRng() * (TRAIN_CARS[1] - TRAIN_CARS[0] + 1));
+      const trainLen = (cars - 1) * CAR_GAP + POD_LEN;
+      let k = Math.max(1, Math.round(len / TRAFFIC_SPACING));
+      while (k > 1 && len / k - trainLen < TRAIN_GAP) k--;
+      const offset = simRng() * len;
       for (let i = 0; i < k; i++) {
         let d = (offset + i * len / k) % len, e = cyc[0];
         for (const c of cyc) { if (d < c.length) { e = c; break; } d -= c.length; }
-        spawnAI(e, d, PLAYER.maxSpeed);
+        spawnAI(e, d, PLAYER.maxSpeed, loop, cars);
+        loop.trains.push(pods[pods.length - 1]);
       }
     }
   }
@@ -1220,7 +1273,6 @@ function stripMesh(out, mat) {
 }
 
 let world3 = null;
-const podMeshes = new Map();
 function makePodMesh(isPlayer) {
   const g = new THREE.Group();
   const body = new THREE.Mesh(GEO.ellipsoid, isPlayer ? MAT.pod : MAT.ai);
@@ -1240,7 +1292,6 @@ function disposeWorld3() {
     if (o.geometry && !Object.values(GEO).includes(o.geometry)) o.geometry.dispose();
     if (o.material && o.material !== MAT.glow && !Object.values(MAT).includes(o.material)) o.material.dispose();
   });
-  podMeshes.clear();
   world3 = null;
 }
 
@@ -1355,13 +1406,50 @@ function placePod(entry, p, isPlayer) {
   return pt;
 }
 
-function syncScene() {
-  for (const q of pods) {
-    let m = podMeshes.get(q.id);
-    if (!m) { m = makePodMesh(false); podMeshes.set(q.id, m); }
-    placePod(m, q, false);
+// AI trains: every car of every train drawn as instances (body, seat back, shadow),
+// so big levels with over a thousand cars stay cheap. Cars out in the fog are skipped.
+const CAR_PARTS = [
+  { key: 'body', mat: 'ai', geo: 'ellipsoid', off: [0, 8, 0], scale: [13, 5.5, 7.8] },
+  { key: 'seat', mat: 'aiDark', geo: 'ellipsoid', off: [-4, 12, 0], scale: [3.5, 4.8, 6.6] },
+  { key: 'shadow', mat: 'shadow', geo: 'shadow', off: [0, 2.2, 0], scale: [1, 1, 1] },
+];
+const bX = new THREE.Vector3(), bY = new THREE.Vector3(), bZ = new THREE.Vector3();
+function trainMeshes(cars) {
+  if (world3.trains && world3.trains.cap >= cars) return world3.trains;
+  if (world3.trains) for (const part of CAR_PARTS) world3.group.remove(world3.trains[part.key]);
+  const t = { cap: Math.max(64, cars) };
+  for (const part of CAR_PARTS) {
+    const m = new THREE.InstancedMesh(GEO[part.geo], MAT[part.mat], t.cap);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false;   // instances are spread over the whole maze
+    t[part.key] = m; world3.group.add(m);
   }
-  for (const [id, m] of podMeshes) if (!pods.some(q => q.id === id)) { world3.group.remove(m.g, m.shadow); podMeshes.delete(id); }
+  return (world3.trains = t);
+}
+function syncTrains() {
+  const total = pods.reduce((a, q) => a + q.cars, 0), t = trainMeshes(total);
+  const far2 = (scene.fog.far + 200) ** 2, cp = camera3.position;
+  let n = 0;
+  for (const q of pods) for (let i = 0; i < q.cars; i++) {
+    const c = carAt(q, i), pt = pointAt(c.edge, c.s);
+    const dx = pt.x - cp.x, dy = pt.z - cp.y, dz = pt.y - cp.z;
+    if (dx * dx + dy * dy + dz * dz > far2) continue;
+    const fr = frameAt(pt);
+    for (const part of CAR_PARTS) {
+      const [of, ou, or] = part.off, [sf, su, sr] = part.scale;
+      tmpM.makeBasis(bX.copy(fr.f).multiplyScalar(sf), bY.copy(fr.up).multiplyScalar(su), bZ.copy(fr.right).multiplyScalar(sr));
+      tmpM.setPosition(pt.x + fr.f.x * of + fr.up.x * ou + fr.right.x * or,
+                       pt.z + fr.f.y * of + fr.up.y * ou + fr.right.y * or,
+                       pt.y + fr.f.z * of + fr.up.z * ou + fr.right.z * or);
+      t[part.key].setMatrixAt(n, tmpM);
+    }
+    n++;
+  }
+  for (const part of CAR_PARTS) { t[part.key].count = n; t[part.key].instanceMatrix.needsUpdate = true; }
+}
+
+function syncScene() {
+  syncTrains();
   world3.player.g.visible = world3.player.shadow.visible = state !== 'crashed';
   placePod(world3.player, player, true);
 
@@ -1548,6 +1636,7 @@ function drawStations(floor) {
 
 // Where a pod sits on the plain map schematic (proportionally along its edge)
 const mapPoint = p => pointAt(p.edge.map, p.s * p.edge.map.length / p.edge.length);
+function drawTrain2D(q) { for (let i = 0; i < q.cars; i++) drawPod2D(carAt(q, i), false); }
 function drawPod2D(p, isPlayer) {
   const pt = mapPoint(p);
   ctx.save();
@@ -1618,7 +1707,7 @@ function drawMap(now) {
       ctx.beginPath(); ctx.moveTo(n.x, n.y - 13); ctx.lineTo(n.x + 13, n.y); ctx.lineTo(n.x, n.y + 13); ctx.lineTo(n.x - 13, n.y); ctx.closePath(); ctx.stroke();
     }
     if (track.start.layer === f || track.finish.layer === f) drawStations(f);
-    for (const q of pods) if (q.edge.layer === f) drawPod2D(q, false);
+    for (const q of pods) if (q.edge.layer === f) drawTrain2D(q);
     if (state !== 'crashed' && floorAt(pz) === f) drawPod2D(player, true);
     if (L > 1) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1639,7 +1728,10 @@ function drawMinimap() {
   ctx.drawImage(mm.floors[f], mm.x, mm.y, mm.w, mm.h);
   const toM = (x, y) => [mm.x + (x - bounds.minX) * mm.s, mm.y + (y - bounds.minY) * mm.s];
   ctx.fillStyle = C.ai;
-  for (const q of pods) { if (q.edge.layer !== f) continue; const p = mapPoint(q); const [x, y] = toM(p.x, p.y); ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill(); }
+  for (const q of pods) {
+    if (q.edge.layer !== f) continue;
+    for (let i = 0; i < q.cars; i++) { const p = mapPoint(carAt(q, i)); const [x, y] = toM(p.x, p.y); ctx.beginPath(); ctx.arc(x, y, 1.9, 0, Math.PI * 2); ctx.fill(); }
+  }
   if (state !== 'crashed') {
     const p = mapPoint(player); const [x, y] = toM(p.x, p.y);
     ctx.strokeStyle = C.pod; ctx.lineWidth = 2;
@@ -1702,17 +1794,23 @@ function updateParticles(dt) {
 const STEP = 1 / 120;                 // fixed simulation step: same inputs give the same ride
 const COUNTDOWN_STEPS = 3 * 120;
 let state = 'ready', elapsed = 0, countSteps = 0, goUntil = 0, crashTime = 0, best = null, crashReason = 'pod';
-const recordKey = (level, three, sd, withTraffic) => `switchback.maze.v1.${three ? '3d' : '2d'}.L${level}.${sd}.${withTraffic ? 'traffic' : 'empty'}`;
+// Keys keep the old switchback.maze.v1 prefix. The loop count (n6, n12, …) and 'trains' are
+// part of the key because 6-loop levels and train traffic make different rides from the
+// old 10-loop levels with single-pod traffic, so those old times aren't comparable.
+const recordKey = (level, three, sd, withTraffic) =>
+  `switchback.maze.v1.${three ? '3d' : '2d'}.L${level}n${level * LOOPS_PER_LEVEL}.${sd}.${withTraffic ? 'trains' : 'empty'}`;
 const bestKey = () => recordKey(mazeLevel, maze3D, seed, traffic);
 function loadRecord(k) { try { const v = parseFloat(localStorage.getItem(k)); return isFinite(v) ? v : null; } catch (_) { return null; } }
 function loadBest() { return loadRecord(bestKey()); }
 function saveBest(v) { try { localStorage.setItem(bestKey(), String(v)); } catch (_) {} }
-const randomSeed = () => 1 + Math.floor(Math.random() * 99999);
+const randomSeed = () => 1 + Math.floor(Math.random() * 99999);   // menu only, never in the simulation
+let randomLevel = 1;                  // difficulty picked for random mazes
 
 const controlsText = coarse
-  ? 'You speed up on your own; hold Brake to slow down. Tap a Lean button to take the left or right branch at the next switch (the gold hoop shows it, and the glowing track shows where you’ll go). Red diamonds mark merges where traffic joins. Tap the minimap for the full map.'
-  : 'You speed up on your own; hold ↓ to brake. Tap ← or → to take the left or right branch at the next switch (the gold hoop shows it, and the glowing track shows where you’ll go); ↑ straightens. Red diamonds mark merges where traffic joins. M shows the full map.';
-const levelInfo = () => `${mazeLevel * 10} loops, ${maze3D ? `${track ? track.layers : ''} floors`.trim() : 'flat'}, ${traffic ? 'with traffic' : 'no traffic'}`;
+  ? 'You speed up on your own; hold Brake to slow down. Tap a Lean button to take the left or right branch at the next switch (the gold hoop shows it, and the glowing track shows where you’ll go). Red diamonds mark merges where trains may be crossing. Tap the minimap for the full map.'
+  : 'You speed up on your own; hold ↓ to brake. Tap ← or → to take the left or right branch at the next switch (the gold hoop shows it, and the glowing track shows where you’ll go); ↑ straightens. Red diamonds mark merges where trains may be crossing. M shows the full map.';
+const levelName = () => randomMaze ? `Random maze, difficulty ${mazeLevel}` : `Level ${mazeLevel}`;
+const levelInfo = () => `${mazeLevel * LOOPS_PER_LEVEL} loops, ${maze3D ? `${track ? track.layers : ''} floors`.trim() : 'flat'}, ${traffic ? 'with traffic' : 'no traffic'}`;
 
 function showOverlay(title, text, actions, opts = {}) {
   ovTitle.textContent = title;
@@ -1752,21 +1850,36 @@ function renderMenu() {
   };
   const grid = document.createElement('div');
   grid.className = 'levels';
-  for (let L = 1; L <= 10; L++) {
+  for (let L = 1; L <= MAX_LEVEL; L++) {
     const b = document.createElement('button');
     b.className = 'lvl';
-    const rec = L <= FIXED_LEVELS ? loadRecord(recordKey(L, maze3D, fixedSeed(L, maze3D), traffic)) : null;
+    const rec = loadRecord(recordKey(L, maze3D, fixedSeed(L, maze3D), traffic));
     b.innerHTML = '<strong></strong><span></span><span class="rec"></span>';
     b.children[0].textContent = `Level ${L}`;
-    b.children[1].textContent = `${L * 10} loops`;
-    b.children[2].textContent = L > FIXED_LEVELS ? 'New maze each time' : rec === null ? 'No time yet' : `Best ${rec.toFixed(2)} s`;
+    b.children[1].textContent = `${L * LOOPS_PER_LEVEL} loops`;
+    b.children[2].textContent = rec === null ? 'No time yet' : `Best ${rec.toFixed(2)} s`;
     b.addEventListener('click', () => openLevel(L));
     grid.appendChild(b);
   }
+  // Random maze at a chosen difficulty: same size as that level, a new maze each time
+  const rnd = document.createElement('div');
+  rnd.className = 'random-row';
+  rnd.innerHTML = '<span class="random-label">Random maze</span><div class="stepper" role="group" aria-label="Random maze difficulty">' +
+    '<button type="button" aria-label="Easier">−</button><output aria-live="polite"></output><button type="button" aria-label="Harder">+</button></div>' +
+    '<button type="button" class="go">Play</button>';
+  const [minus, out, plus] = rnd.children[1].children;
+  const show = () => {
+    out.textContent = `Difficulty ${randomLevel} · ${randomLevel * LOOPS_PER_LEVEL} loops`;
+    minus.disabled = randomLevel <= 1; plus.disabled = randomLevel >= MAX_LEVEL;
+  };
+  minus.addEventListener('click', () => { randomLevel = Math.max(1, randomLevel - 1); show(); });
+  plus.addEventListener('click', () => { randomLevel = Math.min(MAX_LEVEL, randomLevel + 1); show(); });
+  rnd.children[2].addEventListener('click', () => openLevel(randomLevel, randomSeed(), true));
+  show();
   ovTracks.replaceChildren(
     seg('Maze', [[false, '2D'], [true, '3D']], maze3D, v => { maze3D = v; }),
     seg('Traffic', [[false, 'Off'], [true, 'On']], traffic, v => { traffic = v; }),
-    grid);
+    grid, rnd);
 }
 
 function showMenu() {
@@ -1777,31 +1890,34 @@ function showMenu() {
 }
 
 // Building a big maze can take a second, so say so first
-function openLevel(level, newSeed) {
+// A fixed level (1–15), or with random = true a new random maze of that level's size
+function openLevel(level, newSeed, random = false) {
   state = 'building';
-  showOverlay(`Building level ${level}…`, '', []);
+  showOverlay(random ? 'Building a random maze…' : `Building level ${level}…`, '', []);
   setTimeout(() => {
-    mazeLevel = level;
-    loadTrack(newSeed ?? (level <= FIXED_LEVELS ? fixedSeed(level, maze3D) : randomSeed()));
+    mazeLevel = level; randomMaze = random;
+    if (random) randomLevel = level;
+    loadTrack(newSeed ?? (random ? randomSeed() : fixedSeed(level, maze3D)));
   }, 30);
 }
 
 function setTraffic(on) { traffic = on; best = loadBest(); if (track) initTraffic(seed); updateTrackName(); }
 function updateTrackName() {
-  if (track) trackNameEl.textContent = `Level ${mazeLevel}, ${maze3D ? '3D' : '2D'}${traffic ? ', traffic' : ''}`;
+  if (track) trackNameEl.textContent = `${randomMaze ? `Random ${mazeLevel}` : `Level ${mazeLevel}`}, ${maze3D ? '3D' : '2D'}${traffic ? ', trains' : ''}`;
 }
 function showReady() {
-  showOverlay(`Level ${mazeLevel}`, `${levelInfo()}. ${controlsText}`, readyActions(), { hint: HINT });
+  showOverlay(levelName(), `${levelInfo()}. ${controlsText}`, readyActions(), { hint: HINT });
 }
 const readyActions = () => [
   { label: 'Start ride', run: startRide },
-  ...(mazeLevel > FIXED_LEVELS ? [{ label: 'New maze', run: () => openLevel(mazeLevel, randomSeed()) }] : []),
+  ...(randomMaze ? [{ label: 'New maze', run: () => openLevel(mazeLevel, randomSeed(), true) }] : []),
   { label: 'Levels', run: showMenu },
   { label: traffic ? 'Turn traffic off' : 'Turn traffic on', run: () => { setTraffic(!traffic); showReady(); }, cls: 'secondary' },
 ];
 const afterActions = label => [
   { label, run: startRide },
-  { label: `Level ${mazeLevel + 1}`, run: () => openLevel(mazeLevel + 1) },
+  ...(randomMaze ? [{ label: 'New random maze', run: () => openLevel(mazeLevel, randomSeed(), true) }]
+    : mazeLevel < MAX_LEVEL ? [{ label: `Level ${mazeLevel + 1}`, run: () => openLevel(mazeLevel + 1) }] : []),
   { label: 'Levels', run: showMenu },
 ];
 const HINT = 'Enter starts. P toggles traffic, R restarts, T opens the level list.';
@@ -1839,7 +1955,7 @@ function finishRide() {
   state = 'finished';
   const isBest = best === null || elapsed < best - 1e-9;
   if (isBest) { best = elapsed; saveBest(elapsed); }
-  showOverlay(`Level ${mazeLevel} done`, `Your time: ${elapsed.toFixed(2)} s. ` + (isBest ? 'That’s a new best for this maze.' : `Best for this maze: ${best.toFixed(2)} s.`), afterActions('Ride again'), { hint: HINT });
+  showOverlay(`${levelName()} done`, `Your time: ${elapsed.toFixed(2)} s. ` + (isBest ? 'That’s a new best for this maze.' : `Best for this maze: ${best.toFixed(2)} s.`), afterActions('Ride again'), { hint: HINT });
 }
 
 function crash(q, now, reason) {
@@ -1897,7 +2013,7 @@ function loop(now) {
     const why = {
       inverted: `You were too slow upside down and fell off after ${t} s. Carry more speed into loops and corkscrews.`,
       stalled: `You ran out of speed on a steep climb after ${t} s. Come in faster or keep the throttle on.`,
-      pod: `You hit another pod after ${t} s.`,
+      pod: `You hit a train after ${t} s. Trains never leave their loop: wait for a gap before you merge, or brake behind them.`,
     }[crashReason];
     showOverlay('Crashed', why, [{ label: 'Try again', run: startRide }, { label: 'Levels', run: showMenu }], { hint: HINT });
   }
