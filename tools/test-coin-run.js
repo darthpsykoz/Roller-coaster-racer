@@ -50,9 +50,9 @@ function bot(run) {
   return { lean, jump, brake };
 }
 const { RUN } = R;
-function play(seed, secs, useBot = true) {
-  const run = R.newRun(seed);
-  let maxMult = 1, pieces = 0, types = {}, feats = {}, gifts = 0, end = null, minHd = 0, maxHd = 0, drops = 0;
+function play(seed, secs, useBot = true, start = 'classic') {
+  const run = R.newRun(seed, start);
+  let maxMult = 1, maxZ = 0, pieces = 0, types = {}, feats = {}, gifts = 0, end = null, minHd = 0, maxHd = 0, drops = 0;
   const zones = [];
   const check = pc => {
     pieces++; types[pc.type] = (types[pc.type] || 0) + 1;
@@ -64,11 +64,12 @@ function play(seed, secs, useBot = true) {
     for (const [a, b] of ends) {
       const prev = run.pieces[run.pieces.indexOf(pc) - 1], pend = prev && prev.edges[0].pts[prev.edges[0].pts.length - 1];
       if (pend && Math.hypot(a.x - pend.x, a.y - pend.y) > 1e-6) throw new Error('piece does not start where the last one ended');
-      if (Math.abs(a.z - RUN.z) > 1e-6 || Math.abs(b.z - RUN.z) > 1e-6) throw new Error('piece ends off the base height');
+      if (pend && Math.abs(a.z - pend.z) > 1e-6) throw new Error('piece starts at a different height from where the last one ended');
+      if (pc.zone !== 'space' && Math.min(...pc.edges.map(e => Math.min(...e.pts.map(q => q.z)))) < 4) throw new Error('track below the ground');
       if (Math.hypot(b.x - ends[0][1].x, b.y - ends[0][1].y) > 1e-6) throw new Error('split branches do not rejoin');
       if (b.x <= a.x) throw new Error('piece does not move forward');
     }
-    end = ends[0][1];
+    end = ends[0][1]; maxZ = Math.max(maxZ, ...pc.edges[0].pts.map(q => q.z));
     const e0 = pc.edges[0], t = e0.pts[e0.pts.length - 1], q = e0.pts[e0.pts.length - 3], hd = Math.atan2(t.y - q.y, t.x - q.x);
     minHd = Math.min(minHd, hd); maxHd = Math.max(maxHd, hd);
     if (Math.abs(hd) > RUN.maxTurn + 0.05) throw new Error('course heads too far sideways: ' + hd.toFixed(2));
@@ -80,7 +81,7 @@ function play(seed, secs, useBot = true) {
     run.removed.length = 0; run.events.length = 0;
     maxMult = Math.max(maxMult, R.runMult(run.score));
   }
-  return { seed, dead: run.p.dead, t: +run.time.toFixed(2), score: run.score, coins: run.coins, maxMult: +maxMult.toFixed(1), v: Math.round(run.p.v), dist: Math.round(run.p.dist), kept: run.pieces.length, pieces, types, feats, gifts, drops, zones: zones.join('>'), heading: [+minHd.toFixed(2), +maxHd.toFixed(2)] };
+  return { seed, dead: run.p.dead, t: +run.time.toFixed(2), score: run.score, coins: run.coins, maxMult: +maxMult.toFixed(1), v: Math.round(run.p.v), dist: Math.round(run.p.dist), kept: run.pieces.length, pieces, types, feats, gifts, drops, zones: zones.join('>'), maxZ: Math.round(maxZ), heading: [+minHd.toFixed(2), +maxHd.toFixed(2)] };
 }
 // Powers, one at a time, on a fresh run
 function powers() {
@@ -123,6 +124,7 @@ function powers() {
 }
 let fails = 0;
 for (const seed of [1, 2, 3, 42, 777, 2024]) { const r = play(seed, 600); if (r.dead) fails++; console.log(JSON.stringify(r)); }
+for (const start of ['space', 'mountains', 'sea']) { const r = play(5, 400, true, start); if (r.dead) fails++; console.log(JSON.stringify({ start, ...r })); }
 console.log(fails ? `BOT DIED in ${fails} runs` : 'bot survived every run (all obstacles avoidable at every speed)');
 if (fails) process.exitCode = 1;
 // zones follow the coins
@@ -131,6 +133,10 @@ if (fails) process.exitCode = 1;
   for (const c of [0, 0, 0, 120, 120, 120, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000]) {
     run.coins = c; const z = R.runZone(run); if (seen[seen.length - 1] !== z) seen.push(z); }
   const ok = seen.slice(0, 4).join('>') === 'plains>cave>sea>volcano';
+  { const r2 = R.newRun(4, 'space'); r2.zoneI = 0; r2.zonePieces = 0; const z2 = [];
+    for (const c of [0, 0, 0, 150, 150, 150, 250, 250, 250, 350, 350, 350]) { r2.coins = c; const z = R.runZone(r2); if (z2[z2.length - 1] !== z) z2.push(z); }
+    const ok2 = z2[0] === 'space' && z2.length >= 3 && z2.every((z, i) => i === 0 || z !== z2[i - 1]);
+    console.log((ok2 ? 'ok   ' : 'FAIL ') + 'start in space, then a different zone every 100 coins: ' + z2.join('>')); if (!ok2) process.exitCode = 1; }
   console.log((ok ? 'ok   ' : 'FAIL ') + 'zones in order even after a jackpot: ' + seen.join('>')); if (!ok) process.exitCode = 1; }
 for (const [name, ok] of powers()) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) process.exitCode = 1; }
 const a = play(99, 120), b = play(99, 120);

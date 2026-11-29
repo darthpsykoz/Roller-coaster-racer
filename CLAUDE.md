@@ -46,8 +46,14 @@ wrapper that shows that file offline.
   **Zones** by coins collected (`runZone`, every `RUN.zoneCoins`, currently 100 for testing):
   plains, cave (dark, lamps, crystals, arches; headlight on), sea (water at `RUN.waterY`,
   islands, splash dips and loops that start underwater, blue fog when the camera is under
-  water), volcano (lava pools, spires, embers, orange sky), then a zone every
-  `RUN.zoneCoins` shuffled from the seed. Zones advance one step at a time and last at
+  water), volcano (lava pools, spires, embers, orange sky), mountains (snowy peaks, pines;
+  the track climbs and descends between 40 and 800, boulders roll in), space (stars, moon,
+  ringed planet, asteroids, no ground or pillars; the track climbs and dives anywhere
+  between 220 and 1600, meteors fall). The course height `run.pz` carries from piece to
+  piece (`runLocal` base); other zones ease it back to `RUN.z`. **Start** (Coin Run
+  screen, `rollercoasterracer.runstart`): Classic = plains, cave, sea, volcano, then a
+  random zone (from all six) every `RUN.zoneCoins`; or start in a chosen zone, then
+  random. Best score per start (`runBestKey`). Zones advance one step at a time and last at
   least 3 pieces, so a jackpot can't skip one. When a zone is due, track that is still
   far ahead (beyond max(900, 2.5 s)) is rebuilt from the saved generator state
   (`piece.start`) so the zone arrives within seconds instead of after the ~3600 units

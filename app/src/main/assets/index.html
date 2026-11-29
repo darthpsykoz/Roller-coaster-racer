@@ -125,6 +125,9 @@
   .swatches { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
   .swatch { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--panel-edge); cursor: pointer; padding: 0; }
   .swatch[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .seg.wrap { flex-wrap: wrap; }
+  .seg.wrap button { flex: 1 0 26%; padding: 7px 8px; font-size: 14px; }
+  .run-best { font-size: 14px; color: var(--muted); margin: 2px 0 0; }
   .studio { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 6px; font-size: 13px; color: var(--muted); }
   .studio img { width: 44px; height: 44px; border-radius: 9px; }
   .hint[hidden], .actions:empty { display: none; }
@@ -1223,18 +1226,22 @@ const RUN = {
 };
 // Zones by coins collected: plains, then cave, sea and volcano every RUN.zoneCoins coins, then a
 // shuffled zone every RUN.zoneCoins. Each zone but the plains has a falling hazard you dodge by braking.
-const RUN_ZONES = ['plains', 'cave', 'sea', 'volcano'];
-const RUN_DROP = { cave: 'stalactite', sea: 'wave', volcano: 'bomb' };
+const RUN_ZONES = ['plains', 'cave', 'sea', 'volcano'];                          // the classic order
+const RUN_ALL_ZONES = ['plains', 'cave', 'sea', 'volcano', 'mountains', 'space'];  // what can come up later
+const RUN_DROP = { cave: 'stalactite', sea: 'wave', volcano: 'bomb', mountains: 'boulder', space: 'meteor' };
+// Classic: plains, cave, sea, volcano, then random. Or start in a chosen zone, then random.
 function runZone(run) {
   // zones advance one at a time (so a jackpot can't skip one), each lasting at least 3 pieces
   const want = Math.floor(run.coins / RUN.zoneCoins);
   if (want > run.zoneI && run.zonePieces >= 3) { run.zoneI++; run.zonePieces = 0; }
   run.zonePieces++;
-  const i = run.zoneI;
-  if (i < RUN_ZONES.length) return RUN_ZONES[i];
-  const k = i - RUN_ZONES.length;
+  const i = run.zoneI, classic = run.startZone === 'classic';
+  if (classic && i < RUN_ZONES.length) return RUN_ZONES[i];
+  if (!classic && i === 0) return run.startZone;
+  const k = classic ? i - RUN_ZONES.length : i - 1;
   while (run.zoneSeq.length <= k) {
-    const prev = run.zoneSeq.length ? run.zoneSeq[run.zoneSeq.length - 1] : 'volcano', opts = RUN_ZONES.filter(z => z !== prev);
+    const prev = run.zoneSeq.length ? run.zoneSeq[run.zoneSeq.length - 1] : classic ? 'volcano' : run.startZone;
+    const opts = RUN_ALL_ZONES.filter(z => z !== prev);
     run.zoneSeq.push(opts[Math.floor(hash01(run.seed, run.zoneSeq.length, 77) * opts.length)]);
   }
   return run.zoneSeq[k];
@@ -1245,13 +1252,13 @@ const runMult = score => Math.min(RUN.maxMult, Math.log2(2 + score / RUN.speedPt
 const runJumpH = p => { if (p.jump < 0) return 0; const u = p.jump / RUN.jumpT; return 4 * RUN.jumpH * u * (1 - u); };
 const runHeight = p => Math.max(runJumpH(p), p.lift);     // jump arc or fairy flight
 
-// A piece's own frame: integrate heading phi(s) for L units (u forward, v right), height RUN.z + zf(s)
-function runLocal(L, phi, zf, vf) {
+// A piece's own frame: integrate heading phi(s) for L units (u forward, v right), height base + zf(s)
+function runLocal(L, phi, zf, vf, base = RUN.z) {
   const pts = [];
   let u = 0, v = 0;
   for (let s = 0; ; s += 3) {
     const ss = Math.min(s, L);
-    pts.push({ x: u, y: vf ? vf(u) : v, z: RUN.z + (zf ? zf(ss) : 0), so: ss });
+    pts.push({ x: u, y: vf ? vf(u) : v, z: base + (zf ? zf(ss) : 0), so: ss });
     if (ss >= L) break;
     const st = Math.min(3, L - ss), a = phi ? phi(ss + st / 2) : 0;
     u += Math.cos(a) * st; v += Math.sin(a) * st;
@@ -1339,7 +1346,7 @@ function genRunPiece(run) {
   run.last = type;
   const zone = runZone(run);
   const piece = { id: n, type, s0: S0, edges: [], split: type === 'split', zone };
-  piece.start = { px: run.px, py: run.py, hd: run.hd, lastObsS: run.lastObsS, lastObsJump: run.lastObsJump, lastDropS: run.lastDropS,
+  piece.start = { px: run.px, py: run.py, pz: run.pz, hd: run.hd, lastObsS: run.lastObsS, lastObsJump: run.lastObsJump, lastDropS: run.lastDropS,
                   lastGiftS: run.lastGiftS, bonus: run.bonus, last: run.lastBefore };
   const lead = Math.max(80, vs * 1.3);     // obstacle-free run-up before the end (time to pick a branch)
   let dHd = 0, L;
@@ -1359,15 +1366,27 @@ function genRunPiece(run) {
       dHd = target - run.hd;
       phi = s => dHd * smooth01(s / L);
     }
-    if (type !== 'intro' && rng() < 0.45) { const H = 30 + 55 * rng(), m = 1 + Math.floor(rng() * 2); zf = s => H * Math.sin(Math.PI * m * s / L) ** 2; }
-    const e = edge(runLocal(L, phi, zf));
+    // height: mountains climb and descend, space goes anywhere (no ground), other zones ease
+    // back down to the normal height; hills now and then
+    let dz = 0, wave = 0, wk = 1;
+    if (zone === 'space' && type !== 'intro') {
+      dz = run.pz < 220 ? 220 - run.pz + rng() * 300 : (rng() * 2 - 1) * Math.min(0.5 * L, 650);
+      dz = clamp(run.pz + dz, 220, 1600) - run.pz;
+      if (rng() < 0.65) { wave = (50 + 100 * rng()) * (rng() < 0.5 ? -1 : 1); wk = 1 + Math.floor(rng() * 2); }
+    } else if (zone === 'mountains' && type !== 'intro') {
+      dz = clamp(run.pz + (rng() < 0.55 ? 1 : -1) * (0.15 + 0.25 * rng()) * L, 40, 800) - run.pz;
+    } else if (run.pz > RUN.z + 1) dz = -Math.min(run.pz - RUN.z, 0.4 * L);
+    else if (type !== 'intro' && rng() < 0.45) { const H = 30 + 55 * rng(), m = 1 + Math.floor(rng() * 2); wave = H; zf = s => H * Math.sin(Math.PI * m * s / L) ** 2; }
+    if (!zf) zf = s => dz * smooth01(s / L) + wave * Math.sin(Math.PI * s / L) * Math.sin(2 * Math.PI * wk * s / L);
+    run.pz += dz;
+    const e = edge(runLocal(L, phi, zf, null, run.pz - dz));
     if (type === 'intro') { runCoins(e, 160, 6, 0, 10); runCoins(e, 360, 6, 10, 14); runCoins(e, 540, 6, -10, 14); }
     else runFill(run, e, 80, L - lead, vs, true, zone);
   } else if (type === 'split') {
     const D = 200, P = Math.round(clamp(vs * 2.4, 450, 1700) * (0.85 + 0.3 * rng()));
     L = 2 * D + P;
     const shape = u => u < D ? smooth01(u / D) : u > L - D ? smooth01((L - u) / D) : 1;
-    for (const side of [-1, 1]) edge(runLocal(L, null, null, u => side * RUN.branch * shape(u))).side = side;
+    for (const side of [-1, 1]) edge(runLocal(L, null, null, u => side * RUN.branch * shape(u), run.pz)).side = side;
     const bad = rng() < 0.5 ? 0 : 1, good = 1 - bad, hazard = rng() < 0.5 ? 'wall' : 'monster';
     const eb = piece.edges[bad], eg = piece.edges[good], mid = runSAt(eb, D + P / 2);
     if (rng() < 0.6) runCoins(eb, runSAt(eb, D + 20), 6, 0, 10);          // tempting coins before the hazard
@@ -1383,11 +1402,11 @@ function genRunPiece(run) {
     let pts, cork = null, R = 0, loopSo = null;
     if (feat === 'camel') {
       const H = 90 + 45 * rng();
-      pts = runLocal(L, null, x => (x > 180 && x < L - 180 ? H * Math.sin(Math.PI * 2 * (x - 180) / (L - 360)) ** 2 : 0));
+      pts = runLocal(L, null, x => (x > 180 && x < L - 180 ? H * Math.sin(Math.PI * 2 * (x - 180) / (L - 360)) ** 2 : 0), null, run.pz);
     } else if (feat === 'dip' || feat === 'diploop') {
       // a splash dip: down under the sea and back up
-      pts = runLocal(L, null, x => -34 * smooth01((x - 150) / 220) * smooth01((L - 150 - x) / 220));
-    } else pts = runLocal(L);
+      pts = runLocal(L, null, x => -34 * smooth01((x - 150) / 220) * smooth01((L - 150 - x) / 220), null, run.pz);
+    } else pts = runLocal(L, null, null, null, run.pz);
     if (feat === 'bigloop' || feat === 'hloop' || feat === 'diploop') {
       const k = pts.findIndex(p => p.so >= (feat === 'diploop' ? L * 0.5 : L * 0.42)), side = rng() < 0.5 ? -1 : 1;
       // big loops leaning well to one side, so the whole loop (and what's on it) is in view from afar
@@ -1417,9 +1436,9 @@ function genRunPiece(run) {
   run.added.push(piece);
 }
 
-function newRun(seed) {
-  const run = { seed, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
-                px: 0, py: 0, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, secs: 0, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
+function newRun(seed, startZone = 'classic') {
+  const run = { seed, startZone, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
+                px: 0, py: 0, pz: RUN.z, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, secs: 0, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
   run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0,
             powers: { puncher: 0, shooter: 0, fairy: 0 }, brakeT: 0, brakeCool: 0 };
   while (run.genS < RUN.ahead) genRunPiece(run);
@@ -1536,7 +1555,7 @@ function runStep(run, input, dt) {
     const cut = p.cs + Math.max(900, p.v * 2.5), k = run.pieces.findIndex(pc => pc.s0 > cut);
     if (k > run.pieces.indexOf(p.piece)) {
       const st = run.pieces[k].start;
-      Object.assign(run, { px: st.px, py: st.py, hd: st.hd, lastObsS: st.lastObsS, lastObsJump: st.lastObsJump, lastDropS: st.lastDropS,
+      Object.assign(run, { px: st.px, py: st.py, pz: st.pz, hd: st.hd, lastObsS: st.lastObsS, lastObsJump: st.lastObsJump, lastDropS: st.lastDropS,
                            lastGiftS: st.lastGiftS, bonus: st.bonus, last: st.last, genS: run.pieces[k].s0 });
       run.removed.push(...run.pieces.splice(k));
       run.zonePieces = 3;                                     // the zone may change at once
@@ -1623,6 +1642,7 @@ const SFX = (() => {
     shot: t => { tone(t, 'square', 1500, 260, 0.13, 0.10, { lp: 4000 }); hiss(t, 'bandpass', 3000, 900, 0.1, 0.05, 2); },
     whistle: t => tone(t, 'sine', 1500, 420, RUN.dropFall, 0.06, { attack: 0.2 }),   // a bomb or stalactite falling
     rise: t => hiss(t, 'bandpass', 300, 1400, RUN.dropFall, 0.14, 1.2, 0.6),           // a wave rising
+    rumble: t => { hiss(t, 'lowpass', 260, 520, RUN.dropFall, 0.3, 0.8, 0.3); tone(t, 'sine', 55, 70, RUN.dropFall, 0.15, { attack: 0.3, trem: 9 }); },   // a boulder rolling
     boom: t => { tone(t, 'sine', 90, 30, 0.7, 0.5); hiss(t, 'lowpass', 900, 120, 0.8, 0.35, 0.7); },
     crack: t => { hiss(t, 'highpass', 2500, 900, 0.12, 0.3, 0.8); tone(t, 'sine', 160, 60, 0.35, 0.35); },
     crash: t => { hiss(t, 'lowpass', 2400, 140, 0.9, 0.45, 0.8, 0.005); tone(t, 'sine', 110, 35, 0.6, 0.5); tone(t, 'square', 220, 70, 0.4, 0.06, { dist: true }); },
@@ -3246,7 +3266,12 @@ let mode = 'maze';                  // 'maze' | 'run'
 let run = null, runWorld = null;
 const runPress = { jump: false, brake: false };   // pressed since the last step
 const RUN_BEST_KEY = 'switchback.run.v1.best';
-let runBest = loadRecord(RUN_BEST_KEY);
+// Where a run starts: Classic (plains, cave, sea, volcano, then random) or a chosen zone (then random)
+const RUN_STARTS = [['classic', 'Classic'], ['plains', 'Plains'], ['cave', 'Cave'], ['sea', 'Sea'], ['volcano', 'Volcano'], ['mountains', 'Mountains'], ['space', 'Space']];
+let runStart = 'classic';
+try { const v = localStorage.getItem('rollercoasterracer.runstart'); if (RUN_STARTS.some(([k]) => k === v)) runStart = v; } catch (_) {}
+const runBestKey = () => runStart === 'classic' ? RUN_BEST_KEY : `${RUN_BEST_KEY}.${runStart}`;   // a best score per start
+let runBest = loadRecord(runBestKey());
 const UNIT_M = 0.185;               // world units to metres (speed 60 u/s shows as 40 km/h)
 
 /* ----- Your coaster and rider (saved on the device) ----- */
@@ -3315,7 +3340,7 @@ function showTitle() {
     grid.className = 'modes';
     grid.append(
       card('Maze', 'Find your way through one-way loops to the finish. 15 levels and random mazes.', () => { mode = 'maze'; showMenu(); }),
-      card('Coin Run', `An endless ride: grab coins to go faster, jump and lean past obstacles.${runBest ? ` Best: ${runBest}` : ''}`, showRunReady),
+      card('Coin Run', `An endless ride through plains, caves, sea, volcano, mountains and space: grab coins to go faster, jump, lean and brake past obstacles.${loadRecord(RUN_BEST_KEY) ? ` Best: ${loadRecord(RUN_BEST_KEY)}` : ''}`, showRunReady),
       card('Customize', 'Your coaster: size and colour. Your rider: boy or girl, clothes colour.', showGarage));
     const sound = document.createElement('div');
     sound.className = 'seg-row';
@@ -3432,12 +3457,37 @@ function showRunReady() {
   const keys = coarse
     ? 'Hold a Lean button to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. Tap Jump to hop blocks, critters and coins in the air, Brake to slow down.'
     : 'Hold ← or → to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. ↑ or Space jumps over blocks, critters and to reach coins in the air; ↓ brakes.';
-  showOverlay('Coin Run', `Collect coins to go faster: double speed at 1000 points, triple at 2000, ×4 at 4000, and so on. One branch of every split is blocked. Gift boxes hold a power: Puncher (smash obstacles), Shooter (shoots monsters), Jackpot (+500 coins) or Fairy (fly). New zones at 200, 400 and 600 coins: cave, sea, volcano, then a surprise every 200; when a red ring's stalactite or lava bomb starts to fall, or a wave rises, brake (3 s cooldown) to let it land first. ${keys}`,
-    [{ label: 'Start run', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.' });
+  runBest = loadRecord(runBestKey());
+  showOverlay('Coin Run', `Points make you faster (10 per coin, 1 per second). One branch of every split is blocked. Gift boxes hold a power: Puncher (smash obstacles), Shooter (shoots monsters), Jackpot (+500 points) or Fairy (fly). The zone changes every ${RUN.zoneCoins} coins; where a ring marks the track, something falls or rolls in: brake (3 s cooldown) when it starts, to let it land first. ${keys}`,
+    [{ label: 'Start run', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
+      const row = document.createElement('div');
+      row.className = 'seg-row';
+      row.innerHTML = '<span>Start</span><div class="seg wrap" role="group" aria-label="Where the run starts"></div>';
+      const best = document.createElement('p');
+      best.className = 'run-best';
+      const mark = () => {
+        for (const b of row.children[1].children) b.setAttribute('aria-pressed', String(b.dataset.k === runStart));
+        best.textContent = (runStart === 'classic' ? 'Plains, cave, sea, volcano, then a random zone every ' + RUN.zoneCoins + ' coins.' : 'Start here, then a random zone every ' + RUN.zoneCoins + ' coins.') + (runBest !== null ? ` Best: ${runBest}` : '');
+      };
+      for (const [k, label] of RUN_STARTS) {
+        const b = document.createElement('button');
+        b.textContent = label; b.dataset.k = k;
+        b.addEventListener('click', () => {
+          runStart = k;
+          try { localStorage.setItem('rollercoasterracer.runstart', k); } catch (_) {}
+          runBest = loadRecord(runBestKey());
+          resetRun();                     // the scene behind shows where you'll start
+          mark();
+        });
+        row.children[1].appendChild(b);
+      }
+      mark();
+      el.replaceChildren(row, best);
+    } });
 }
 function resetRun() {
   for (const pc of runWorld.pieces.keys()) dropRunPiece(pc);
-  run = newRun(randomSeed());
+  run = newRun(randomSeed(), runStart);
   runPress.jump = false;
   elapsed = 0; particles = []; cam.shake = 0;
   syncRunWorld();
@@ -3474,13 +3524,14 @@ function runSimStep(input, now) {
     const pt = pointAt(run.p.edge, run.p.s);
     explode(pt.x, pt.y, pt.z + 12);
     cam.shake = 1;
-    if (runBest === null || run.score > runBest) { runBest = run.score; try { localStorage.setItem(RUN_BEST_KEY, String(runBest)); } catch (_) {} run.newBest = true; }
+    if (runBest === null || run.score > runBest) { runBest = run.score; try { localStorage.setItem(runBestKey(), String(runBest)); } catch (_) {} run.newBest = true; }
   }
 }
 function showRunOver() {
   const what = { block: 'a block (jump over those)', critter: 'a critter (jump over those)', beam: 'a beam (lean away from those)',
                  wall: 'a wall (pick the other branch)', monster: 'a monster (pick the other branch)',
-                 stalactite: 'a falling stalactite (brake when it starts to fall)', wave: 'a wave (brake when it rises)', bomb: 'a lava bomb (brake when it starts to fall)' }[run.p.dead];
+                 stalactite: 'a falling stalactite (brake when it starts to fall)', wave: 'a wave (brake when it rises)', bomb: 'a lava bomb (brake when it starts to fall)',
+                 boulder: 'a boulder (brake when it starts to roll)', meteor: 'a meteor (brake when it starts to fall)' }[run.p.dead];
   const m = Math.round(run.p.dist * UNIT_M);
   showOverlay('Run over', `You hit ${what}. Score ${run.score} (${run.coins} coins), ${m} m. ` + (run.newBest ? 'That’s a new best!' : `Best: ${runBest}.`),
     [{ label: 'Run again', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter runs again, T goes to the main menu.' });
@@ -3551,6 +3602,11 @@ function runGeometries() {
       ...[0, 1, 2, 3, 4].map(i => paint(new THREE.ConeGeometry(3, 22, 4).rotateZ(-1.3).translate(9, 34, 0).rotateY(i * 1.256), 0x3f9a4a))])),
     pool: runShared(new THREE.CircleGeometry(30, 20).rotateX(-Math.PI / 2)),
     spire: runShared(paint(new THREE.ConeGeometry(18, 90, 6).translate(0, 45, 0), 0x2f2724)),
+    peak: runShared(mergeParts([paint(new THREE.ConeGeometry(360, 900, 7).translate(0, 450, 0), 0x7d7f7a),
+      paint(new THREE.ConeGeometry(150, 380, 7).translate(0, 715, 0), 0xf4f6f8), paint(new THREE.ConeGeometry(240, 500, 6).translate(220, 250, 90), 0x6f7268)])),
+    boulder: runShared(mergeParts([paint(new THREE.IcosahedronGeometry(10, 1).scale(1, 0.85, 1), 0x8a8178), paint(new THREE.IcosahedronGeometry(6, 0).translate(4, 3, 3), 0x6f6760)])),
+    meteor: runShared(mergeParts([paint(new THREE.IcosahedronGeometry(10, 1), 0x2b2b3a), paint(new THREE.IcosahedronGeometry(8, 1).translate(-2.5, 0, 0), 0x9fe8ff)])),
+    asteroid: runShared(mergeParts([paint(new THREE.IcosahedronGeometry(1, 0).scale(1, 0.75, 0.9), 0x6e655c), paint(new THREE.IcosahedronGeometry(0.45, 0).translate(0.6, 0.4, 0.2), 0x857b70)])),
     deadtree: runShared(mergeParts([paint(new THREE.CylinderGeometry(1.4, 2.4, 30, 6).translate(0, 15, 0), 0x3a2e28),
       paint(new THREE.CylinderGeometry(0.6, 1, 14, 5).rotateZ(0.9).translate(5, 24, 0), 0x3a2e28), paint(new THREE.CylinderGeometry(0.6, 1, 12, 5).rotateZ(-0.8).translate(-4, 20, 1), 0x3a2e28)])),
     tie: runShared(tieGeometry()),
@@ -3560,8 +3616,10 @@ function runGeometries() {
 }
 
 /* ----- Coin Run zones: atmosphere, scenery and falling hazards ----- */
-const ZONE_NAME = { plains: 'the Plains', cave: 'the Crystal Cave', sea: 'the Open Sea', volcano: 'the Volcano' };
+const ZONE_NAME = { plains: 'the Plains', cave: 'the Crystal Cave', sea: 'the Open Sea', volcano: 'the Volcano', mountains: 'the Mountains', space: 'Outer Space' };
 const ZONE_ENV = {
+  mountains: { top: 0x3f7fca, horizon: 0xdbe9f3, fog: 0xd3e2ec, near: 1000, far: 4600, sun: 2.2, hemi: 0.6, ground: 0x6c8858, mtn: 1, cloud: 0.8, refl: 1, water: 0, head: 0 },
+  space:     { top: 0x010208, horizon: 0x0a0f2a, fog: 0x03050d, near: 2200, far: 4400, sun: 1.6, hemi: 0.35, ground: 0x000000, mtn: 0, cloud: 0, refl: 0.4, water: 0, head: 0.8, stars: 1, groundOn: 0 },
   cave:    { top: 0x07070c, horizon: 0x1d1826, fog: 0x15111b, near: 120, far: 1500, sun: 0.12, hemi: 0.3, ground: 0x3d3631, mtn: 0, cloud: 0.03, refl: 0.15, water: 0, head: 1 },
   sea:     { top: 0x3f86d4, horizon: 0xd2ebf5, fog: 0xc8e2ee, near: 900, far: 3400, sun: 2.1, hemi: 0.6, ground: 0x2b5566, mtn: 1, cloud: 1, refl: 1, water: 1, head: 0 },
   volcano: { top: 0x2a1212, horizon: 0xd8693a, fog: 0x5c2c22, near: 450, far: 2600, sun: 1.1, hemi: 0.5, ground: 0x2b2320, mtn: 0.5, cloud: 0.3, refl: 0.6, water: 0, head: 0.5 },
@@ -3576,7 +3634,7 @@ function zoneEnv(zone) {
 function applyZoneEnv(dt, snap) {
   const want = zoneEnv(run.p.piece.zone), cur = runWorld.env, k = snap ? 1 : 1 - Math.exp(-dt * 1.2);
   for (const key of ['top', 'horizon', 'fog', 'ground']) cur[key].lerp(lin(want[key]), k);
-  for (const key of ['near', 'far', 'sun', 'hemi', 'mtn', 'cloud', 'refl', 'water', 'head']) cur[key] += (want[key] - cur[key]) * k;
+  for (const key of ['near', 'far', 'sun', 'hemi', 'mtn', 'cloud', 'refl', 'water', 'head', 'stars', 'groundOn']) cur[key] += ((want[key] ?? (key === 'groundOn' ? 1 : 0)) - cur[key]) * k;
   const u = skyMat.uniforms;
   u.top.value.copy(cur.top); u.horizon.value.copy(cur.horizon);
   u.cloud.value.copy(lin(P.cloud)).lerp(cur.horizon, 1 - cur.cloud); u.cloudShade.value.copy(lin(P.cloudShade)).lerp(cur.horizon, 1 - cur.cloud);
@@ -3591,6 +3649,11 @@ function applyZoneEnv(dt, snap) {
   runWorld.groundMat.color.copy(cur.ground);
   runWorld.water.visible = cur.water > 0.01; runWorld.waterMat.opacity = 0.88 * cur.water;
   runWorld.head.intensity = 2.6 * cur.head;
+  // space: stars, a moon ahead and a ringed planet, no ground
+  const sp = runWorld.space, cp = camera3.position;
+  sp.visible = cur.stars > 0.02;
+  if (sp.visible) { sp.position.copy(cp); for (const m of sp.userData.fade) m.opacity = cur.stars; }
+  runWorld.ground.visible = cur.groundOn > 0.5;
   MAT.lava.color.setRGB(1, 0.42 + 0.12 * Math.sin(performance.now() / 300), 0.08);
 }
 
@@ -3635,6 +3698,22 @@ function zoneScenery(pc, G, g, ox, oy) {
       put('island', x, y, RUN.waterY - 6, sc);
       for (let k = 0; k < 1 + Math.floor(rng() * 3); k++) put('palm', x + (rng() - 0.5) * 50 * sc, y + (rng() - 0.5) * 50 * sc, RUN.waterY + 4, 0.8 + rng() * 0.5);
     });
+  } else if (pc.zone === 'mountains') {
+    // snowy peaks close by, pine forests, rocks
+    for (let i = 0; i < per(7); i++) {
+      const pt = pointAt(e0, rng() * L), d = (rng() < 0.5 ? -1 : 1) * (500 + rng() * 1800), x = pt.x - pt.ty * d, y = pt.y + pt.tx * d, sc = 0.7 + rng() * 1.1;
+      if (!runNearTrack(x, y, 380 * sc)) put('peak', x, y, -10, sc, rng() * 6.283, sc * (0.8 + rng() * 0.6));
+    }
+    scatter(per(150), 110, 900, 80, (x, y) => put('conifer', x, y, -1, 0.8 + rng() * 0.8));
+    scatter(per(25), 70, 700, 40, (x, y) => put('boulder', x, y, 2, 0.8 + rng() * 2.5));
+  } else if (pc.zone === 'space') {
+    // asteroids drifting all around the track, above and below
+    for (let i = 0; i < per(45); i++) {
+      const pt = pointAt(e0, rng() * L), d = (rng() < 0.5 ? -1 : 1) * (110 + rng() ** 1.3 * 1400), x = pt.x - pt.ty * d, y = pt.y + pt.tx * d;
+      if (runNearTrack(x, y, 80)) continue;
+      o.position.set(x - ox, pt.z + (rng() - 0.5) * 700, y - oy); o.rotation.set(rng() * 6, rng() * 6, rng() * 6); o.scale.setScalar(6 + rng() ** 2 * 55); o.updateMatrix();
+      (lists.asteroid = lists.asteroid || []).push(o.matrix.clone());
+    }
   } else if (pc.zone === 'volcano') {
     scatter(per(16), 80, 1000, 70, (x, y) => put('pool', x, y, 0.6, 0.7 + rng() * 2.2));
     scatter(per(22), 120, 1300, 60, (x, y) => put('spire', x, y, -2, 0.6 + rng() * 1.2, rng() * 6.283, 0.5 + rng() * 2));
@@ -3643,7 +3722,7 @@ function zoneScenery(pc, G, g, ox, oy) {
     scatter(Math.round(L / 1000 * (rich() ? 190 : 60)), 150, 1000, 110, (x, y) => put(rng() < 0.55 ? 'conifer' : 'broadleaf', x, y, -1, 0.75 + rng() * 0.7));
   }
   const mats = { post: MAT.pillar, bulb: MAT.lamp, halo: MAT.halo, crystal: MAT.crystal, stalagmite: MAT.car, arch: MAT.car, island: MAT.car, palm: MAT.car,
-                 pool: MAT.lava, spire: MAT.car, deadtree: MAT.car, conifer: MAT.tree, broadleaf: MAT.tree };
+                 pool: MAT.lava, spire: MAT.car, deadtree: MAT.car, conifer: MAT.tree, broadleaf: MAT.tree, peak: MAT.car, boulder: MAT.car, asteroid: MAT.car };
   for (const key in lists) {
     const m = new THREE.InstancedMesh(G[key], mats[key], lists[key].length);
     lists[key].forEach((mm, i) => m.setMatrixAt(i, mm));
@@ -3656,6 +3735,8 @@ function zoneScenery(pc, G, g, ox, oy) {
 function dropPose(it, u) {
   const pt = pointAt(it.e, it.s), fr = frameAt(pt), base = new THREE.Vector3(pt.x, pt.z, pt.y);
   if (it.style === 'stalactite') return base.addScaledVector(fr.up, 18 + 280 * (1 - u * u));
+  if (it.style === 'meteor') return base.addScaledVector(fr.up, 16 + 460 * (1 - u)).addScaledVector(fr.right, it.side * 140 * (1 - u)).addScaledVector(fr.f, 260 * (1 - u));
+  if (it.style === 'boulder') return base.addScaledVector(fr.right, it.side * 240 * (1 - u)).addScaledVector(fr.up, 12 + 70 * Math.abs(Math.sin(Math.PI * 3 * u)) * (1 - u) + 40 * (1 - u));
   if (it.style === 'bomb') return base.addScaledVector(fr.right, it.side * 260 * (1 - u)).addScaledVector(fr.up, 14 + 340 * u * (1 - u) * 1.6 + 20 * (1 - u));
   return base.addScaledVector(fr.right, it.side * 160 * (1 - u)).addScaledVector(fr.up, -10 + 40 * Math.sin(Math.PI * Math.min(1, u * 0.9)));
 }
@@ -3663,6 +3744,9 @@ function syncFalling() {
   for (const f of runWorld.fallers) {
     const u = clamp((run.time - f.it.t0) / RUN.dropFall, 0, 1);
     f.mesh.position.copy(dropPose(f.it, u));
+    if (f.it.style === 'boulder') { f.mesh.rotation.z -= 0.12 * f.it.side; f.mesh.rotation.x += 0.05; }
+    if (f.it.style === 'meteor') { f.mesh.rotation.x += 0.1;
+      if (Math.random() < 0.8) particles.push({ x: f.mesh.position.x, y: f.mesh.position.z, h: f.mesh.position.y, vx: 0, vy: 0, vh: 30, life: 0.6, max: 0.6, c: Math.random() < 0.6 ? '#9fe8ff' : '#ffffff' }); }
     if (f.it.style === 'bomb') { f.mesh.rotation.x += 0.08; f.mesh.rotation.y += 0.05;
       if (Math.random() < 0.6) particles.push({ x: f.mesh.position.x, y: f.mesh.position.z, h: f.mesh.position.y, vx: 0, vy: 0, vh: 20, life: 0.5, max: 0.5, c: Math.random() < 0.5 ? '#ff8a2a' : '#555' }); }
     if (f.it.style === 'wave') { const pt = pointAt(f.it.e, f.it.s), fr = frameAt(pt); f.mesh.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f, fr.up, fr.right)); f.mesh.scale.set(1, 0.4 + u, f.it.side); }
@@ -3693,7 +3777,27 @@ function buildRunWorld() {
   group.add(water);
   runWorld = { group, ground, groundMat, water, waterMat, groundAt: null, hoop, pieces: new Map(), fallers: [], lastZone: null, carY: null };
   runWorld.env = { top: new THREE.Color(), horizon: new THREE.Color(), fog: new THREE.Color(), ground: new THREE.Color(),
-                   near: 900, far: 3400, sun: 1, hemi: 1, mtn: 1, cloud: 1, refl: 1, water: 0, head: 0 };
+                   near: 900, far: 3400, sun: 1, hemi: 1, mtn: 1, cloud: 1, refl: 1, water: 0, head: 0, stars: 0, groundOn: 1 };
+  // the space sky: stars, a moon ahead, a ringed planet off to the side; it travels with the camera
+  const space = new THREE.Group(), fade = [];
+  { const n = 1600, pos = new Float32Array(n * 3), rs = mulberry32(99);
+    for (let i = 0; i < n; i++) { const a = rs() * Math.PI * 2, z = rs() * 2 - 1, r = Math.sqrt(1 - z * z); pos.set([Math.cos(a) * r * 7000, z * 7000, Math.sin(a) * r * 7000], i * 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const m = new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, fog: false, depthWrite: false });
+    space.add(new THREE.Points(g, m)); fade.push(m); }
+  { const moonGeo = new THREE.IcosahedronGeometry(1, 3), col = new Float32Array(moonGeo.attributes.position.count * 3), p = moonGeo.attributes.position;
+    for (let i = 0; i < p.count; i++) { const v = 0.62 + 0.38 * fbm(p.getX(i) * 3 + 5, p.getY(i) * 3 + p.getZ(i) * 2, 31, 3); col.set([v, v, v * 1.03], i * 3); }
+    moonGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mm = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, transparent: true, toneMapped: false });
+    const moon = new THREE.Mesh(moonGeo, mm); moon.scale.setScalar(520); moon.position.set(6200, 1500, -900); space.add(moon); fade.push(mm);
+    const pm = new THREE.MeshBasicMaterial({ color: 0xd59a5a, fog: false, transparent: true, toneMapped: false });
+    const planet = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 20), pm); planet.position.set(3800, 700, 4200); space.add(planet); fade.push(pm);
+    const rm = new THREE.MeshBasicMaterial({ color: 0xf2d9a8, fog: false, transparent: true, side: THREE.DoubleSide, toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(420, 620, 48), rm); ring.position.copy(planet.position); ring.rotation.set(1.2, 0.3, 0.2); space.add(ring); fade.push(rm); }
+  space.userData.fade = fade; space.visible = false;
+  for (const o of space.children) o.renderOrder = -1;
+  group.add(space);
+  runWorld.space = space;
   runWorld.player = makePlayerCar(group);
   // power gear on your car: boxing glove (puncher), cannon (shooter), a fairy circling you
   const G = runGeometries(), gear = {
@@ -3753,7 +3857,7 @@ function buildRunPiece(pc) {
     for (let s = 4.5; s < e.length; s += 18) ties.push(pointAt(e, s));
     for (let s = 25; s < e.length - 10; s += 50) {
       const p = pointAt(e, s);
-      if (p.uz < 0.85 || p.z - 6.5 < 6) continue;
+      if (pc.zone === 'space' || p.uz < 0.85 || p.z - 6.5 < 6) continue;      // nothing to stand on in space
       if (e.pts.some(q => q.z < p.z - 12 && Math.hypot(q.x - p.x, q.y - p.y) < 14)) continue;   // track underneath (loops)
       pillars.push(p);
     }
@@ -3840,8 +3944,8 @@ function syncRunWorld() {
     else if (ev.type === 'gift') {
       SFX.play(it.power === 'jackpot' ? 'jackpot' : it.power === 'fairy' ? 'fly' : 'gift'); burst(pos, 24, ['#ff6fd8', '#ffd23f', '#19d3ff'], 120); runWorld.toast = { text: POWER_TEXT[it.power], until: performance.now() + 2600 }; }
     else if (ev.type === 'fall') {
-      SFX.play(it.style === 'wave' ? 'rise' : 'whistle');
-      const G = runGeometries(), mesh = new THREE.Mesh(G[it.style], it.style === 'bomb' ? MAT.crystal : MAT.car);   // lava bombs glow
+      SFX.play(it.style === 'wave' ? 'rise' : it.style === 'boulder' ? 'rumble' : 'whistle');
+      const G = runGeometries(), mesh = new THREE.Mesh(G[it.style], it.style === 'bomb' || it.style === 'meteor' ? MAT.crystal : MAT.car);   // lava bombs and meteors glow
       mesh.castShadow = true;
       runWorld.group.add(mesh);
       runWorld.fallers.push({ it, mesh });
@@ -3850,9 +3954,9 @@ function syncRunWorld() {
       const f = runWorld.fallers.find(x => x.it === it); if (f) { runWorld.group.remove(f.mesh); runWorld.fallers = runWorld.fallers.filter(x => x !== f); }
       const pt = pointAt(it.e, it.s);
       const at = new THREE.Vector3(pt.x, pt.z + 10, pt.y);
-      burst(at, 34, it.style === 'wave' ? ['#ffffff', '#bfe9ff', '#2f8fc4'] : it.style === 'bomb' ? ['#ff8a2a', '#ffd23f', '#3a2a24'] : ['#7b6f66', '#958a80', '#cfc6bd'], 170);
+      burst(at, 34, it.style === 'wave' ? ['#ffffff', '#bfe9ff', '#2f8fc4'] : it.style === 'meteor' ? ['#9fe8ff', '#ffffff', '#5a5a70'] : it.style === 'bomb' ? ['#ff8a2a', '#ffd23f', '#3a2a24'] : ['#7b6f66', '#958a80', '#cfc6bd'], 170);
       if (Math.abs(run.p.cs - (it.e.s0 + it.s)) < 400) cam.shake = Math.max(cam.shake, 0.4);
-      SFX.play(it.style === 'wave' ? 'wave' : it.style === 'bomb' ? 'boom' : 'crack');
+      SFX.play(it.style === 'wave' ? 'wave' : it.style === 'bomb' || it.style === 'meteor' ? 'boom' : 'crack');
       continue;
     }
     if (!pos) continue;
