@@ -58,10 +58,21 @@ wrapper that shows that file offline.
   Sky shader with sun and clouds and a mountain ring follow the camera. Trees and
   houses are instanced in tiles so off-screen or fogged tiles are skipped. Colours come
   from `PALETTE.light` / `PALETTE.dark` (day / night) plus the CSS `--pod` / `--ai`.
+- **Rendering:** colour-managed (sRGB output, ACES filmic tone mapping); palette values
+  are sRGB and go through `lin()` before use (materials, vertex colours, sky uniforms).
+  Shiny things (rails, ties, pillars, cars, sea) are `MeshStandardMaterial` lit by a
+  PMREM map of the sky (`buildEnvironment`, rebuilt only when day/night changes);
+  terrain, trees and houses stay Lambert (cheap). Track tubes, ties and pillars are
+  split into map tiles (`tileKey`, `tiledMatrices`) so the renderer and the shadow pass
+  can skip off-screen tiles; keep big new geometry tiled too.
+- **Graphics setting** (menu, stored as `rollercoasterracer.scenery`): **High** = sun
+  shadows (1024 map, box that follows the player, blob shadows off), **Medium** = same
+  without shadows, **Low** = fewer trees, shorter fog, lower resolution, no shadows.
+  **Dynamic resolution** (`adaptResolution`) lowers the 3D view's pixel ratio during
+  a ride when frames take over 24 ms (down to 0.75 px per CSS px) and raises it again
+  under 13 ms; the HUD canvas always stays sharp.
 - **Camera views:** chase (default) or seat view from the front row (V key or the
-  on-screen button), remembered in localStorage. **Scenery: Full / Simple** in the
-  menu: Simple has fewer trees and villages, shorter fog and a lower resolution, for
-  slower phones.
+  on-screen button), remembered in localStorage.
 - **Maps** (minimap and full map) always show the plain rectangular schematic, not
   the cosmetic shapes. 3D mazes show one panel per floor.
 - **Controls:** throttle is always on; the player only brakes (↓ / Brake button).
