@@ -38,7 +38,7 @@ function bot(run) {
   const beam = ahead.find(a => a.it.kind === 'beam' && a.d < v * 0.55 + 20);
   if (beam) lean = -beam.it.side;
   const hop = ahead.find(a => (a.it.kind === 'block' || a.it.kind === 'critter') && a.d <= v * RUN.jumpT / 2 + 2);
-  if (hop) jump = true;
+  if (hop && !p.flying) jump = true;                   // with the fairy, Jump while flying would land you
   if (!lean) {                                         // set up the branch for the next split
     const sp = nextSplit(run);
     if (sp && sp.d < 1500) {
@@ -68,6 +68,11 @@ function play(seed, secs, useBot = true, start = 'classic') {
       if (pc.zone !== 'space' && Math.min(...pc.edges.map(e => Math.min(...e.pts.map(q => q.z)))) < 4) throw new Error('track below the ground');
       if (Math.hypot(b.x - ends[0][1].x, b.y - ends[0][1].y) > 1e-6) throw new Error('split branches do not rejoin');
       if (b.x <= a.x) throw new Error('piece does not move forward');
+    }
+    // city: no track (of any piece kept) runs through a tower
+    for (const q of run.pieces) for (const t of [...(pc.towers || []), ...(q === pc ? [] : q.towers || [])]) for (const e of (q === pc ? run.pieces : [pc]).flatMap(x => x.edges)) for (const p of e.pts) {
+      const c = Math.cos(t.hd), sn = Math.sin(t.hd), dx = p.x - t.x, dy = p.y - t.y, u = dx * c + dy * sn, v = -dx * sn + dy * c;
+      if ((t.round ? Math.hypot(u, v) < t.hx + 6 : Math.abs(u) < t.hx + 2 && Math.abs(v) < t.hy + 6) && p.z < t.top + 8) throw new Error('track runs through a tower');
     }
     end = ends[0][1]; maxZ = Math.max(maxZ, ...pc.edges[0].pts.map(q => q.z));
     const e0 = pc.edges[0], t = e0.pts[e0.pts.length - 1], q = e0.pts[e0.pts.length - 3], hd = Math.atan2(t.y - q.y, t.x - q.x);
@@ -128,7 +133,7 @@ function powers() {
 }
 let fails = 0;
 for (const seed of [1, 2, 3, 42, 777, 2024]) { const r = play(seed, 600); if (r.dead) fails++; console.log(JSON.stringify(r)); }
-for (const start of ['space', 'mountains', 'sea']) { const r = play(5, 400, true, start); if (r.dead) fails++; console.log(JSON.stringify({ start, ...r })); }
+for (const start of ['space', 'mountains', 'sea', 'city']) { const r = play(5, 400, true, start); if (r.dead) fails++; console.log(JSON.stringify({ start, ...r })); }
 console.log(fails ? `BOT DIED in ${fails} runs` : 'bot survived every run (all obstacles avoidable at every speed)');
 if (fails) process.exitCode = 1;
 // zones follow the coins
