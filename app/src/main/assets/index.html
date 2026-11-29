@@ -1528,13 +1528,14 @@ function runStep(run, input, dt) {
   p.tilt += (input.lean - p.tilt) * Math.min(1, dt * 10);
   if (input.lean) run.choice = input.lean;            // the last lean picks the branch at the next split
   for (const k in p.powers) p.powers[k] = Math.max(0, p.powers[k] - dt);
-  // fairy: jump becomes fly; you stay up until the fairy leaves
-  if (p.powers.fairy > 0 && input.jump) p.flying = true;
+  // fairy: Jump toggles between flying and riding the track until the fairy leaves
+  let jumpPress = input.jump;
+  if (p.powers.fairy > 0 && jumpPress) { p.flying = !p.flying; jumpPress = false; }
   if (p.powers.fairy <= 0) p.flying = false;
-  p.lift = p.flying ? Math.min(RUN.flyH, p.lift + 70 * dt) : Math.max(0, p.lift - 45 * dt);
+  p.lift = p.flying ? Math.min(RUN.flyH, p.lift + 70 * dt) : Math.max(0, p.lift - 80 * dt);
   if (p.jump >= 0) { p.jump += dt; if (p.jump >= RUN.jumpT) { p.jump = -1; p.cool = RUN.jumpCool; } }
   else if (p.cool > 0) p.cool = Math.max(0, p.cool - dt);
-  if (input.jump && !p.flying && p.jump < 0 && p.cool <= 0) p.jump = 0;
+  if (jumpPress && p.jump < 0 && p.cool <= 0) p.jump = 0;
   // shooter: picks off critters and monsters ahead on your route
   p.shotCd = Math.max(0, p.shotCd - dt);
   if (p.powers.shooter > 0 && p.shotCd <= 0) {
@@ -1750,7 +1751,7 @@ function syncPad() {
   const l = mode === 'run' ? touch.leanL : lean === -1, r = mode === 'run' ? touch.leanR : lean === 1;
   leanL.classList.toggle('on', l); leanL.setAttribute('aria-pressed', String(l));
   leanR.classList.toggle('on', r); leanR.setAttribute('aria-pressed', String(r));
-  const label = mode === 'run' ? (run && run.p.powers.fairy > 0 ? 'Fly' : 'Jump') : 'Brake';
+  const label = mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : 'Brake';
   if (brakeBtn.textContent !== label) brakeBtn.textContent = label;
   if (mode === 'run' && !runPress.jump && !touch.brake) brakeBtn.classList.remove('on');
   if (mode === 'run' && run) {
@@ -3493,6 +3494,7 @@ function showRunReady() {
 }
 function resetRun() {
   for (const pc of runWorld.pieces.keys()) dropRunPiece(pc);
+  runWorld.occ.clear(); runWorld.trk.clear(); runWorld.terrains = [];
   run = newRun(randomSeed(), runStart);
   runPress.jump = false;
   elapsed = 0; particles = []; cam.shake = 0;
@@ -3667,6 +3669,7 @@ function applyZoneEnv(dt, snap) {
 function zoneScenery(pc, G, g, ox, oy) {
   const rng = mulberry32(pc.id * 7717 + run.seed), e0 = pc.edges[0], L = e0.length, o = new THREE.Object3D();
   const lists = {};
+  let terra = null;
   const put = (key, x, y, z, sc, rotY = rng() * 6.283, sy = sc) => {
     o.position.set(x - ox, z, y - oy); o.rotation.set(0, rotY, 0); o.scale.set(sc, sy, sc); o.updateMatrix();
     (lists[key] = lists[key] || []).push(o.matrix.clone());
@@ -3731,14 +3734,18 @@ function zoneScenery(pc, G, g, ox, oy) {
     tg.setIndex(idx); tg.computeVertexNormals();
     const terrain = new THREE.Mesh(tg, MAT.terrain); terrain.receiveShadow = true;   // triangles face up
     g.add(terrain);
+    // the ground is kept below every track nearby, also track built later (runClampTerrain)
+    terra = { pc, geo: tg, ox, oy, sits: [] };
+    runWorld.terrains.push(terra);
     const onSlope = (n, dMin, dMax, r, fn) => {
       for (let i = 0; i < n; i++) {
         const sr = rng() * L, pt = pointAt(e0, sr), d = (rng() < 0.5 ? -1 : 1) * (dMin + rng() * (dMax - dMin)), x = pt.x - pt.ty * d, y = pt.y + pt.tx * d;
         if (!runNearTrack(x, y, r)) fn(x, y, hAt(baseAt(sr, pt), d, x, y));
       }
     };
-    onSlope(per(170), 90, 1200, 70, (x, y, h) => { if (h < 950) put('conifer', x, y, h - 2, 0.8 + rng() * 0.8); });
-    onSlope(per(30), 60, 900, 40, (x, y, h) => put('boulder', x, y, h + 2, 0.8 + rng() * 2.5));
+    const sit = (key, x, y, h, off, sc) => { put(key, x, y, h + off, sc); terra.sits.push({ key, i: lists[key].length - 1, x, y, ground: h, off }); };
+    onSlope(per(170), 90, 1200, 100, (x, y, h) => { if (h < 950) sit('conifer', x, y, h, -2, 0.8 + rng() * 0.8); });
+    onSlope(per(30), 60, 900, 100, (x, y, h) => sit('boulder', x, y, h, 2, 0.8 + rng() * 2.5));
     for (let i = 0; i < per(6); i++) {
       const pt = pointAt(e0, rng() * L), d = (rng() < 0.5 ? -1 : 1) * (1600 + rng() * 1200), x = pt.x - pt.ty * d, y = pt.y + pt.tx * d, sc = 0.9 + rng() * 1.2;
       if (!runNearTrack(x, y, 380 * sc)) put('peak', x, y, -10, sc, rng() * 6.283, sc * (1 + rng() * 0.7));
@@ -3765,6 +3772,7 @@ function zoneScenery(pc, G, g, ox, oy) {
     lists[key].forEach((mm, i) => m.setMatrixAt(i, mm));
     m.frustumCulled = false; m.castShadow = !['bulb', 'halo', 'pool'].includes(key);
     g.add(m);
+    if (terra) for (const st of terra.sits) if (st.key === key) st.mesh = m;
   }
 }
 
@@ -3849,6 +3857,7 @@ function buildRunWorld() {
   runWorld.gear = gear;
   runWorld.toast = null;
   runWorld.occ = new Set();
+  runWorld.trk = new Map(); runWorld.terrains = [];
   // a headlight for dark places (always there so shaders don't change; off in daylight)
   const head = new THREE.SpotLight(0xfff0d0, 0, 900, 0.55, 0.6, 1.1);
   head.position.set(14, 14, 0); head.target.position.set(240, -10, 0);
@@ -3946,10 +3955,63 @@ function dropRunPiece(pc) {
     if (o.isInstancedMesh && o.dispose) o.dispose();
   });
   runWorld.pieces.delete(pc);
+  runWorld.terrains = runWorld.terrains.filter(t => t.pc !== pc);
+  for (const e of pc.edges) for (let i = 0; i < e.pts.length; i += 4) {
+    const q = e.pts[i], k = Math.floor(q.x / TGRID) + ',' + Math.floor(q.y / TGRID), cell = runWorld.trk.get(k);
+    if (cell) { const c2 = cell.filter(r => r !== q); if (c2.length) runWorld.trk.set(k, c2); else runWorld.trk.delete(k); }
+  }
 }
 // Where the course runs (50-unit cells), so scenery stays off it
 const OCC = 50;
-function runMarkTrack(pc) { for (const e of pc.edges) for (let i = 0; i < e.pts.length; i += 4) runWorld.occ.add(Math.floor(e.pts[i].x / OCC) + ',' + Math.floor(e.pts[i].y / OCC)); }
+function runMarkTrack(pc) {
+  for (const e of pc.edges) for (let i = 0; i < e.pts.length; i += 4) {
+    const q = e.pts[i];
+    runWorld.occ.add(Math.floor(q.x / OCC) + ',' + Math.floor(q.y / OCC));
+    const k = Math.floor(q.x / TGRID) + ',' + Math.floor(q.y / TGRID);
+    let cell = runWorld.trk.get(k); if (!cell) runWorld.trk.set(k, cell = []);
+    cell.push(q);
+  }
+}
+// Mountain ground never rises into the track: within TCLEAR of any track point it stays
+// 45 below it, sloping back up 1:1 beyond 30 (a cutting). Only ever lowers, so it can run
+// again whenever new track appears; trees and boulders on it sink with it, and any that
+// end up right by the track are hidden.
+const TGRID = 60, TCLEAR = 150;
+function runGroundLimit(grid, x, y) {
+  let lim = Infinity, dmin = Infinity;
+  const r = Math.ceil(TCLEAR / TGRID), cx = Math.floor(x / TGRID), cy = Math.floor(y / TGRID);
+  for (let i = cx - r; i <= cx + r; i++) for (let j = cy - r; j <= cy + r; j++) {
+    const cell = grid.get(i + ',' + j);
+    if (cell) for (const q of cell) {
+      const d = Math.hypot(q.x - x, q.y - y);
+      if (d > TCLEAR) continue;
+      if (d < dmin) dmin = d;
+      const l = q.z - 45 + Math.max(0, d - 30);
+      if (l < lim) lim = l;
+    }
+  }
+  return { lim, dmin };
+}
+function runClampTerrain(t, grid) {
+  const pa = t.geo.attributes.position, a = pa.array;
+  let changed = false;
+  for (let v = 0; v < a.length; v += 3) {
+    const { lim } = runGroundLimit(grid, a[v] + t.ox, a[v + 2] + t.oy);
+    if (a[v + 1] > lim) { a[v + 1] = lim; changed = true; }
+  }
+  if (changed) { pa.needsUpdate = true; t.geo.computeVertexNormals(); }
+  const m4 = new THREE.Matrix4(), dirty = new Set();
+  for (const st of t.sits) {
+    if (!st.mesh || st.hidden) continue;
+    const { lim, dmin } = runGroundLimit(grid, st.x, st.y);
+    if (dmin > 70 && st.ground <= lim) continue;
+    st.mesh.getMatrixAt(st.i, m4);
+    if (dmin <= 70) { m4.makeScale(0, 0, 0); st.hidden = true; }
+    else { st.ground = lim; m4.elements[13] = lim + st.off; }
+    st.mesh.setMatrixAt(st.i, m4); dirty.add(st.mesh);
+  }
+  for (const m of dirty) m.instanceMatrix.needsUpdate = true;
+}
 function runNearTrack(x, y, r) {
   for (let cx = Math.floor((x - r) / OCC); cx <= Math.floor((x + r) / OCC); cx++)
     for (let cy = Math.floor((y - r) / OCC); cy <= Math.floor((y + r) / OCC); cy++) if (runWorld.occ.has(cx + ',' + cy)) return true;
@@ -3965,13 +4027,23 @@ const POWER_TEXT = {
   puncher: 'Puncher! Smash blocks, beams and walls for 15 s',
   shooter: 'Shooter! Critters and monsters get shot for 15 s',
   jackpot: 'Jackpot! +500 points',
-  fairy: 'Fairy! Press Jump to fly for 15 s',
+  fairy: 'Fairy! Jump to fly, Jump again to land (15 s)',
 };
 // New pieces in, old pieces out, coins and gifts taken, things smashed or shot
 function syncRunWorld() {
   const added = run.added.splice(0);
+  const before = runWorld.terrains.length;
   for (const pc of added) runMarkTrack(pc);          // mark all new track first, then place scenery
   for (const pc of added) buildRunPiece(pc);
+  if (added.length && runWorld.terrains.length) {
+    // new ground against all track; older ground only against the new track
+    const fresh = new Map();
+    for (const pc of added) for (const e of pc.edges) for (let i = 0; i < e.pts.length; i += 4) {
+      const q = e.pts[i], k = Math.floor(q.x / TGRID) + ',' + Math.floor(q.y / TGRID);
+      let cell = fresh.get(k); if (!cell) fresh.set(k, cell = []); cell.push(q);
+    }
+    runWorld.terrains.forEach((t, i) => runClampTerrain(t, i < before ? fresh : runWorld.trk));
+  }
   for (const pc of run.removed.splice(0)) dropRunPiece(pc);
   for (const ev of run.events.splice(0)) {
     const it = ev.it, pos = it.mesh ? it.mesh.getWorldPosition(new THREE.Vector3()) : null;
@@ -4123,7 +4195,7 @@ function drawRunHud() {
   ctx.fillStyle = run.p.brakeCool > 0 ? C.muted : '#1f9d55';
   ctx.fillText(run.p.brakeCool > 0 ? `Brake ready in ${run.p.brakeCool.toFixed(1)} s` : coarse ? 'Brake ready' : 'Brake ready (↓)', x + 14, y + 52);
   let py = y + 70;
-  for (const [k, label, col] of [['puncher', '🥊 Puncher', '#e5484d'], ['shooter', '🎯 Shooter', '#19d3ff'], ['fairy', '🧚 Fairy: Jump flies', '#ff8fe0']]) {
+  for (const [k, label, col] of [['puncher', '🥊 Puncher', '#e5484d'], ['shooter', '🎯 Shooter', '#19d3ff'], ['fairy', run.p.flying ? '🧚 Fairy: Jump lands' : '🧚 Fairy: Jump flies', '#ff8fe0']]) {
     const left = run.p.powers[k];
     if (left <= 0) continue;
     roundRect(x, py, w, 36, 12); ctx.globalAlpha = 0.92; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;

@@ -99,6 +99,10 @@ function powers() {
   run = R.newRun(11); R.runGrant(run, 'fairy'); ride(run, 0.1, { lean: 0, jump: true }); ride(run, 2);
   const up = R.runHeight(run.p); ride(run, 12); const still = R.runHeight(run.p); ride(run, 4);
   out.push(['fairy: fly and stay up until it ends, then land', up === RUN.flyH && still === RUN.flyH && R.runHeight(run.p) === 0]);
+  run = R.newRun(11); R.runGrant(run, 'fairy'); ride(run, 0.1, { lean: 0, jump: true }); ride(run, 1.5);
+  const flying = R.runHeight(run.p); ride(run, 0.1, { lean: 0, jump: true }); ride(run, 1.2);
+  const landed = R.runHeight(run.p); ride(run, 0.1, { lean: 0, jump: true }); ride(run, 1.5);
+  out.push(['fairy: Jump toggles fly and ground', flying === RUN.flyH && landed === 0 && R.runHeight(run.p) === RUN.flyH]);
   run = R.newRun(11); R.runGrant(run, 'fairy'); ride(run, 0.1, { lean: 0, jump: true }); ride(run, 1); ahead(run, 'block', 40); ahead(run, 'beam', 120); run.p.edge.items.find(it => it.kind === 'beam').side = 1; ride(run, 2.5);
   out.push(['flying clears blocks and beams', !run.p.dead]);
   // falling hazards: not braking is fatal, braking when it starts to fall saves you, at any speed

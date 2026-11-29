@@ -37,8 +37,9 @@ wrapper that shows that file offline.
   puncher (smash blocks, beams and walls, not critters/monsters, `RUN.power` s), shooter
   (auto-shoots critters and monsters ahead on your route), jackpot (+`RUN.jackpot`
   points; the course after a jackpot gift is spaced for that speed via `run.bonus`),
-  fairy (Jump becomes fly at `RUN.flyH` until it ends; flying clears blocks, critters
-  and beams, not walls/monsters). A normal jump never clears beams.
+  fairy (Jump toggles between flying at `RUN.flyH` and riding the track, so you can land
+  to grab coins, until it ends; flying clears blocks, critters and beams, not
+  walls/monsters; the phone button reads Fly / Land). A normal jump never clears beams.
   Controls: hold ← → (or the Lean buttons) to lean; the last lean picks the branch at
   the next split (cyan hoop/path + label); ↑/Space or the Jump button (Brake becomes
   Jump, or Fly with the fairy) jumps for `RUN.jumpT` with `RUN.jumpCool` cooldown. One
@@ -50,7 +51,10 @@ wrapper that shows that file offline.
   alternates big climbs and dives between 60 and 1300 with humps, kept above the ground;
   each piece gets its own ridge terrain: ground just under the track sloping down to the
   valley floor ~850 out, grass/rock/snow, pines and boulders on the slopes, snowy peaks
-  beyond; boulders roll in), space (stars, moon,
+  beyond; boulders roll in. Ground is kept 45 below any track within `TCLEAR`, sloping up
+  1:1 beyond 30, also against track built later (`runWorld.trk` grid, `runClampTerrain`
+  only ever lowers; trees/boulders sink with it or hide next to track), so the track is
+  never underground), space (stars, moon,
   ringed planet, asteroids, no ground or pillars; the track climbs and dives anywhere
   between 220 and 1600, meteors fall). The course height `run.pz` carries from piece to
   piece (`runLocal` base); other zones ease it back to `RUN.z`. **Start** (Coin Run
