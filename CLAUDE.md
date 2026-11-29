@@ -46,8 +46,11 @@ wrapper that shows that file offline.
   **Zones** by coins collected (`runZone`, every `RUN.zoneCoins`, currently 100 for testing):
   plains, cave (dark, lamps, crystals, arches; headlight on), sea (water at `RUN.waterY`,
   islands, splash dips and loops that start underwater, blue fog when the camera is under
-  water), volcano (lava pools, spires, embers, orange sky), mountains (snowy peaks, pines;
-  the track climbs and descends between 40 and 800, boulders roll in), space (stars, moon,
+  water), volcano (lava pools, spires, embers, orange sky), mountains (the track mostly
+  alternates big climbs and dives between 60 and 1300 with humps, kept above the ground;
+  each piece gets its own ridge terrain: ground just under the track sloping down to the
+  valley floor ~850 out, grass/rock/snow, pines and boulders on the slopes, snowy peaks
+  beyond; boulders roll in), space (stars, moon,
   ringed planet, asteroids, no ground or pillars; the track climbs and dives anywhere
   between 220 and 1600, meteors fall). The course height `run.pz` carries from piece to
   piece (`runLocal` base); other zones ease it back to `RUN.z`. **Start** (Coin Run

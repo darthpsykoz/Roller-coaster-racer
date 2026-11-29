@@ -1374,7 +1374,13 @@ function genRunPiece(run) {
       dz = clamp(run.pz + dz, 220, 1600) - run.pz;
       if (rng() < 0.65) { wave = (50 + 100 * rng()) * (rng() < 0.5 ? -1 : 1); wk = 1 + Math.floor(rng() * 2); }
     } else if (zone === 'mountains' && type !== 'intro') {
-      dz = clamp(run.pz + (rng() < 0.55 ? 1 : -1) * (0.15 + 0.25 * rng()) * L, 40, 800) - run.pz;
+      // big climbs and dives, mostly alternating, with humps on the way
+      run.mtnDir = run.pz < 300 ? 1 : run.pz > 1000 ? -1 : (rng() < 0.8 ? -(run.mtnDir || -1) : (run.mtnDir || 1));
+      dz = clamp(run.pz + run.mtnDir * (0.3 + 0.25 * rng()) * L, 60, 1300) - run.pz;
+      if (rng() < 0.6) {                                   // humps swing both ways: keep them above the ground
+        const room = Math.max(0, Math.min(run.pz, run.pz + dz) - 40);
+        wave = Math.min(60 + 90 * rng(), room) * (rng() < 0.5 ? -1 : 1); wk = 1 + Math.floor(rng() * 2);
+      }
     } else if (run.pz > RUN.z + 1) dz = -Math.min(run.pz - RUN.z, 0.4 * L);
     else if (type !== 'intro' && rng() < 0.45) { const H = 30 + 55 * rng(), m = 1 + Math.floor(rng() * 2); wave = H; zf = s => H * Math.sin(Math.PI * m * s / L) ** 2; }
     if (!zf) zf = s => dz * smooth01(s / L) + wave * Math.sin(Math.PI * s / L) * Math.sin(2 * Math.PI * wk * s / L);
@@ -3699,13 +3705,44 @@ function zoneScenery(pc, G, g, ox, oy) {
       for (let k = 0; k < 1 + Math.floor(rng() * 3); k++) put('palm', x + (rng() - 0.5) * 50 * sc, y + (rng() - 0.5) * 50 * sc, RUN.waterY + 4, 0.8 + rng() * 0.5);
     });
   } else if (pc.zone === 'mountains') {
-    // snowy peaks close by, pine forests, rocks
-    for (let i = 0; i < per(7); i++) {
-      const pt = pointAt(e0, rng() * L), d = (rng() < 0.5 ? -1 : 1) * (500 + rng() * 1800), x = pt.x - pt.ty * d, y = pt.y + pt.tx * d, sc = 0.7 + rng() * 1.1;
-      if (!runNearTrack(x, y, 380 * sc)) put('peak', x, y, -10, sc, rng() * 6.283, sc * (0.8 + rng() * 0.6));
+    // the track runs along a ridge: ground just under it falls away into valleys on both
+    // sides and rises again towards far ridges; pines and boulders on the slopes, snowy peaks beyond
+    const zA = e0.pts[0].z, zB = e0.pts[e0.pts.length - 1].z;
+    const baseAt = (s, pt) => pt.uz > 0.9 ? pt.z : zA + (zB - zA) * s / L;     // under loops: the plain height
+    // ground just under the track, sloping smoothly down to the valley floor ~850 out on each side
+    const hAt = (base, d, x, y) => {
+      const a = Math.abs(d), fall = 1 - sstep(30, 850, a);
+      return Math.max(0, (base - 38) * fall + 60 * fbm(x * 0.004, y * 0.004, 13, 3) * sstep(120, 450, a) * fall);
+    };
+    const rows = Math.max(2, Math.ceil(L / 50)), cols = 34, half = 850, pos = [], col = [], idx = [], c = new THREE.Color();
+    const grass = lin(0x6d8f52), rock = lin(0x8a877c), snow = lin(0xf2f4f6), dark = lin(0x55703f);
+    for (let i = 0; i <= rows; i++) {
+      const sr = L * i / rows, pt = pointAt(e0, sr), base = baseAt(sr, pt);
+      for (let j = 0; j <= cols; j++) {
+        const d = -half + 2 * half * j / cols, x = pt.x - pt.ty * d, y = pt.y + pt.tx * d, h = hAt(base, d, x, y);
+        pos.push(x - ox, h, y - oy);
+        c.copy(grass).lerp(dark, fbm(x * 0.01, y * 0.01, 5, 2)).lerp(rock, sstep(250, 650, base) * sstep(80, 500, Math.abs(d)) * 0.8).lerp(snow, sstep(800, 1050, h));
+        col.push(c.r, c.g, c.b);
+      }
     }
-    scatter(per(150), 110, 900, 80, (x, y) => put('conifer', x, y, -1, 0.8 + rng() * 0.8));
-    scatter(per(25), 70, 700, 40, (x, y) => put('boulder', x, y, 2, 0.8 + rng() * 2.5));
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const a0 = i * (cols + 1) + j, b0 = a0 + cols + 1; idx.push(a0, a0 + 1, b0, a0 + 1, b0 + 1, b0); }
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); tg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    tg.setIndex(idx); tg.computeVertexNormals();
+    const terrain = new THREE.Mesh(tg, MAT.terrain); terrain.receiveShadow = true;   // triangles face up
+    g.add(terrain);
+    const onSlope = (n, dMin, dMax, r, fn) => {
+      for (let i = 0; i < n; i++) {
+        const sr = rng() * L, pt = pointAt(e0, sr), d = (rng() < 0.5 ? -1 : 1) * (dMin + rng() * (dMax - dMin)), x = pt.x - pt.ty * d, y = pt.y + pt.tx * d;
+        if (!runNearTrack(x, y, r)) fn(x, y, hAt(baseAt(sr, pt), d, x, y));
+      }
+    };
+    onSlope(per(170), 90, 1200, 70, (x, y, h) => { if (h < 950) put('conifer', x, y, h - 2, 0.8 + rng() * 0.8); });
+    onSlope(per(30), 60, 900, 40, (x, y, h) => put('boulder', x, y, h + 2, 0.8 + rng() * 2.5));
+    for (let i = 0; i < per(6); i++) {
+      const pt = pointAt(e0, rng() * L), d = (rng() < 0.5 ? -1 : 1) * (1600 + rng() * 1200), x = pt.x - pt.ty * d, y = pt.y + pt.tx * d, sc = 0.9 + rng() * 1.2;
+      if (!runNearTrack(x, y, 380 * sc)) put('peak', x, y, -10, sc, rng() * 6.283, sc * (1 + rng() * 0.7));
+    }
   } else if (pc.zone === 'space') {
     // asteroids drifting all around the track, above and below
     for (let i = 0; i < per(45); i++) {
