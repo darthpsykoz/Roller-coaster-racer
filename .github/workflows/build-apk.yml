@@ -1,0 +1,34 @@
+# Builds the Android app on GitHub's servers whenever you upload changes
+# (or when you press "Run workflow" on the Actions tab).
+# The finished APK appears under the run's "Artifacts" section.
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up the Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build the APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: roller-coaster-racer-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
