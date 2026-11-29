@@ -49,6 +49,19 @@ wrapper that shows that file offline.
 - **Ramps** are planned flat (`mazePath` uses z = 0) and get their heights after, so a
   ramp has the same shape on every floor. (Planning in 3D made upper-floor ramps
   overshoot and fail clearance, which broke every 4-floor maze.)
+- **Graphics are visual only.** Scenery, cars and supports never affect the simulation
+  or the maze, and use their own seeded RNG (`mulberry32(seed * 977 + 13)`), so the
+  same maze always gets the same landscape. Steel coaster track: two tube rails and a
+  spine (`addTube`), cross-ties, yellow pillars (straight down if clear, otherwise just
+  outside the loop with an arm, checked against all track with `trackIndex().blocked`).
+  Land (`makeLand`) is flat under the maze, hills beyond, beach and sea on the +y side.
+  Sky shader with sun and clouds and a mountain ring follow the camera. Trees and
+  houses are instanced in tiles so off-screen or fogged tiles are skipped. Colours come
+  from `PALETTE.light` / `PALETTE.dark` (day / night) plus the CSS `--pod` / `--ai`.
+- **Camera views:** chase (default) or seat view from the front row (V key or the
+  on-screen button), remembered in localStorage. **Scenery: Full / Simple** in the
+  menu: Simple has fewer trees and villages, shorter fog and a lower resolution, for
+  slower phones.
 - **Maps** (minimap and full map) always show the plain rectangular schematic, not
   the cosmetic shapes. 3D mazes show one panel per floor.
 - **Controls:** throttle is always on; the player only brakes (↓ / Brake button).
@@ -82,9 +95,11 @@ The script has two halves, split at the comment `DOM, RENDERING, GAME`:
    track model (`buildTrack`, `validateTrack`, `clearanceProblems`, `generateTrack`);
    simulation (`PLAYER`, `AI`, `GRAVITY`, trains `CAR_GAP`/`carAt`, `planAhead`,
    `aiAccel`, `stepWorld`, `updatePlayer`, `findCollision`, `initTraffic`).
-2. **Browser side:** input, three.js scene (`buildWorld3`, `syncScene`, train cars as
-   instanced meshes in `syncTrains`, chase camera
-   `updateCamera` that tucks in through loops), 2D minimap and full map
+2. **Browser side:** input, three.js scene (`PALETTE`, sky shader and `buildMountains`,
+   `buildWorld3` calling `makeLand`/`buildTerrain`, `buildSupports`, `buildForest`,
+   `buildVillages`; `carGeometry`, `treeGeometry`, `houseGeometry`; `syncScene`, train
+   cars as instanced meshes in `syncTrains`; camera `updateCamera` with chase view that
+   tucks in through loops, and seat view), 2D minimap and full map
    (`buildMinimap`, `drawMap`, using each edge's `map` schematic), overlays and level
    menu (`renderMenu` with the random-maze row, `openLevel(level, seed, random)`,
    `loadTrack`, `startRide`), and the fixed-step
