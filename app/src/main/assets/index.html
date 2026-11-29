@@ -1284,6 +1284,7 @@ const PALETTE = {
   },
 };
 let P = PALETTE.light;
+const PATH_COL = '#19d3ff';           // the next-switch path, hoop and lean badge
 
 const MAT = {
   terrain: new THREE.MeshLambertMaterial({ vertexColors: true }),
@@ -1299,7 +1300,10 @@ const MAT = {
   arrow: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.6 }),
   merge: new THREE.MeshBasicMaterial(),
   accent: new THREE.MeshBasicMaterial(),
-  glow: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }),
+  // "where you'll go" (glowing path + hoop): a bright cyan that stands out from the yellow
+  // track in day and night, and isn't dimmed by the tone curve
+  glow: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+  hoop: new THREE.MeshBasicMaterial({ toneMapped: false }),
   station: new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.05 }),
   shadow: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }),
   spark: new THREE.PointsMaterial({ size: 5, vertexColors: true, transparent: true }),
@@ -1450,7 +1454,7 @@ function readColors() {
   MAT.water.color.copy(lin(P.water));
   MAT.rail.color.copy(lin(P.rail)); MAT.tie.color.copy(lin(P.tie)); MAT.pillar.color.copy(lin(P.pillar)); MAT.footing.color.copy(lin(P.footing));
   MAT.roof.color.copy(lin(P.roof)); MAT.station.color.copy(lin(P.station));
-  MAT.arrow.color.copy(lin(C.rail)); MAT.merge.color.copy(lin(C.ai)); MAT.accent.color.copy(lin(C.accent)); MAT.glow.color.copy(lin(C.accent));
+  MAT.arrow.color.copy(lin(C.rail)); MAT.merge.color.copy(lin(C.ai)); MAT.accent.color.copy(lin(C.accent)); MAT.glow.color.copy(lin(PATH_COL)); MAT.hoop.color.copy(lin(PATH_COL));
   for (const k of ['rail', 'tie', 'pillar', 'car', 'station']) MAT[k].envMapIntensity = P.env;
   MAT.rail.envMapIntensity = MAT.tie.envMapIntensity = MAT.pillar.envMapIntensity = P.env * 0.6;   // keep the yellow paint yellow
   MAT.water.envMapIntensity = 1;
@@ -1890,7 +1894,7 @@ function buildWorld3() {
   // Glowing overlay per edge, shown for the branch you'll take at the next switch
   for (const e of track.edges) {
     const gl = { pos: [], idx: [] };
-    addStrip(gl, e.pts, [-11, 1.2], [11, 1.2]);
+    addStrip(gl, e.pts, [-7.5, 5.3], [7.5, 5.3]);       // just above the rails
     const m = stripMesh(gl, MAT.glow); m.visible = false; m.renderOrder = 2;
     world3.glow.set(e, m); group.add(m);
   }
@@ -1934,7 +1938,7 @@ function buildWorld3() {
     group.add(m);
   }
   // Gold hoop that marks the next switch
-  world3.hoop = new THREE.Mesh(GEO.hoop, MAT.accent);
+  world3.hoop = new THREE.Mesh(GEO.hoop, MAT.hoop);
   world3.hoop.visible = false;
   group.add(world3.hoop);
 
@@ -1992,7 +1996,7 @@ function placePod(entry, p, isPlayer) {
   tmpM.makeBasis(fr.f, fr.up, fr.right);
   placeShadow(entry.shadow, pt);
   entry.g.quaternion.setFromRotationMatrix(tmpM);
-  if (isPlayer) entry.g.rotateX(-p.bank * 0.35);
+  if (isPlayer) { entry.g.translateY(8); entry.g.rotateX(p.bank * 0.42); entry.g.translateY(-8); }   // leans towards your chosen side
   entry.g.position.set(pt.x, pt.z, pt.y);
   return pt;
 }
@@ -2159,7 +2163,8 @@ function updateCamera(dt, snap) {
   const speedF = player.v / PLAYER.maxSpeed;
   if (cam.view === 'seat') {
     // From the front seat: eyes just above the car, looking down the track, upside down in loops
-    camUp.copy(fr.up);
+    // tilt a little towards the side you've chosen, so you feel the lean from the seat
+    camUp.copy(fr.up).multiplyScalar(Math.cos(player.bank * 0.16)).addScaledVector(fr.right, Math.sin(player.bank * 0.16)).normalize();
     const eye = new THREE.Vector3(pt.x, pt.z, pt.y).addScaledVector(fr.up, 20).addScaledVector(fr.f, 3);
     cam.pos.copy(eye);
     cam.look.copy(eye).addScaledVector(camF, 100).addScaledVector(fr.up, -14);
@@ -2370,6 +2375,19 @@ function drawMinimap() {
     ctx.fillText(`Floor ${f + 1} of ${L}`, mm.x, mm.y + mm.h + 15);
   }
 }
+// While a lean is chosen, a label says which way you'll go at the next switch.
+// It stays until you pass that switch (the lean then clears itself).
+function drawLeanBadge() {
+  if (!lean || !['ready', 'countdown', 'running'].includes(state)) return;
+  const text = lean < 0 ? '◀  Left at next switch' : 'Right at next switch  ▶';
+  ctx.font = '600 15px Fredoka, system-ui, sans-serif';
+  const w = ctx.measureText(text).width + 28, h = 32, x = (W - w) / 2, y = H - h - 14;
+  roundRect(x, y, w, h, h / 2);
+  ctx.fillStyle = PATH_COL; ctx.fill();
+  ctx.fillStyle = '#082331'; ctx.textAlign = 'center';
+  ctx.fillText(text, W / 2, y + 21);
+}
+
 // Points to the finish: a label when it's on screen, an edge arrow when it isn't
 function drawFinishPointer() {
   if (state === 'finished') return;
@@ -2433,8 +2451,8 @@ const randomSeed = () => 1 + Math.floor(Math.random() * 99999);   // menu only, 
 let randomLevel = 1;                  // difficulty picked for random mazes
 
 const controlsText = coarse
-  ? 'You speed up on your own; hold Brake to slow down. Tap a Lean button to take the left or right branch at the next switch (the gold hoop shows it, and the glowing track shows where you’ll go). Red diamonds mark merges where trains may be crossing. Tap the minimap for the full map.'
-  : 'You speed up on your own; hold ↓ to brake. Tap ← or → to take the left or right branch at the next switch (the gold hoop shows it, and the glowing track shows where you’ll go); ↑ straightens. Red diamonds mark merges where trains may be crossing. M shows the full map.';
+  ? 'You speed up on your own; hold Brake to slow down. Tap a Lean button to take the left or right branch at the next switch (the blue hoop marks it, the glowing blue path shows where you’ll go, and a label says which way until you pass it). Red diamonds mark merges where trains may be crossing. Tap the minimap for the full map.'
+  : 'You speed up on your own; hold ↓ to brake. Tap ← or → to take the left or right branch at the next switch (the blue hoop marks it, the glowing blue path shows where you’ll go, and a label says which way until you pass it); ↑ straightens. Red diamonds mark merges where trains may be crossing. M shows the full map.';
 const levelName = () => randomMaze ? `Random maze, difficulty ${mazeLevel}` : `Level ${mazeLevel}`;
 const levelInfo = () => `${mazeLevel * LOOPS_PER_LEVEL} loops, ${maze3D ? `${track ? track.layers : ''} floors`.trim() : 'flat'}, ${traffic ? 'with traffic' : 'no traffic'}`;
 
@@ -2684,6 +2702,7 @@ function loop(now) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawFinishPointer();
     drawMinimap();
+    drawLeanBadge();
   }
   updateHUD();
   requestAnimationFrame(loop);

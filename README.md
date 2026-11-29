@@ -54,7 +54,7 @@ or copy it to the phone and open it (allow installs from that source when asked)
 
 - The pod speeds up on its own. Hold **Brake** to slow down.
 - Tap **◀ Lean** or **Lean ▶** to take the left or right branch at the next switch
-  (the gold hoop shows which switch, the glowing track shows where you'll go). Tap again
+  (the blue hoop marks which switch, the glowing blue path shows where you'll go, and a label says which way). Tap again
   to straighten; it straightens by itself after each switch.
 - Tap the minimap for the full map. The back gesture closes the map, then returns to the
   level list, and only leaves the app from the level list.

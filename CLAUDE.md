@@ -80,7 +80,11 @@ wrapper that shows that file offline.
   the cosmetic shapes. 3D mazes show one panel per floor.
 - **Controls:** throttle is always on; the player only brakes (↓ / Brake button).
   Lean is a toggle for the next switch (← → / ◀ ▶ buttons), cleared automatically
-  after each switch; ↑ straightens. No jump (removed on purpose).
+  after each switch; ↑ straightens. No jump (removed on purpose). While a lean is set,
+  the car visibly leans that way (`placePod`, pivot at the seats; seat view tilts a
+  little) and a cyan label ("Left/Right at next switch", `drawLeanBadge`) stays on
+  screen until the switch. The next switch's hoop and chosen path are cyan
+  (`PATH_COL`, not tone-mapped) so they never blend into the yellow track.
 - **Physics:** gravity acts on the player only (AI is motorised). Too slow upside
   down = fall off; stalling on a steep climb = crash.
 - **Determinism:** fixed simulation step (1/120 s), seeded randomness only, identical
