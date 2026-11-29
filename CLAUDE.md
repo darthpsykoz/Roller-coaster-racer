@@ -56,7 +56,18 @@ wrapper that shows that file offline.
   only ever lowers; trees/boulders sink with it or hide next to track), so the track is
   never underground), space (stars, moon,
   ringed planet, asteroids, no ground or pillars; the track climbs and dives anywhere
-  between 220 and 1600, meteors fall). The course height `run.pz` carries from piece to
+  between 220 and 1600, meteors fall), Sky City (`city`, test branch: skyscrapers with a
+  window texture in world units, `MAT.tower`, `cityGeometry`, lit windows at night; plain
+  pieces between 40 and 650; show pieces `tower` = straight up a skyscraper wall, over the
+  roof, straight down the far side (`runTowerClimb`) and `helix` = 1-2 turns round a round
+  tower, climbing or descending (`runHelix`); the towers the track uses are core data
+  (`piece.towers`, `runInTower`) and no track may pass through one (tested); skyline
+  towers are removed if later track runs into them; girders fall).
+  **Track is see-through in Coin Run** (`MAT.runRail/runTie/runPillar`, opacity 0.1-0.22,
+  no shadows) so it never hides coins or dangers; the maze keeps the solid track.
+  **Danger warnings** (`RUN_WARN`, `RUN.warnT` = 3 s ahead on your route): each danger has
+  its own sound (block knock-knock, beam ringing bar, wall alarm, falling-hazard ping,
+  critter chitter, monster growl), panned to its side (beam bar side, split branch side). The course height `run.pz` carries from piece to
   piece (`runLocal` base); other zones ease it back to `RUN.z`. **Start** (Coin Run
   screen, `rollercoasterracer.runstart`): Classic = plains, cave, sea, volcano, then a
   random zone (from all six) every `RUN.zoneCoins`; or start in a chosen zone, then
@@ -188,7 +199,8 @@ wrapper that shows that file offline.
   other branch at `/preview/<branch>/`; reruns after every APK build.
 - `README.md`: build and install instructions.
 - `tools/pick-fixed-seeds.js`: Node script that checks/picks the fixed 3D level seeds.
-- `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule).
+- `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule, no
+  track through towers). The bot never presses Jump while flying (that lands you).
 
 ## Code map (inside index.html)
 
