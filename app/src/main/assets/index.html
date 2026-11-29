@@ -1652,9 +1652,9 @@ for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListen
 
 /* ----- Input -----
    The throttle is always on; hold ↓ (or Brake) to slow down.
-   Lean, as in Coin Run: ← or → sets the side you'll take at the next switch and
-   pressing it again keeps it (no toggle); the other arrow changes side, ↑ straightens.
-   It straightens by itself once you've passed a switch. */
+   Lean, as in Coin Run: ← or → sets the side you'll take at every switch from now on
+   and stays until you change it (pressing it again keeps it); ↑, or tapping the lean
+   label on a phone, goes straight. */
 const keys = new Set();
 const touch = { brake: false, leanL: false, leanR: false };
 let lean = 0;
@@ -2783,6 +2783,8 @@ canvas.addEventListener('pointerdown', e => {
   const r = canvas.getBoundingClientRect();
   const x = e.clientX - r.left, y = e.clientY - r.top;
   if (cam.mode === 'map') { cam.mode = 'follow'; return; }
+  const b = leanBadgeRect;
+  if (mode === 'maze' && b && x >= b.x - 8 && x <= b.x + b.w + 8 && y >= b.y - 8 && y <= b.y + b.h + 8) { setLean(0); return; }
   if (x >= mm.x - 6 && x <= mm.x + mm.w + 6 && y >= mm.y - 6 && y <= mm.y + mm.h + 6) cam.mode = 'map';
 });
 
@@ -2939,11 +2941,15 @@ function drawMinimap() {
 }
 // While a lean is chosen, a label says which way you'll go at the next switch.
 // It stays until you pass that switch (the lean then clears itself).
+// The side you've chosen, shown until you change it; on a phone, tapping it goes straight
+let leanBadgeRect = null;
 function drawLeanBadge() {
+  leanBadgeRect = null;
   if (!lean || !['ready', 'countdown', 'running'].includes(state)) return;
-  const text = lean < 0 ? '◀  Left at next switch' : 'Right at next switch  ▶';
+  const text = (lean < 0 ? '◀  Left at each switch' : 'Right at each switch  ▶') + (coarse ? '   ·   tap: straight' : '');
   ctx.font = '600 15px Fredoka, system-ui, sans-serif';
   const w = ctx.measureText(text).width + 28, h = 32, x = (W - w) / 2, y = H - h - 14;
+  leanBadgeRect = { x, y, w, h };
   roundRect(x, y, w, h, h / 2);
   ctx.fillStyle = PATH_COL; ctx.fill();
   ctx.fillStyle = '#082331'; ctx.textAlign = 'center';
@@ -3013,8 +3019,8 @@ const randomSeed = () => 1 + Math.floor(Math.random() * 99999);   // menu only, 
 let randomLevel = 1;                  // difficulty picked for random mazes
 
 const controlsText = coarse
-  ? 'You speed up on your own; hold Brake to slow down. Tap a Lean button to take the left or right branch at the next switch (the blue hoop marks it, the glowing blue path shows where you’ll go, and a label says which way until you pass it). Red diamonds mark merges where trains may be crossing. Tap the minimap for the full map.'
-  : 'You speed up on your own; hold ↓ to brake. Tap ← or → to take the left or right branch at the next switch (the blue hoop marks it, the glowing blue path shows where you’ll go, and a label says which way until you pass it); ↑ straightens. Red diamonds mark merges where trains may be crossing. M shows the full map.';
+  ? 'You speed up on your own; hold Brake to slow down. Tap a Lean button to take the left or right branch at the switches ahead (the blue hoop marks the next one, the glowing blue path shows where you’ll go); your choice stays until you change it, and tapping its label goes straight. Red diamonds mark merges where trains may be crossing. Tap the minimap for the full map.'
+  : 'You speed up on your own; hold ↓ to brake. Tap ← or → to take the left or right branch at the switches ahead (the blue hoop marks the next one, the glowing blue path shows where you’ll go); your choice stays until you change it, ↑ goes straight. Red diamonds mark merges where trains may be crossing. M shows the full map.';
 const levelName = () => randomMaze ? `Random maze, difficulty ${mazeLevel}` : `Level ${mazeLevel}`;
 const levelInfo = () => `${mazeLevel * LOOPS_PER_LEVEL} loops, ${maze3D ? `${track ? track.layers : ''} floors`.trim() : 'flat'}, ${traffic ? 'with traffic' : 'no traffic'}`;
 
@@ -3222,7 +3228,7 @@ function simStep(input, now) {
   if (state === 'running') {
     elapsed += STEP;
     updatePlayer(input, STEP);
-    if (player.tookSwitch) { player.tookSwitch = false; setLean(0); }   // straighten after each switch
+    if (player.tookSwitch) player.tookSwitch = false;   // the lean stays until you change it (as in Coin Run)
     const hit = findCollision(player);
     if (player.fell) crash(null, now, player.fell);
     else if (hit) crash(hit, now, 'pod');

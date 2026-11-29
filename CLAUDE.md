@@ -149,12 +149,12 @@ wrapper that shows that file offline.
 - **Maps** (minimap and full map) always show the plain rectangular schematic, not
   the cosmetic shapes. 3D mazes show one panel per floor.
 - **Controls:** throttle is always on; the player only brakes (↓ / Brake button).
-  Lean sets the side for the next switch (← → / ◀ ▶ buttons), like Coin Run: pressing a
-  side again keeps it (no toggle), the other side changes it, ↑ straightens; cleared
-  automatically after each switch. No jump (removed on purpose). While a lean is set,
+  Lean sets the side for every switch from then on (← → / ◀ ▶ buttons), like Coin Run:
+  it stays until changed (no toggle, no reset after a switch); ↑ or tapping the lean
+  label (`leanBadgeRect`) goes straight. No jump (removed on purpose). While a lean is set,
   the car visibly leans that way (`placePod`, pivot at the seats; seat view tilts a
-  little) and a cyan label ("Left/Right at next switch", `drawLeanBadge`) stays on
-  screen until the switch. The next switch's hoop and chosen path are cyan
+  little) and a cyan label ("Left/Right at each switch", `drawLeanBadge`) stays on
+  screen. The next switch's hoop and chosen path are cyan
   (`PATH_COL`, not tone-mapped) so they never blend into the yellow track.
 - **Physics:** gravity acts on the player only (AI is motorised). Too slow upside
   down = fall off; stalling on a steep climb = crash.
