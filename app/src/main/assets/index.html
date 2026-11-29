@@ -1218,10 +1218,10 @@ const RUN = {
   brakeT: 1.0, brakeCool: 3, brakeTo: 0.35,   // brake: 1 s at 35% speed, then 3 s before it works again
   dropFall: 1.8, dropWin: 0.35, dropHalf: 13, // falling hazards: fall time, how long they cover the track, half-width
   waterY: 30,                                  // sea level in the sea zone (the track runs 10 above it)
-  zoneCoins: 200,                              // a new zone every 200 coins (cave, sea, volcano, then shuffled)
+  zoneCoins: 100,                              // a new zone every 100 coins (cave, sea, volcano, then shuffled); for testing
 };
-// Zones by coins collected: plains, then cave (200), sea (400), volcano (600), then a shuffled
-// zone every 200 coins. Each zone but the plains has a falling hazard you dodge by braking.
+// Zones by coins collected: plains, then cave, sea and volcano every RUN.zoneCoins coins, then a
+// shuffled zone every RUN.zoneCoins. Each zone but the plains has a falling hazard you dodge by braking.
 const RUN_ZONES = ['plains', 'cave', 'sea', 'volcano'];
 const RUN_DROP = { cave: 'stalactite', sea: 'wave', volcano: 'bomb' };
 function runZone(run) {
@@ -1334,14 +1334,17 @@ function genRunPiece(run) {
     const r = rng();
     type = r < 0.27 && run.last !== 'split' ? 'split' : r < 0.52 && run.last !== 'show' ? 'show' : 'plain';
   }
+  run.lastBefore = run.last;
   run.last = type;
   const zone = runZone(run);
   const piece = { id: n, type, s0: S0, edges: [], split: type === 'split', zone };
+  piece.start = { px: run.px, py: run.py, hd: run.hd, lastObsS: run.lastObsS, lastObsJump: run.lastObsJump, lastDropS: run.lastDropS,
+                  lastGiftS: run.lastGiftS, bonus: run.bonus, last: run.lastBefore };
   const lead = Math.max(80, vs * 1.3);     // obstacle-free run-up before the end (time to pick a branch)
   let dHd = 0, L;
   const edge = pts => { const e = runEdge(run, pts); e.s0 = S0; piece.edges.push(e); return e; };
   if (type === 'intro' || type === 'plain') {
-    L = type === 'intro' ? 700 : Math.round(clamp(vs * 4.5, 800, 2600) * (0.8 + 0.4 * rng()));
+    L = type === 'intro' ? 700 : Math.round(Math.min(1500, clamp(vs * 3.5, 700, 1500) * (0.8 + 0.4 * rng())));   // short enough for zones to change soon
     // the shape: straight, zig-zag, or a banked turn to a new heading; sometimes hills
     let phi = null, zf = null;
     const shape = type === 'intro' ? 0 : rng();
@@ -1414,7 +1417,7 @@ function genRunPiece(run) {
 
 function newRun(seed) {
   const run = { seed, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
-                px: 0, py: 0, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, zoneSeq: [], zoneI: 0, zonePieces: 0, falling: [], choice: 1, events: [] };
+                px: 0, py: 0, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
   run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0,
             powers: { puncher: 0, shooter: 0, fairy: 0 }, brakeT: 0, brakeCool: 0 };
   while (run.genS < RUN.ahead) genRunPiece(run);
@@ -1524,6 +1527,18 @@ function runStep(run, input, dt) {
   }
   p.s = b;
   p.cs = p.piece.s0 + p.s * p.piece.len / p.edge.length;   // distance along the course
+  // a new zone is due: rebuild the track that's still far ahead, so the zone arrives soon
+  if (Math.floor(run.coins / RUN.zoneCoins) > run.zoneI && run.rebuiltFor !== run.zoneI + 1) {
+    run.rebuiltFor = run.zoneI + 1;
+    const cut = p.cs + Math.max(900, p.v * 2.5), k = run.pieces.findIndex(pc => pc.s0 > cut);
+    if (k > run.pieces.indexOf(p.piece)) {
+      const st = run.pieces[k].start;
+      Object.assign(run, { px: st.px, py: st.py, hd: st.hd, lastObsS: st.lastObsS, lastObsJump: st.lastObsJump, lastDropS: st.lastDropS,
+                           lastGiftS: st.lastGiftS, bonus: st.bonus, last: st.last, genS: run.pieces[k].s0 });
+      run.removed.push(...run.pieces.splice(k));
+      run.zonePieces = 3;                                     // the zone may change at once
+    }
+  }
   while (run.genS < p.cs + RUN.ahead) genRunPiece(run);
   while (run.pieces.length > 2 && run.pieces[0].s1 < p.cs - RUN.behind && run.pieces[0] !== p.piece) run.removed.push(run.pieces.shift());
 }

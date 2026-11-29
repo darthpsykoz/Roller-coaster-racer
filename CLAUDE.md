@@ -39,12 +39,15 @@ wrapper that shows that file offline.
   the next split (cyan hoop/path + label); ↑/Space or the Jump button (Brake becomes
   Jump, or Fly with the fairy) jumps for `RUN.jumpT` with `RUN.jumpCool` cooldown. One
   hit ends the run; best score in `switchback.run.v1.best`.
-  **Zones** by coins collected (`runZone`, every `RUN.zoneCoins` = 200): plains (0), cave
-  (200: dark, lamps, crystals, arches; headlight on), sea (400: water at `RUN.waterY`,
+  **Zones** by coins collected (`runZone`, every `RUN.zoneCoins`, currently 100 for testing):
+  plains, cave (dark, lamps, crystals, arches; headlight on), sea (water at `RUN.waterY`,
   islands, splash dips and loops that start underwater, blue fog when the camera is under
-  water), volcano (600: lava pools, spires, embers, orange sky), then a zone every 200
-  coins shuffled from the seed. Zones advance one step at a time and last at least 3
-  pieces, so a jackpot can't skip one. The atmosphere eases between zones (`applyZoneEnv`, `ZONE_ENV`) and is reset
+  water), volcano (lava pools, spires, embers, orange sky), then a zone every
+  `RUN.zoneCoins` shuffled from the seed. Zones advance one step at a time and last at
+  least 3 pieces, so a jackpot can't skip one. When a zone is due, track that is still
+  far ahead (beyond max(900, 2.5 s)) is rebuilt from the saved generator state
+  (`piece.start`) so the zone arrives within seconds instead of after the ~3600 units
+  already built. The atmosphere eases between zones (`applyZoneEnv`, `ZONE_ENV`) and is reset
   by `readColors()` when leaving Coin Run. Each zone but the plains has a **falling
   hazard** (`kind: 'drop'`, style stalactite / wave / bomb) marked by a ring on the track:
   it starts to fall when you're `RUN.dropFall` s away at your current speed, so at full

@@ -62,7 +62,8 @@ function play(seed, secs, useBot = true) {
     if (zones[zones.length - 1] !== pc.zone) zones.push(pc.zone);
     const ends = pc.edges.map(e => [e.pts[0], e.pts[e.pts.length - 1]]);
     for (const [a, b] of ends) {
-      if (end && Math.hypot(a.x - end.x, a.y - end.y) > 1e-6) throw new Error('piece does not start where the last one ended');
+      const prev = run.pieces[run.pieces.indexOf(pc) - 1], pend = prev && prev.edges[0].pts[prev.edges[0].pts.length - 1];
+      if (pend && Math.hypot(a.x - pend.x, a.y - pend.y) > 1e-6) throw new Error('piece does not start where the last one ended');
       if (Math.abs(a.z - RUN.z) > 1e-6 || Math.abs(b.z - RUN.z) > 1e-6) throw new Error('piece ends off the base height');
       if (Math.hypot(b.x - ends[0][1].x, b.y - ends[0][1].y) > 1e-6) throw new Error('split branches do not rejoin');
       if (b.x <= a.x) throw new Error('piece does not move forward');
@@ -127,7 +128,7 @@ if (fails) process.exitCode = 1;
 // zones follow the coins
 // zones follow the coins, one step at a time (a jackpot can't skip one), at least 3 pieces each
 { const run = R.newRun(3); run.zoneI = 0; run.zonePieces = 0; const seen = [];
-  for (const c of [0, 0, 0, 250, 250, 250, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000]) {
+  for (const c of [0, 0, 0, 120, 120, 120, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000]) {
     run.coins = c; const z = R.runZone(run); if (seen[seen.length - 1] !== z) seen.push(z); }
   const ok = seen.slice(0, 4).join('>') === 'plains>cave>sea>volcano';
   console.log((ok ? 'ok   ' : 'FAIL ') + 'zones in order even after a jackpot: ' + seen.join('>')); if (!ok) process.exitCode = 1; }
