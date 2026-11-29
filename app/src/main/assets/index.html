@@ -1218,18 +1218,20 @@ const RUN = {
   brakeT: 1.0, brakeCool: 3, brakeTo: 0.35,   // brake: 1 s at 35% speed, then 3 s before it works again
   dropFall: 1.8, dropWin: 0.35, dropHalf: 13, // falling hazards: fall time, how long they cover the track, half-width
   waterY: 30,                                  // sea level in the sea zone (the track runs 10 above it)
+  zoneCoins: 200,                              // a new zone every 200 coins (cave, sea, volcano, then shuffled)
 };
-// Zones by coins collected: plains, then cave (1000), sea (3000), volcano (5000), then a shuffled
-// zone every 2000 coins. Each zone but the plains has a falling hazard you dodge by braking.
+// Zones by coins collected: plains, then cave (200), sea (400), volcano (600), then a shuffled
+// zone every 200 coins. Each zone but the plains has a falling hazard you dodge by braking.
 const RUN_ZONES = ['plains', 'cave', 'sea', 'volcano'];
 const RUN_DROP = { cave: 'stalactite', sea: 'wave', volcano: 'bomb' };
 function runZone(run) {
-  const c = run.coins;
-  if (c < 1000) return 'plains';
-  if (c < 3000) return 'cave';
-  if (c < 5000) return 'sea';
-  if (c < 7000) return 'volcano';
-  const k = Math.floor((c - 7000) / 2000);
+  // zones advance one at a time (so a jackpot can't skip one), each lasting at least 3 pieces
+  const want = Math.floor(run.coins / RUN.zoneCoins);
+  if (want > run.zoneI && run.zonePieces >= 3) { run.zoneI++; run.zonePieces = 0; }
+  run.zonePieces++;
+  const i = run.zoneI;
+  if (i < RUN_ZONES.length) return RUN_ZONES[i];
+  const k = i - RUN_ZONES.length;
   while (run.zoneSeq.length <= k) {
     const prev = run.zoneSeq.length ? run.zoneSeq[run.zoneSeq.length - 1] : 'volcano', opts = RUN_ZONES.filter(z => z !== prev);
     run.zoneSeq.push(opts[Math.floor(hash01(run.seed, run.zoneSeq.length, 77) * opts.length)]);
@@ -1288,7 +1290,7 @@ function runObstacle(run, e, s, kind, vs, side) {
 
 // Coins, obstacles and the odd gift along a plain stretch [a, b] of an edge
 function runFill(run, e, a, b, vs, obstacles, zone) {
-  const rng = run.rng, drop = RUN_DROP[zone], pDrop = 0.2 + Math.min(0.15, run.coins / 40000);
+  const rng = run.rng, drop = RUN_DROP[zone], pDrop = 0.2 + Math.min(0.15, run.coins / 8000);
   let s = a;
   while (s < b) {
     const r0 = rng();
@@ -1412,7 +1414,7 @@ function genRunPiece(run) {
 
 function newRun(seed) {
   const run = { seed, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
-                px: 0, py: 0, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, zoneSeq: [], falling: [], choice: 1, events: [] };
+                px: 0, py: 0, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, zoneSeq: [], zoneI: 0, zonePieces: 0, falling: [], choice: 1, events: [] };
   run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0,
             powers: { puncher: 0, shooter: 0, fairy: 0 }, brakeT: 0, brakeCool: 0 };
   while (run.genS < RUN.ahead) genRunPiece(run);
@@ -3299,7 +3301,7 @@ function showRunReady() {
   const keys = coarse
     ? 'Hold a Lean button to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. Tap Jump to hop blocks, critters and coins in the air, Brake to slow down.'
     : 'Hold ← or → to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. ↑ or Space jumps over blocks, critters and to reach coins in the air; ↓ brakes.';
-  showOverlay('Coin Run', `Collect coins to go faster: double speed at 1000 points, triple at 2000, ×4 at 4000, and so on. One branch of every split is blocked. Gift boxes hold a power: Puncher (smash obstacles), Shooter (shoots monsters), Jackpot (+500 coins) or Fairy (fly). New zones at 1000, 3000 and 5000 coins: cave, sea, volcano; when a red ring's stalactite or lava bomb starts to fall, or a wave rises, brake (3 s cooldown) to let it land first. ${keys}`,
+  showOverlay('Coin Run', `Collect coins to go faster: double speed at 1000 points, triple at 2000, ×4 at 4000, and so on. One branch of every split is blocked. Gift boxes hold a power: Puncher (smash obstacles), Shooter (shoots monsters), Jackpot (+500 coins) or Fairy (fly). New zones at 200, 400 and 600 coins: cave, sea, volcano, then a surprise every 200; when a red ring's stalactite or lava bomb starts to fall, or a wave rises, brake (3 s cooldown) to let it land first. ${keys}`,
     [{ label: 'Start run', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.' });
 }
 function resetRun() {

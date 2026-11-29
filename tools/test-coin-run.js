@@ -125,8 +125,12 @@ for (const seed of [1, 2, 3, 42, 777, 2024]) { const r = play(seed, 600); if (r.
 console.log(fails ? `BOT DIED in ${fails} runs` : 'bot survived every run (all obstacles avoidable at every speed)');
 if (fails) process.exitCode = 1;
 // zones follow the coins
-{ const run = R.newRun(3); const zs = [0, 999, 1000, 2999, 3000, 5000, 7000, 9000, 11000].map(c => { run.coins = c; return c + ':' + R.runZone(run); });
-  console.log('zones', zs.join(' ')); }
+// zones follow the coins, one step at a time (a jackpot can't skip one), at least 3 pieces each
+{ const run = R.newRun(3); run.zoneI = 0; run.zonePieces = 0; const seen = [];
+  for (const c of [0, 0, 0, 250, 250, 250, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000]) {
+    run.coins = c; const z = R.runZone(run); if (seen[seen.length - 1] !== z) seen.push(z); }
+  const ok = seen.slice(0, 4).join('>') === 'plains>cave>sea>volcano';
+  console.log((ok ? 'ok   ' : 'FAIL ') + 'zones in order even after a jackpot: ' + seen.join('>')); if (!ok) process.exitCode = 1; }
 for (const [name, ok] of powers()) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) process.exitCode = 1; }
 const a = play(99, 120), b = play(99, 120);
 console.log('determinism', JSON.stringify(a) === JSON.stringify(b) ? 'identical' : 'DIFFERENT');
