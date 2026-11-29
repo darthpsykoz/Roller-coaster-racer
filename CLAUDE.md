@@ -81,7 +81,8 @@ wrapper that shows that file offline.
 - `.github/workflows/build-apk.yml`: builds a debug APK on every push; download it
   from the run's Artifacts.
 - `.github/workflows/pages.yml`: publishes `index.html` to GitHub Pages
-  (https://darthpsykoz.github.io/roller-coaster-racer/) on every change to the game on main.
+  (https://darthpsykoz.github.io/roller-coaster-racer/) from main, plus a preview of every
+  other branch at `/preview/<branch>/`; reruns after every APK build.
 - `README.md`: build and install instructions.
 - `tools/pick-fixed-seeds.js`: Node script that checks/picks the fixed 3D level seeds.
 

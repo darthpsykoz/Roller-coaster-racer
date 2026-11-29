@@ -1,5 +1,9 @@
-# Publishes the browser version of the game to GitHub Pages whenever the game on
-# main changes (or when you press "Run workflow" on the Actions tab).
+# Publishes the browser version of the game to GitHub Pages:
+#   https://darthpsykoz.github.io/roller-coaster-racer/                  the game on main
+#   https://darthpsykoz.github.io/roller-coaster-racer/preview/<branch>/  every other branch
+# It runs when the game on main changes, after every APK build on any branch (so
+# previews follow each push), and when you press "Run workflow" on the Actions tab.
+# It always runs from main, which GitHub Pages requires for publishing.
 # One-time setup: Settings > Pages > Build and deployment > Source: "GitHub Actions".
 name: Publish web version
 
@@ -9,6 +13,9 @@ on:
     paths:
       - 'app/src/main/assets/**'
       - '.github/workflows/pages.yml'
+  workflow_run:
+    workflows: [Build APK]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -29,11 +36,22 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Collect the web page
+      - name: Collect the web pages
         run: |
           mkdir -p _site
           cp app/src/main/assets/index.html _site/index.html
           touch _site/.nojekyll
+          # a preview of the game on every other branch
+          git fetch --quiet --depth=1 origin '+refs/heads/*:refs/remotes/origin/*'
+          for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin); do
+            b=${ref#origin/}
+            [ "$b" = main ] || [ "$b" = HEAD ] || [ "$b" = origin ] && continue
+            if git cat-file -e "$ref:app/src/main/assets/index.html" 2>/dev/null; then
+              mkdir -p "_site/preview/$b"
+              git show "$ref:app/src/main/assets/index.html" > "_site/preview/$b/index.html"
+              echo "preview: $b"
+            fi
+          done
 
       - uses: actions/configure-pages@v5
 
