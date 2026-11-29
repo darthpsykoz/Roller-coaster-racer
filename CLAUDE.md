@@ -9,6 +9,63 @@ wrapper that shows that file offline.
 
 ## Game rules (design decisions, keep these unless told otherwise)
 
+- **Two modes, chosen from the main menu** (`showTitle`, shown after the splash):
+  **Maze** (everything below unless marked Coin Run) and **Coin Run** (endless).
+  The menu also has **Customize** (`showGarage`): coaster size Small/Medium/Large
+  (looks only; hitboxes never change so records stay fair), coaster colour, rider
+  Boy/Girl and clothes colour, saved as `rollercoasterracer.profile` and used in both
+  modes (`playerCarMesh`, `riderParts`; your colour is also your dot on the maps). The
+  preview is a small separate WebGL renderer (`openGaragePreview`), closed on leaving.
+- **Coin Run** (core: `RUN`, `genRunPiece`, `runStep`; browser: `showRunReady`,
+  `buildRunPiece`, `syncRunScene`, `drawRunHud`): an endless course built in pieces
+  ~`RUN.ahead` units of track ahead and dropped `RUN.behind` behind. It always moves
+  forward (+x) but wanders: each piece is made in its own frame (`runLocal`: u forward,
+  v right, heading function, hills) and turned/moved onto the course end (`runEdge`);
+  zig-zags, banked turns, and a heading kept within `RUN.maxTurn` (~45°) of +x so the
+  course never crosses itself. Pieces: plain (coins, blocks and critters to jump, beams
+  to lean away from, gift boxes), split (two branches that rejoin; one always has a
+  wall or monster), show (big vertical loops R 110-170 with coins all the way round and
+  sometimes a block/critter at the top, corkscrews, big camelbacks, horizontal loops).
+  Big loops are R 180-250 and lean far to one side (drift 110-180, recovering over 360)
+  so the whole loop and anything on it is visible from afar; coins every 40 units round it.
+  Meshes are per piece in piece-local coordinates; scenery stays off the course via the
+  `runWorld.occ` grid (`runNearTrack`). **Points** (`run.score`): 10 per coin, 1 per second
+  survived, 500 for a jackpot; coins are counted separately (`run.coins`, which drive the
+  zones). Speed = `RUN.base` (⅓ of maze top speed) × `runMult(points)` =
+  log2(2 + points / `RUN.speedPts`): smooth, x1 at 0, x2 at 1000, x3 at 3000, x4 at 7000.
+  **Gifts** (`runGift`, contents fixed when the course is built so runs replay):
+  puncher (smash blocks, beams and walls, not critters/monsters, `RUN.power` s), shooter
+  (auto-shoots critters and monsters ahead on your route), jackpot (+`RUN.jackpot`
+  points; the course after a jackpot gift is spaced for that speed via `run.bonus`),
+  fairy (Jump becomes fly at `RUN.flyH` until it ends; flying clears blocks, critters
+  and beams, not walls/monsters). A normal jump never clears beams.
+  Controls: hold ← → (or the Lean buttons) to lean; the last lean picks the branch at
+  the next split (cyan hoop/path + label); ↑/Space or the Jump button (Brake becomes
+  Jump, or Fly with the fairy) jumps for `RUN.jumpT` with `RUN.jumpCool` cooldown. One
+  hit ends the run; best score in `switchback.run.v1.best`.
+  **Zones** by coins collected (`runZone`, every `RUN.zoneCoins`, currently 100 for testing):
+  plains, cave (dark, lamps, crystals, arches; headlight on), sea (water at `RUN.waterY`,
+  islands, splash dips and loops that start underwater, blue fog when the camera is under
+  water), volcano (lava pools, spires, embers, orange sky), then a zone every
+  `RUN.zoneCoins` shuffled from the seed. Zones advance one step at a time and last at
+  least 3 pieces, so a jackpot can't skip one. When a zone is due, track that is still
+  far ahead (beyond max(900, 2.5 s)) is rebuilt from the saved generator state
+  (`piece.start`) so the zone arrives within seconds instead of after the ~3600 units
+  already built. The atmosphere eases between zones (`applyZoneEnv`, `ZONE_ENV`) and is reset
+  by `readColors()` when leaving Coin Run. Each zone but the plains has a **falling
+  hazard** (`kind: 'drop'`, style stalactite / wave / bomb) marked by a ring on the track:
+  it starts to fall when you're `RUN.dropFall` s away at your current speed, so at full
+  speed you arrive as it lands; **brake** (↓ / S / phone Brake button: `RUN.brakeT` at
+  `RUN.brakeTo` of speed, `RUN.brakeCool` = 3 s cooldown) to arrive after. Drops are
+  spaced ≥ a brake cooldown apart. The puncher smashes drops too.
+  Turns usually swing to a strong diagonal (0.4–0.8 rad) and the course holds it.
+  **Fairness:** obstacles are spaced along the course (`run.lastObsS`) for the speed the
+  rider could reach by then (planned as `runMult(points + bonus + 1500)`) (1.6 s apart, 2.5 s between two jumps, none in the run-up to
+  a split); `node tools/test-coin-run.js` must pass (a perfect bot survives 10-minute
+  runs; course joins, rejoining branches, heading limit; each power; falling hazards hit
+  without braking and are dodged by braking at x1/x3/x6). Seeded and
+  fixed-step like the maze.
+
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
 - **Neighbouring loops can be joined:** east/west and north/south by lane-change
@@ -58,15 +115,47 @@ wrapper that shows that file offline.
   Sky shader with sun and clouds and a mountain ring follow the camera. Trees and
   houses are instanced in tiles so off-screen or fogged tiles are skipped. Colours come
   from `PALETTE.light` / `PALETTE.dark` (day / night) plus the CSS `--pod` / `--ai`.
+- **Rendering:** colour-managed (sRGB output, ACES filmic tone mapping); palette values
+  are sRGB and go through `lin()` before use (materials, vertex colours, sky uniforms).
+  Shiny things (rails, ties, pillars, cars, sea) are `MeshStandardMaterial` lit by a
+  PMREM map of the sky (`buildEnvironment`, rebuilt only when day/night changes);
+  terrain, trees and houses stay Lambert (cheap). Track tubes, ties and pillars are
+  split into map tiles (`tileKey`, `tiledMatrices`) so the renderer and the shadow pass
+  can skip off-screen tiles; keep big new geometry tiled too.
+- **Graphics setting** (menu, stored as `rollercoasterracer.scenery`): **High** = sun
+  shadows (1024 map, box that follows the player, blob shadows off), **Medium** = same
+  without shadows, **Low** = fewer trees, shorter fog, lower resolution, no shadows.
+  **Dynamic resolution** (`adaptResolution`) lowers the 3D view's pixel ratio during
+  a ride when frames take over 24 ms (down to 0.75 px per CSS px) and raises it again
+  under 13 ms; the HUD canvas always stays sharp.
+- **Sky: Day / Night / Auto** (menu, stored as `rollercoasterracer.sky`, default Day):
+  sets `data-theme` on the page (`applySky`), which picks the light/dark CSS and
+  `PALETTE.light` / `PALETTE.dark`; Auto follows the device's light/dark setting.
+- **Studio logo (Vin or Lose Games):** embedded once as a WebP data URI in the
+  `#splash` element (start-up splash: painted first, level 1 is built behind it, shown
+  at least 1.6 s, tap/key skips) and reused via `LOGO_SRC` at the foot of the level
+  menu ("A Vin or Lose Games game"). Keep start-up work inside the splash's deferred
+  block so the logo appears immediately.
+- **Sound** (`SFX`): every sound is synthesised with Web Audio (oscillators, filtered
+  noise, distortion), no audio files, so the game stays one offline file. The audio
+  context starts on the first tap/key (browser rule). Sound On/Off on the main menu,
+  stored as `rollercoasterracer.sound`. Coin Run: coin tink-tink, gift ding (jackpot
+  coin cascade, fairy shimmer), jump, brake screech, critter chitter / monster growl
+  ~1.5 s before you reach them (warning), falling whistle / rising wave, landing boom /
+  crack / wave crash, splash, smash, shot, speed-up jingle, zone chime, crash. Both
+  modes: countdown ticks and Go; maze crash and finish fanfare.
 - **Camera views:** chase (default) or seat view from the front row (V key or the
-  on-screen button), remembered in localStorage. **Scenery: Full / Simple** in the
-  menu: Simple has fewer trees and villages, shorter fog and a lower resolution, for
-  slower phones.
+  on-screen button), remembered in localStorage.
 - **Maps** (minimap and full map) always show the plain rectangular schematic, not
   the cosmetic shapes. 3D mazes show one panel per floor.
 - **Controls:** throttle is always on; the player only brakes (↓ / Brake button).
-  Lean is a toggle for the next switch (← → / ◀ ▶ buttons), cleared automatically
-  after each switch; ↑ straightens. No jump (removed on purpose).
+  Lean sets the side for the next switch (← → / ◀ ▶ buttons), like Coin Run: pressing a
+  side again keeps it (no toggle), the other side changes it, ↑ straightens; cleared
+  automatically after each switch. No jump (removed on purpose). While a lean is set,
+  the car visibly leans that way (`placePod`, pivot at the seats; seat view tilts a
+  little) and a cyan label ("Left/Right at next switch", `drawLeanBadge`) stays on
+  screen until the switch. The next switch's hoop and chosen path are cyan
+  (`PATH_COL`, not tone-mapped) so they never blend into the yellow track.
 - **Physics:** gravity acts on the player only (AI is motorised). Too slow upside
   down = fall off; stalling on a steep climb = crash.
 - **Determinism:** fixed simulation step (1/120 s), seeded randomness only, identical
@@ -85,6 +174,7 @@ wrapper that shows that file offline.
   other branch at `/preview/<branch>/`; reruns after every APK build.
 - `README.md`: build and install instructions.
 - `tools/pick-fixed-seeds.js`: Node script that checks/picks the fixed 3D level seeds.
+- `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule).
 
 ## Code map (inside index.html)
 
@@ -128,7 +218,8 @@ The core half runs in Node without a browser: extract the script, cut it at
 - simulate traffic: zero AI-to-AI contacts (check every car, not just front cars),
   AI never leaves its loop, trains keep top speed unless yielding to the player;
 - run the same scripted ride twice: identical end state (determinism);
-- scripted rides with traffic: AI must never run into the player from behind.
+- scripted rides with traffic: AI must never run into the player from behind;
+- Coin Run: `node tools/test-coin-run.js` (bot survives, runs replay identically).
 
 ## Building the app
 

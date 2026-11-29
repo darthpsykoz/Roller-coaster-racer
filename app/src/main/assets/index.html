@@ -111,6 +111,22 @@
   .stepper button:disabled { opacity: 0.35; cursor: default; }
   .random-row .go { background: var(--btn); border-color: var(--btn); color: var(--btn-text); padding: 6px 20px; }
   .tracks[hidden] { display: none; }
+  .splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #0c132c; transition: opacity 0.5s ease; cursor: pointer; }
+  .splash img { width: min(72vw, 72vh, 440px); height: auto;
+    -webkit-mask-image: radial-gradient(farthest-corner, #000 72%, transparent 100%); mask-image: radial-gradient(farthest-corner, #000 72%, transparent 100%); }
+  .splash.gone { opacity: 0; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { .splash { transition: none; } }
+  .modes { display: grid; gap: 10px; }
+  .mode-card { padding: 14px 16px; }
+  .mode-card strong { font-size: 19px; }
+  .mode-card span { font-size: 14px; }
+  .tracks { grid-template-columns: minmax(0, 1fr); }
+  .card canvas.garage-view { position: static; inset: auto; touch-action: auto; min-width: 0; width: 100%; height: 190px; display: block; border-radius: 12px; background: linear-gradient(#dcebf3, #eef4ea); }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
+  .swatch { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--panel-edge); cursor: pointer; padding: 0; }
+  .swatch[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .studio { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 6px; font-size: 13px; color: var(--muted); }
+  .studio img { width: 44px; height: 44px; border-radius: 9px; }
   .hint[hidden], .actions:empty { display: none; }
 
   .view-btn {
@@ -125,6 +141,7 @@
   }
 
   .keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px; padding: 8px 16px 12px; font-size: 14px; color: var(--muted); }
+  body[data-mode="run"] .maze-keys, body:not([data-mode="run"]) .run-keys { display: none; }
   .keys span { display: inline-flex; align-items: center; gap: 6px; }
   kbd { font: 500 13px "Fredoka", system-ui, sans-serif; color: var(--text); background: var(--panel); border: 1.5px solid var(--panel-edge); border-radius: 6px; padding: 1px 7px; }
 
@@ -145,17 +162,24 @@
     .pad button.big { width: 96px; height: 96px; }
   }
   @media (pointer: coarse) { .pad { display: flex; } .keys { display: none; } }
+  body:not([data-mode="run"]) .run-only { display: none; }
+  .pad button.cool { opacity: 0.45; }
+  body[data-mode="run"] .pad button { width: 76px; height: 76px; }
+  body[data-mode="run"] .pad button.big { width: 96px; height: 96px; }
+  @media (max-width: 420px) { body[data-mode="run"] .pad button { width: 66px; height: 66px; font-size: 14px; } body[data-mode="run"] .pad button.big { width: 84px; height: 84px; } }
   @media (max-width: 520px) { .brand span { display: none; } .brand h1 { font-size: 16px; line-height: 1.15; max-width: 9em; } .stats { gap: 14px; } .stat .v { font-size: 18px; } }
   @media (max-width: 400px) { header { padding: 10px 12px; gap: 10px; } .stats { gap: 10px; } .stat .v { font-size: 16px; } .stat .k { font-size: 12px; } }
 </style>
 </head>
 <body>
+  <!-- Studio splash: covers the first moments while the game builds level 1 -->
+  <div id="splash" class="splash" role="img" aria-label="Vin or Lose Games"><img alt="" src="data:image/webp;base64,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"></div>
   <header>
     <div class="brand"><h1>Roller Coaster Racer</h1><span id="track-name">Level 1, 3D</span></div>
     <div class="stats">
-      <div class="stat"><span class="v" id="time">0.00 s</span><span class="k">Time</span></div>
+      <div class="stat"><span class="v" id="time">0.00 s</span><span class="k" id="lab-time">Time</span></div>
       <div class="stat"><span class="v" id="speed">0 km/h</span><span class="k">Speed</span></div>
-      <div class="stat"><span class="v" id="best">–</span><span class="k">Best</span></div>
+      <div class="stat"><span class="v" id="best">–</span><span class="k" id="lab-best">Best</span></div>
     </div>
   </header>
 
@@ -175,7 +199,7 @@
     <button id="view-btn" class="view-btn" type="button" aria-label="Switch between chase view and seat view">Seat view</button>
   </div>
 
-  <div class="keys" aria-hidden="true">
+  <div class="keys maze-keys" aria-hidden="true">
     <span><kbd>↓</kbd> hold to brake</span>
     <span><kbd>←</kbd><kbd>→</kbd> lean at next switch</span>
     <span><kbd>↑</kbd> straighten</span>
@@ -185,12 +209,22 @@
     <span><kbd>T</kbd> levels</span>
   </div>
 
+  <div class="keys run-keys" aria-hidden="true">
+    <span><kbd>←</kbd><kbd>→</kbd> hold to lean</span>
+    <span><kbd>↑</kbd> or <kbd>Space</kbd> jump</span>
+    <span><kbd>↓</kbd> brake</span>
+    <span><kbd>V</kbd> seat view</span>
+    <span><kbd>R</kbd> new run</span>
+    <span><kbd>T</kbd> main menu</span>
+  </div>
+
   <div class="pad" id="pad">
     <div class="group">
       <button id="lean-left" aria-label="Lean left at the next switch" aria-pressed="false">◀ Lean</button>
       <button id="lean-right" aria-label="Lean right at the next switch" aria-pressed="false">Lean ▶</button>
     </div>
     <div class="group">
+      <button id="run-brake" class="run-only" aria-label="Brake">Brake</button>
       <button id="brake-btn" class="big">Brake</button>
     </div>
   </div>
@@ -482,8 +516,8 @@ function loopEdgePts(cell, a, b, nodes, feats) {
 }
 
 // Vertical loop at index k, drifting sideways (towards the inside) so it clears itself
-function spliceVLoop(pts, k, side) {
-  const R = FEAT.vloopR, Wd = FEAT.vloopW, P = pts[k];
+function spliceVLoop(pts, k, side, R = FEAT.vloopR, Wd = FEAT.vloopW, rec = 160) {
+  const P = pts[k];
   const th = V.norm(V.sub(pts[k + 1], pts[k - 1])), up = V.norm(V.sub(UP, V.mul(th, th.z)));
   const lat = V.mul(V.norm(V.cross(th, up)), side);
   const N = Math.ceil(2 * Math.PI * R / 2.5), loop = [];
@@ -496,7 +530,7 @@ function spliceVLoop(pts, k, side) {
   const after = [];
   for (let i = k; i < pts.length; i++) {
     if (i > k) d += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-    const q = V.add(pts[i], V.mul(lat, Wd * (1 - smooth01(d / 160)))); q.so = pts[i].so; after.push(q);
+    const q = V.add(pts[i], V.mul(lat, Wd * (1 - smooth01(d / rec)))); q.so = pts[i].so; after.push(q);
   }
   return [...pts.slice(0, k + 1), ...loop, ...after];
 }
@@ -1150,23 +1184,483 @@ function initTraffic(seed) {
 }
 let seed = 1;
 
+/* =====================================================================
+   COIN RUN (endless mode)
+   An endless coaster that always moves forward (+x) but wanders: zig-zags,
+   banked turns that leave it heading up to ~45° left or right, hills. It is
+   built piece by piece ahead of the rider and dropped behind. Pieces: plain
+   (coins, blocks and critters to jump, beams to lean away from, gift boxes),
+   splits (two branches that rejoin; one always has a wall or a monster) and
+   show pieces (big loops with coins and sometimes an obstacle at the top,
+   corkscrews, camelbacks, horizontal loops). Each piece is drawn in its own
+   frame (u forward, v to the right) and then turned and moved onto the end of
+   the course. Speed comes from the score: base below 1000 points, then x2 at
+   1000, x3 at 2000, x4 at 4000, x5 at 8000, ... Gifts hold a power picked when
+   the course is built: puncher (smash blocks, beams and walls, 15 s), shooter
+   (auto-shoots critters and monsters, 15 s), jackpot (+500 coins), fairy (jump
+   becomes fly until it ends, 15 s). Seeded and fixed-step, so a run replays
+   exactly from its seed and inputs. Obstacles are spaced along the course for
+   the speed the rider could have by then, so there's always time to react.
+   ===================================================================== */
+const RUN = {
+  base: PLAYER.maxSpeed / 3,     // 90 units/s, a third of the maze top speed
+  accel: 110,                    // how quickly speed follows the multiplier (and recovers after braking)
+  z: 40,                         // track height above the ground at piece joins
+  ahead: 3600, behind: 900,      // course kept in front of / behind the rider (along the track)
+  branch: 46,                    // sideways offset of split branches
+  maxTurn: 0.8,                  // the course heads at most this far (radians) off +x
+  jumpT: 1.0, jumpH: 26, jumpCool: 1.0,
+  flyH: 34, power: 15,           // fairy flight height; how long a power lasts (s)
+  leanLat: 9,                    // how far the rider's body reaches when leaning
+  coin: 10,                      // points per coin
+  jackpot: 500,                  // points in a jackpot
+  speedPts: 500,                 // speed = base × log2(2 + points / speedPts)
+  maxMult: 8,
+  brakeT: 1.0, brakeCool: 3, brakeTo: 0.35,   // brake: 1 s at 35% speed, then 3 s before it works again
+  dropFall: 1.8, dropWin: 0.35, dropHalf: 13, // falling hazards: fall time, how long they cover the track, half-width
+  waterY: 30,                                  // sea level in the sea zone (the track runs 10 above it)
+  zoneCoins: 100,                              // a new zone every 100 coins (cave, sea, volcano, then shuffled); for testing
+};
+// Zones by coins collected: plains, then cave, sea and volcano every RUN.zoneCoins coins, then a
+// shuffled zone every RUN.zoneCoins. Each zone but the plains has a falling hazard you dodge by braking.
+const RUN_ZONES = ['plains', 'cave', 'sea', 'volcano'];
+const RUN_DROP = { cave: 'stalactite', sea: 'wave', volcano: 'bomb' };
+function runZone(run) {
+  // zones advance one at a time (so a jackpot can't skip one), each lasting at least 3 pieces
+  const want = Math.floor(run.coins / RUN.zoneCoins);
+  if (want > run.zoneI && run.zonePieces >= 3) { run.zoneI++; run.zonePieces = 0; }
+  run.zonePieces++;
+  const i = run.zoneI;
+  if (i < RUN_ZONES.length) return RUN_ZONES[i];
+  const k = i - RUN_ZONES.length;
+  while (run.zoneSeq.length <= k) {
+    const prev = run.zoneSeq.length ? run.zoneSeq[run.zoneSeq.length - 1] : 'volcano', opts = RUN_ZONES.filter(z => z !== prev);
+    run.zoneSeq.push(opts[Math.floor(hash01(run.seed, run.zoneSeq.length, 77) * opts.length)]);
+  }
+  return run.zoneSeq[k];
+}
+const RUN_POWERS = [['puncher', 0.3], ['shooter', 0.3], ['jackpot', 0.15], ['fairy', 0.25]];
+// Speed rises smoothly with points: x1 at 0, x1.6 at 500, x2 at 1000, x3 at 3000, x4 at 7000 ...
+const runMult = score => Math.min(RUN.maxMult, Math.log2(2 + score / RUN.speedPts));
+const runJumpH = p => { if (p.jump < 0) return 0; const u = p.jump / RUN.jumpT; return 4 * RUN.jumpH * u * (1 - u); };
+const runHeight = p => Math.max(runJumpH(p), p.lift);     // jump arc or fairy flight
+
+// A piece's own frame: integrate heading phi(s) for L units (u forward, v right), height RUN.z + zf(s)
+function runLocal(L, phi, zf, vf) {
+  const pts = [];
+  let u = 0, v = 0;
+  for (let s = 0; ; s += 3) {
+    const ss = Math.min(s, L);
+    pts.push({ x: u, y: vf ? vf(u) : v, z: RUN.z + (zf ? zf(ss) : 0), so: ss });
+    if (ss >= L) break;
+    const st = Math.min(3, L - ss), a = phi ? phi(ss + st / 2) : 0;
+    u += Math.cos(a) * st; v += Math.sin(a) * st;
+  }
+  return pts;
+}
+// Turn the piece's points to the course heading, move them to the course end, add frames
+function runEdge(run, pts, cork) {
+  pts = resample(pts, 3);
+  if (cork) for (const p of pts) if (p.so >= cork[0] && p.so <= cork[1]) p.roll = 2 * Math.PI * smooth01(((p.so - cork[0]) / (cork[1] - cork[0]) - 0.25) / 0.5);
+  const c = Math.cos(run.hd), sn = Math.sin(run.hd);
+  for (const p of pts) { const u = p.x, v = p.y; p.x = run.px + u * c - v * sn; p.y = run.py + u * sn + v * c; }
+  computeFrames(pts, null);
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, pts[i].z - pts[i - 1].z));
+  return { pts, cum, length: cum[cum.length - 1], items: [], ptr: 0 };
+}
+// Distance along an edge where its original (unlooped) distance `so` is reached
+function runSAt(e, so) { const i = e.pts.findIndex(p => p.so >= so); return e.cum[i < 0 ? e.pts.length - 1 : i]; }
+function runCoins(e, s, k, l, h, gap = 16) { for (let i = 0; i < k; i++) e.items.push({ kind: 'coin', s: s + i * gap, l, h }); }
+function runGift(run, e, s) {
+  let r = run.rng(), power = RUN_POWERS[RUN_POWERS.length - 1][0];
+  for (const [name, w] of RUN_POWERS) { if (r < w) { power = name; break; } r -= w; }
+  e.items.push({ kind: 'gift', s, l: 0, h: 12, power });
+  run.lastGiftS = e.s0 + s;
+  if (power === 'jackpot') run.bonus += RUN.jackpot;   // the course after it is spaced for the speed a jackpot gives
+}
+
+// An obstacle at distance s on edge e, keeping the spacing rule; returns false if it doesn't fit
+function runObstacle(run, e, s, kind, vs, side) {
+  const jump = kind !== 'beam', at = e.s0 + s;
+  if (at - run.lastObsS < vs * (jump && run.lastObsJump ? 2.5 : 1.6)) return false;
+  e.items.push(side ? { kind, s, side } : { kind, s });
+  run.lastObsS = at; run.lastObsJump = jump;
+  return true;
+}
+
+// Coins, obstacles and the odd gift along a plain stretch [a, b] of an edge
+function runFill(run, e, a, b, vs, obstacles, zone) {
+  const rng = run.rng, drop = RUN_DROP[zone], pDrop = 0.2 + Math.min(0.15, run.coins / 8000);
+  let s = a;
+  while (s < b) {
+    const r0 = rng();
+    if (obstacles && drop && r0 < 0.42 * pDrop) {
+      // a falling hazard: well clear of the last obstacle, and a full brake cooldown after the last one
+      s = Math.max(s, run.lastObsS + vs * 2.2 - e.s0, run.lastDropS + vs * 6.5 - e.s0);
+      if (s > b) break;
+      e.items.push({ kind: 'drop', s, style: drop, side: rng() < 0.5 ? -1 : 1 });
+      run.lastObsS = run.lastDropS = e.s0 + s; run.lastObsJump = false;
+      s += 90 + rng() * 60;
+    } else if (obstacles && r0 < 0.42) {
+      const r = rng(), kind = r < 0.38 ? 'block' : r < 0.72 ? 'beam' : 'critter', jump = kind !== 'beam';
+      s = Math.max(s, run.lastObsS + vs * (jump && run.lastObsJump ? 2.5 : 1.6) - e.s0);
+      if (s > b) break;
+      const side = kind === 'beam' ? (rng() < 0.5 ? -1 : 1) : 0;
+      runObstacle(run, e, s, kind, vs, side);
+      if (kind === 'beam') { if (rng() < 0.6) runCoins(e, s - 48, 7, -side * 10, 14); }     // reward leaning the right way
+      else if (rng() < 0.75) {                                                               // an arc of coins over it
+        const span = RUN.base * runMult(run.score) * RUN.jumpT;
+        for (let d = -2; d <= 2; d++) { const u = 0.5 + d * 14 / span; if (u > 0.05 && u < 0.95) e.items.push({ kind: 'coin', s: s + d * 14, l: 0, h: 4 * RUN.jumpH * u * (1 - u) + 12 }); }
+      }
+      s += 60 + rng() * 60;
+    } else if (r0 < 0.47 && e.s0 + s - run.lastGiftS > 1500 && e.s0 + s - run.lastObsS > 50) {
+      runGift(run, e, s);
+      s += 70;
+    } else {
+      const k = 5 + Math.floor(rng() * 5), r = rng();
+      if (r < 0.5) runCoins(e, s, k, 0, 10);                         // on the track
+      else if (r < 0.88) runCoins(e, s, k, r < 0.69 ? -10 : 10, 14);  // lean to reach
+      else runCoins(e, s, 3, 0, 34, 14);                             // up in the air: jump
+      s += k * 16 + 30 + rng() * 60;
+    }
+  }
+}
+
+function genRunPiece(run) {
+  const rng = run.rng, n = run.count++, S0 = run.genS;
+  const vs = RUN.base * runMult(run.score + run.bonus + 1500);   // plan for the speed you could reach by then (and any jackpot)
+  let type = n === 0 ? 'intro' : n === 1 ? 'plain' : null;
+  if (!type) {
+    const r = rng();
+    type = r < 0.27 && run.last !== 'split' ? 'split' : r < 0.52 && run.last !== 'show' ? 'show' : 'plain';
+  }
+  run.lastBefore = run.last;
+  run.last = type;
+  const zone = runZone(run);
+  const piece = { id: n, type, s0: S0, edges: [], split: type === 'split', zone };
+  piece.start = { px: run.px, py: run.py, hd: run.hd, lastObsS: run.lastObsS, lastObsJump: run.lastObsJump, lastDropS: run.lastDropS,
+                  lastGiftS: run.lastGiftS, bonus: run.bonus, last: run.lastBefore };
+  const lead = Math.max(80, vs * 1.3);     // obstacle-free run-up before the end (time to pick a branch)
+  let dHd = 0, L;
+  const edge = pts => { const e = runEdge(run, pts); e.s0 = S0; piece.edges.push(e); return e; };
+  if (type === 'intro' || type === 'plain') {
+    L = type === 'intro' ? 700 : Math.round(Math.min(1500, clamp(vs * 3.5, 700, 1500) * (0.8 + 0.4 * rng())));   // short enough for zones to change soon
+    // the shape: straight, zig-zag, or a banked turn to a new heading; sometimes hills
+    let phi = null, zf = null;
+    const shape = type === 'intro' ? 0 : rng();
+    if (shape > 0.12 && shape < 0.45) {
+      const k = 1 + Math.floor(rng() * 2), room = Math.max(0.2, RUN.maxTurn + 0.25 - Math.abs(run.hd));
+      const A = Math.min(0.25 + 0.3 * rng(), room) * (rng() < 0.5 ? -1 : 1);
+      phi = s => A * Math.sin(2 * Math.PI * k * s / L);
+    } else if (shape >= 0.45) {
+      // a banked turn to a new heading, usually well over to one side (long diagonal stretches)
+      const target = (rng() < 0.5 ? -1 : 1) * (rng() < 0.75 ? 0.4 + 0.4 * rng() : 0.2 * rng());
+      dHd = target - run.hd;
+      phi = s => dHd * smooth01(s / L);
+    }
+    if (type !== 'intro' && rng() < 0.45) { const H = 30 + 55 * rng(), m = 1 + Math.floor(rng() * 2); zf = s => H * Math.sin(Math.PI * m * s / L) ** 2; }
+    const e = edge(runLocal(L, phi, zf));
+    if (type === 'intro') { runCoins(e, 160, 6, 0, 10); runCoins(e, 360, 6, 10, 14); runCoins(e, 540, 6, -10, 14); }
+    else runFill(run, e, 80, L - lead, vs, true, zone);
+  } else if (type === 'split') {
+    const D = 200, P = Math.round(clamp(vs * 2.4, 450, 1700) * (0.85 + 0.3 * rng()));
+    L = 2 * D + P;
+    const shape = u => u < D ? smooth01(u / D) : u > L - D ? smooth01((L - u) / D) : 1;
+    for (const side of [-1, 1]) edge(runLocal(L, null, null, u => side * RUN.branch * shape(u))).side = side;
+    const bad = rng() < 0.5 ? 0 : 1, good = 1 - bad, hazard = rng() < 0.5 ? 'wall' : 'monster';
+    const eb = piece.edges[bad], eg = piece.edges[good], mid = runSAt(eb, D + P / 2);
+    if (rng() < 0.6) runCoins(eb, runSAt(eb, D + 20), 6, 0, 10);          // tempting coins before the hazard
+    eb.items.push({ kind: hazard, s: mid });
+    runCoins(eg, runSAt(eg, D + 10), Math.max(6, Math.floor((P - 40) / 16 * 0.6)), 0, 10);
+    if (rng() < 0.35 && S0 + D + P - run.lastGiftS > 1200) runGift(run, eg, runSAt(eg, D + P - 40));
+    run.lastObsS = S0 + D + P / 2; run.lastObsJump = false;
+  } else {
+    const feats = zone === 'sea' ? ['dip', 'dip', 'diploop', 'diploop', 'bigloop', 'cork']
+      : zone === 'cave' ? ['bigloop', 'bigloop', 'cork', 'hloop', 'camel'] : ['bigloop', 'bigloop', 'bigloop', 'cork', 'camel', 'hloop'];
+    const feat = feats[Math.floor(rng() * feats.length)];
+    L = Math.round(1000 + rng() * 300);
+    let pts, cork = null, R = 0, loopSo = null;
+    if (feat === 'camel') {
+      const H = 90 + 45 * rng();
+      pts = runLocal(L, null, x => (x > 180 && x < L - 180 ? H * Math.sin(Math.PI * 2 * (x - 180) / (L - 360)) ** 2 : 0));
+    } else if (feat === 'dip' || feat === 'diploop') {
+      // a splash dip: down under the sea and back up
+      pts = runLocal(L, null, x => -34 * smooth01((x - 150) / 220) * smooth01((L - 150 - x) / 220));
+    } else pts = runLocal(L);
+    if (feat === 'bigloop' || feat === 'hloop' || feat === 'diploop') {
+      const k = pts.findIndex(p => p.so >= (feat === 'diploop' ? L * 0.5 : L * 0.42)), side = rng() < 0.5 ? -1 : 1;
+      // big loops leaning well to one side, so the whole loop (and what's on it) is in view from afar
+      R = 180 + 70 * rng(); loopSo = pts[k].so;      // every point of the loop keeps this distance
+      pts = feat === 'hloop' ? spliceHLoop(pts, k, side) : spliceVLoop(pts, k, side, R, 110 + 70 * rng(), 360);   // diploop: the loop starts underwater
+    }
+    if (feat === 'cork') cork = [L / 2 - 160, L / 2 + 160];
+    const e = runEdge(run, pts, cork); e.s0 = S0; piece.edges.push(e);
+    e.feature = feat;
+    runCoins(e, 40, 5, 0, 10);
+    if (feat === 'bigloop' || feat === 'diploop') {
+      // coins all the way round the loop, sometimes something to jump at the top (upside down)
+      const idx = e.pts.map((p, i) => Math.abs(p.so - loopSo) < 1e-6 ? i : -1).filter(i => i >= 0);
+      const sA = e.cum[idx[0]], sB = e.cum[idx[idx.length - 1]];
+      for (let s = sA + 20; s < sB - 10; s += 40) e.items.push({ kind: 'coin', s, l: 0, h: 10 });
+      if (rng() < 0.5) runObstacle(run, e, (sA + sB) / 2, rng() < 0.5 ? 'block' : 'critter', vs);
+    } else runCoins(e, runSAt(e, L * 0.35), 12, 0, 10, 22);         // along the feature
+    runCoins(e, runSAt(e, L - 150), 5, 0, 10);
+  }
+  for (const e of piece.edges) e.items.sort((a, b) => a.s - b.s);
+  const end = piece.edges[0].pts[piece.edges[0].pts.length - 1];
+  run.px = end.x; run.py = end.y; run.hd += dHd;
+  piece.len = piece.edges[0].length;
+  piece.s1 = S0 + piece.len;
+  run.genS = piece.s1;
+  run.pieces.push(piece);
+  run.added.push(piece);
+}
+
+function newRun(seed) {
+  const run = { seed, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
+                px: 0, py: 0, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, secs: 0, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
+  run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0,
+            powers: { puncher: 0, shooter: 0, fairy: 0 }, brakeT: 0, brakeCool: 0 };
+  while (run.genS < RUN.ahead) genRunPiece(run);
+  run.p.piece = run.pieces[0];
+  run.p.edge = run.pieces[0].edges[0];
+  return run;
+}
+
+function runGrant(run, power) {
+  if (power === 'jackpot') run.score += RUN.jackpot;
+  else run.p.powers[power] = RUN.power;
+}
+
+// Things the rider passes between distance a and b on edge e
+function runItems(run, e, a, b) {
+  const p = run.p, jh = runHeight(p), lat = p.tilt * RUN.leanLat;
+  for (; e.ptr < e.items.length && e.items[e.ptr].s <= b; e.ptr++) {
+    const it = e.items[e.ptr];
+    if (it.s <= a || it.taken || it.gone || it.kind === 'drop') continue;     // drops are handled by their timer
+    if (it.kind === 'coin' || it.kind === 'gift') {
+      if (Math.abs(it.l - lat) < (it.kind === 'gift' ? 8 : 6.5) && it.h >= jh - 2 && it.h <= jh + 28) {
+        it.taken = true;
+        if (it.kind === 'coin') { run.score += RUN.coin; run.coins++; }
+        else runGrant(run, it.power);
+        run.events.push({ type: it.kind, it });
+      }
+      continue;
+    }
+    const hit = it.kind === 'block' ? jh < 13 : it.kind === 'critter' ? jh < 11 : it.kind === 'beam' ? lat * it.side > -3.5 && jh < 30 : true;
+    if (!hit) continue;
+    if (p.powers.puncher > 0 && (it.kind === 'block' || it.kind === 'beam' || it.kind === 'wall')) {   // smash it
+      it.gone = true; run.events.push({ type: 'smash', it }); continue;
+    }
+    p.dead = it.kind; p.v = 0; it.hit = true;
+    return;
+  }
+}
+
+// Calls fn(item, distance ahead) for things ahead on the route, up to maxD
+function runAhead(run, maxD, fn) {
+  const p = run.p;
+  let i = run.pieces.indexOf(p.piece), e = p.edge, off = -p.s;
+  while (off < maxD) {
+    for (let k = e.ptr; k < e.items.length; k++) { const d = off + e.items[k].s; if (d > maxD) break; if (d > 0 && fn(e.items[k], d, e) === false) return; }
+    off += e.length;
+    const next = run.pieces[++i];
+    if (!next) return;
+    e = next.split ? next.edges[run.choice < 0 ? 0 : 1] : next.edges[0];
+  }
+}
+
+// One fixed step. input: { lean: -1 | 0 | 1 (held), jump: true on the step it was pressed }
+function runStep(run, input, dt) {
+  const p = run.p;
+  if (p.dead) return;
+  run.time += dt;
+  if (Math.floor(run.time) > run.secs) { run.secs++; run.score++; }   // a point for every second you survive
+  // brake: a hard slow-down for RUN.brakeT, then RUN.brakeCool before it works again
+  p.brakeT = Math.max(0, p.brakeT - dt); p.brakeCool = Math.max(0, p.brakeCool - dt);
+  if (input.brake && p.brakeCool <= 0) { p.brakeT = RUN.brakeT; p.brakeCool = RUN.brakeCool; }
+  const target = RUN.base * runMult(run.score);
+  if (p.brakeT > 0) p.v = Math.max(target * RUN.brakeTo, p.v - 600 * dt);
+  else p.v = p.v < target ? Math.min(target, p.v + RUN.accel * dt) : Math.max(target, p.v - RUN.accel * 3 * dt);
+  // falling hazards start to fall when you're RUN.dropFall seconds away at your current speed,
+  // so at full speed you'd arrive just as they land: brake to arrive after
+  runAhead(run, p.v * RUN.dropFall, (it, d, e) => {
+    if (it.kind === 'drop' && it.t0 === undefined && !it.gone) { it.t0 = run.time; it.e = e; run.falling.push(it); run.events.push({ type: 'fall', it }); }
+  });
+  for (const it of run.falling) {
+    const t = run.time - it.t0 - RUN.dropFall;
+    if (t < -0.02) continue;
+    if (t > RUN.dropWin) { it.gone = true; continue; }
+    if (!it.landed) { it.landed = true; run.events.push({ type: 'land', it }); }
+    if (p.edge === it.e && Math.abs(p.s - it.s) < RUN.dropHalf) {
+      if (p.powers.puncher > 0) { it.gone = true; run.events.push({ type: 'smash', it }); continue; }
+      p.dead = it.style; p.v = 0; it.hit = true;
+      return;
+    }
+  }
+  run.falling = run.falling.filter(it => !it.gone);
+  p.tilt += (input.lean - p.tilt) * Math.min(1, dt * 10);
+  if (input.lean) run.choice = input.lean;            // the last lean picks the branch at the next split
+  for (const k in p.powers) p.powers[k] = Math.max(0, p.powers[k] - dt);
+  // fairy: jump becomes fly; you stay up until the fairy leaves
+  if (p.powers.fairy > 0 && input.jump) p.flying = true;
+  if (p.powers.fairy <= 0) p.flying = false;
+  p.lift = p.flying ? Math.min(RUN.flyH, p.lift + 70 * dt) : Math.max(0, p.lift - 45 * dt);
+  if (p.jump >= 0) { p.jump += dt; if (p.jump >= RUN.jumpT) { p.jump = -1; p.cool = RUN.jumpCool; } }
+  else if (p.cool > 0) p.cool = Math.max(0, p.cool - dt);
+  if (input.jump && !p.flying && p.jump < 0 && p.cool <= 0) p.jump = 0;
+  // shooter: picks off critters and monsters ahead on your route
+  p.shotCd = Math.max(0, p.shotCd - dt);
+  if (p.powers.shooter > 0 && p.shotCd <= 0) {
+    runAhead(run, 260, (it, d) => {
+      if ((it.kind === 'critter' || it.kind === 'monster') && !it.gone) { it.gone = true; run.events.push({ type: 'shot', it, d }); p.shotCd = 0.3; return false; }
+    });
+  }
+  let a = p.s, b = p.s + p.v * dt;
+  p.dist += p.v * dt;
+  for (;;) {
+    runItems(run, p.edge, a, Math.min(b, p.edge.length));
+    if (p.dead) return;
+    if (b < p.edge.length) break;
+    b -= p.edge.length; a = -1e-9;
+    const next = run.pieces[run.pieces.indexOf(p.piece) + 1];
+    p.piece = next;
+    p.edge = next.split ? next.edges[run.choice < 0 ? 0 : 1] : next.edges[0];
+  }
+  p.s = b;
+  p.cs = p.piece.s0 + p.s * p.piece.len / p.edge.length;   // distance along the course
+  // a new zone is due: rebuild the track that's still far ahead, so the zone arrives soon
+  if (Math.floor(run.coins / RUN.zoneCoins) > run.zoneI && run.rebuiltFor !== run.zoneI + 1) {
+    run.rebuiltFor = run.zoneI + 1;
+    const cut = p.cs + Math.max(900, p.v * 2.5), k = run.pieces.findIndex(pc => pc.s0 > cut);
+    if (k > run.pieces.indexOf(p.piece)) {
+      const st = run.pieces[k].start;
+      Object.assign(run, { px: st.px, py: st.py, hd: st.hd, lastObsS: st.lastObsS, lastObsJump: st.lastObsJump, lastDropS: st.lastDropS,
+                           lastGiftS: st.lastGiftS, bonus: st.bonus, last: st.last, genS: run.pieces[k].s0 });
+      run.removed.push(...run.pieces.splice(k));
+      run.zonePieces = 3;                                     // the zone may change at once
+    }
+  }
+  while (run.genS < p.cs + RUN.ahead) genRunPiece(run);
+  while (run.pieces.length > 2 && run.pieces[0].s1 < p.cs - RUN.behind && run.pieces[0] !== p.piece) run.removed.push(run.pieces.shift());
+}
+
 /* ======================= DOM, RENDERING, GAME ======================= */
 const $ = id => document.getElementById(id);
+const LOGO_SRC = document.querySelector('#splash img').src;   // Vin or Lose Games logo (embedded)
 const stage = $('stage'), glCanvas = $('gl'), canvas = $('hud'), ctx = canvas.getContext('2d');
 const overlay = $('overlay'), ovTitle = $('ov-title'), ovText = $('ov-text'), ovTracks = $('ov-tracks'), ovActions = $('ov-actions'), ovHint = $('ov-hint');
+const labTime = $('lab-time'), labBest = $('lab-best');
 const countEl = $('count'), timeEl = $('time'), speedEl = $('speed'), bestEl = $('best'), trackNameEl = $('track-name');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const coarse = window.matchMedia('(pointer: coarse)').matches;
 
+/* ----- Sound: synthesised with Web Audio (no sound files, works offline) -----
+   Browsers only let a page make sound after a tap or key press, so the audio
+   context is started (or resumed) on the first one. */
+const SFX = (() => {
+  let ac = null, out = null, noise = null, crunch = null, on = true;
+  try { on = localStorage.getItem('rollercoasterracer.sound') !== 'off'; } catch (_) {}
+  function ctx() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ac = new AC();
+      out = ac.createDynamicsCompressor(); out.connect(ac.destination);
+      const master = ac.createGain(); master.gain.value = 0.6; master.connect(out); out.master = master;
+      noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+      const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      crunch = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; crunch[i] = Math.tanh(x * 6); }   // distortion
+    }
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  // a tone gliding from f0 to f1 with a quick attack and exponential decay
+  function tone(t, type, f0, f1, dur, vol, o = {}) {
+    const osc = ac.createOscillator(), g = ac.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    if (o.detune) osc.detune.value = o.detune;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + (o.attack || 0.005)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    let node = osc;
+    if (o.trem) {                                           // wobble (chitters, growls)
+      const lfo = ac.createOscillator(), lg = ac.createGain(), tg = ac.createGain();
+      lfo.frequency.value = o.trem; lg.gain.value = 0.5; tg.gain.value = 0.5;
+      lfo.connect(lg); lg.connect(tg.gain); node.connect(tg); node = tg; lfo.start(t); lfo.stop(t + dur);
+    }
+    if (o.dist) { const ws = ac.createWaveShaper(); ws.curve = crunch; node.connect(ws); node = ws; }
+    if (o.lp) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; node.connect(f); node = f; }
+    node.connect(g); g.connect(out.master);
+    osc.start(t); osc.stop(t + dur + 0.02);
+  }
+  // filtered noise sweeping from f0 to f1 (whooshes, splashes, booms, screeches)
+  function hiss(t, type, f0, f1, dur, vol, q = 1, attack = 0.01) {
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = noise; src.loop = true;
+    f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(out.master);
+    src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
+  }
+  const sounds = {
+    coin: t => { tone(t, 'square', 1976, 1976, 0.07, 0.10, { lp: 5000 }); tone(t + 0.065, 'square', 2637, 2637, 0.28, 0.10, { lp: 5000 }); },
+    gift: t => {
+      for (const [f, v] of [[1047, 0.22], [2093, 0.09], [3136, 0.05]]) tone(t, 'sine', f, f, 1.3, v);
+      [1319, 1568, 2093, 2637].forEach((f, i) => tone(t + 0.08 + i * 0.06, 'triangle', f, f, 0.25, 0.07));
+    },
+    jackpot: t => { for (let i = 0; i < 10; i++) sounds.coin(t + i * 0.07); sounds.gift(t + 0.05); },
+    jump: t => { tone(t, 'triangle', 240, 640, 0.22, 0.22); hiss(t, 'bandpass', 900, 2400, 0.22, 0.05, 1.5); },
+    fly: t => [1047, 1319, 1568, 2093, 2637].forEach((f, i) => tone(t + i * 0.05, 'sine', f, f * 1.01, 0.35, 0.08)),
+    critter: t => { tone(t, 'square', 420, 300, 0.45, 0.10, { trem: 28, lp: 2400 }); tone(t + 0.05, 'sawtooth', 640, 520, 0.35, 0.05, { trem: 34, lp: 3000 }); },
+    monster: t => {
+      tone(t, 'sawtooth', 78, 52, 1.0, 0.30, { trem: 11, dist: true, lp: 900, attack: 0.06 });
+      tone(t, 'sawtooth', 117, 80, 0.9, 0.18, { trem: 7, dist: true, lp: 700, attack: 0.08, detune: 14 });
+      hiss(t, 'lowpass', 600, 180, 1.0, 0.12, 0.7, 0.08);
+    },
+    brake: t => { hiss(t, 'bandpass', 3200, 2200, 0.5, 0.16, 9); tone(t, 'square', 1700, 1500, 0.4, 0.025, { lp: 3000 }); },
+    smash: t => { hiss(t, 'highpass', 1800, 600, 0.25, 0.25, 0.7); tone(t, 'sine', 140, 50, 0.3, 0.35); },
+    shot: t => { tone(t, 'square', 1500, 260, 0.13, 0.10, { lp: 4000 }); hiss(t, 'bandpass', 3000, 900, 0.1, 0.05, 2); },
+    whistle: t => tone(t, 'sine', 1500, 420, RUN.dropFall, 0.06, { attack: 0.2 }),   // a bomb or stalactite falling
+    rise: t => hiss(t, 'bandpass', 300, 1400, RUN.dropFall, 0.14, 1.2, 0.6),           // a wave rising
+    boom: t => { tone(t, 'sine', 90, 30, 0.7, 0.5); hiss(t, 'lowpass', 900, 120, 0.8, 0.35, 0.7); },
+    crack: t => { hiss(t, 'highpass', 2500, 900, 0.12, 0.3, 0.8); tone(t, 'sine', 160, 60, 0.35, 0.35); },
+    crash: t => { hiss(t, 'lowpass', 2400, 140, 0.9, 0.45, 0.8, 0.005); tone(t, 'sine', 110, 35, 0.6, 0.5); tone(t, 'square', 220, 70, 0.4, 0.06, { dist: true }); },
+    wave: t => { hiss(t, 'lowpass', 2500, 300, 1.1, 0.35, 0.6, 0.02); hiss(t + 0.05, 'highpass', 4000, 1500, 0.7, 0.10, 0.6); },
+    splash: t => { hiss(t, 'bandpass', 1800, 500, 0.5, 0.25, 0.9); hiss(t, 'highpass', 5000, 2500, 0.35, 0.06); },
+    speedup: t => [784, 988, 1175, 1568].forEach((f, i) => tone(t + i * 0.08, 'triangle', f, f, 0.22, 0.10)),
+    zone: t => [523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.12, 'sine', f, f, 0.9, 0.07)),
+    finish: t => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(t + i * 0.11, 'triangle', f, f, i === 5 ? 0.7 : 0.18, 0.12)),
+    go: t => tone(t, 'triangle', 880, 880, 0.35, 0.12),
+    tick: t => tone(t, 'triangle', 523, 523, 0.15, 0.10),
+  };
+  let last = {};
+  return {
+    unlock: () => { if (on) ctx(); },
+    get on() { return on; },
+    set(v) { on = v; try { localStorage.setItem('rollercoasterracer.sound', v ? 'on' : 'off'); } catch (_) {} if (v) ctx(); else if (ac) ac.suspend(); },
+    play(name) {
+      if (!on || !ctx() || ac.state !== 'running') return;
+      const now = ac.currentTime;
+      if (name === 'coin' && now - (last.coin || 0) < 0.045) return;   // a long line of coins shouldn't turn into noise
+      last[name] = now;
+      sounds[name](now + 0.01);
+    },
+  };
+})();
+for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, () => SFX.unlock(), { capture: true, passive: true });
+
 /* ----- Input -----
    The throttle is always on; hold ↓ (or Brake) to slow down.
-   Lean is a toggle: tap ← or → to lean for the next switch, tap again or ↑ to
-   straighten. It straightens by itself once you've passed a switch. */
+   Lean, as in Coin Run: ← or → sets the side you'll take at the next switch and
+   pressing it again keeps it (no toggle); the other arrow changes side, ↑ straightens.
+   It straightens by itself once you've passed a switch. */
 const keys = new Set();
-const touch = { brake: false };
+const touch = { brake: false, leanL: false, leanR: false };
 let lean = 0;
 function setLean(v) { lean = v; }
 function readInput() {
+  if (mode === 'run') return readRunInput();
   const brake = keys.has('arrowdown') || keys.has('s') || touch.brake;
   return { gas: !brake, brake, tilt: lean };
 }
@@ -1175,9 +1669,18 @@ window.addEventListener('keydown', e => {
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) e.preventDefault();
   keys.add(key);
   if (e.repeat) return;
-  if (state === 'menu' || state === 'building') return;
-  if (key === 'arrowleft' || key === 'a') setLean(lean === -1 ? 0 : -1);
-  else if (key === 'arrowright' || key === 'd') setLean(lean === 1 ? 0 : 1);
+  if (state === 'menu' || state === 'building' || state === 'title' || state === 'garage') return;
+  if (mode === 'run') {                          // Coin Run: hold ← → to lean, ↑ / Space jumps
+    if ((key === ' ' || key === 'enter') && !overlay.hidden) { if (e.target.tagName !== 'BUTTON') ovActions.firstChild?.click(); }
+    else if (key === 'arrowup' || key === 'w' || key === ' ') runPress.jump = true;
+    else if (key === 'arrowdown' || key === 's') runPress.brake = true;
+    else if (key === 'r') startRun();
+    else if (key === 't' || key === 'escape') showTitle();
+    else if (key === 'v') toggleView();
+    return;
+  }
+  if (key === 'arrowleft' || key === 'a') setLean(-1);
+  else if (key === 'arrowright' || key === 'd') setLean(1);
   else if (key === 'arrowup' || key === 'w') setLean(0);
   else if (key === 'r') startRide();
   else if (key === 't') showMenu();
@@ -1187,15 +1690,29 @@ window.addEventListener('keydown', e => {
   else if ((key === ' ' || key === 'enter') && !overlay.hidden) { if (e.target.tagName !== 'BUTTON') ovActions.firstChild?.click(); }
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => { keys.clear(); touch.brake = false; });
+window.addEventListener('blur', () => { keys.clear(); touch.brake = touch.leanL = touch.leanR = false; });
 
 const pad = $('pad'), leanL = $('lean-left'), leanR = $('lean-right'), brakeBtn = $('brake-btn'), viewBtn = $('view-btn');
 viewBtn.addEventListener('click', e => { toggleView(); viewBtn.blur(); });
+const runBrakeBtn = $('run-brake');
+runBrakeBtn.addEventListener('pointerdown', e => { e.preventDefault(); if (mode === 'run') runPress.brake = true; });
 pad.addEventListener('contextmenu', e => e.preventDefault());
-leanL.addEventListener('pointerdown', e => { e.preventDefault(); setLean(lean === -1 ? 0 : -1); });
-leanR.addEventListener('pointerdown', e => { e.preventDefault(); setLean(lean === 1 ? 0 : 1); });
+// Maze: Lean buttons toggle. Coin Run: hold to lean; Brake becomes Jump.
+for (const [btn, k, dir] of [[leanL, 'leanL', -1], [leanR, 'leanR', 1]]) {
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (mode === 'run') { touch[k] = true; try { btn.setPointerCapture(e.pointerId); } catch (_) {} }
+    else setLean(dir);                                // pressing a side again keeps it
+  });
+  const off = () => { touch[k] = false; };
+  btn.addEventListener('pointerup', off); btn.addEventListener('pointercancel', off); btn.addEventListener('lostpointercapture', off);
+}
 {
-  const on = e => { e.preventDefault(); touch.brake = true; brakeBtn.classList.add('on'); try { brakeBtn.setPointerCapture(e.pointerId); } catch (_) {} };
+  const on = e => {
+    e.preventDefault();
+    if (mode === 'run') { runPress.jump = true; brakeBtn.classList.add('on'); return; }
+    touch.brake = true; brakeBtn.classList.add('on'); try { brakeBtn.setPointerCapture(e.pointerId); } catch (_) {}
+  };
   const off = () => { touch.brake = false; brakeBtn.classList.remove('on'); };
   brakeBtn.addEventListener('pointerdown', on);
   brakeBtn.addEventListener('pointerup', off);
@@ -1203,8 +1720,17 @@ leanR.addEventListener('pointerdown', e => { e.preventDefault(); setLean(lean ==
   brakeBtn.addEventListener('lostpointercapture', off);
 }
 function syncPad() {
-  leanL.classList.toggle('on', lean === -1); leanL.setAttribute('aria-pressed', String(lean === -1));
-  leanR.classList.toggle('on', lean === 1); leanR.setAttribute('aria-pressed', String(lean === 1));
+  const l = mode === 'run' ? touch.leanL : lean === -1, r = mode === 'run' ? touch.leanR : lean === 1;
+  leanL.classList.toggle('on', l); leanL.setAttribute('aria-pressed', String(l));
+  leanR.classList.toggle('on', r); leanR.setAttribute('aria-pressed', String(r));
+  const label = mode === 'run' ? (run && run.p.powers.fairy > 0 ? 'Fly' : 'Jump') : 'Brake';
+  if (brakeBtn.textContent !== label) brakeBtn.textContent = label;
+  if (mode === 'run' && !runPress.jump && !touch.brake) brakeBtn.classList.remove('on');
+  if (mode === 'run' && run) {
+    const cool = run.p.brakeCool, t = cool > 0 ? `${Math.ceil(cool)} s` : 'Brake';
+    if (runBrakeBtn.textContent !== t) runBrakeBtn.textContent = t;
+    runBrakeBtn.classList.toggle('cool', cool > 0);
+  }
 }
 
 /* ----- 3D scene -----
@@ -1213,67 +1739,114 @@ function syncPad() {
    mountain range on the horizon, hills, a beach and sea on one side, forests and
    villages. All of it is visual only and never touches the simulation. */
 const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true });
+// Colours are managed: palette values are sRGB, lighting runs in linear space, and a
+// filmic tone curve gives soft highlights. Soft sun shadows in Full scenery.
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const lin = hex => new THREE.Color(hex).convertSRGBToLinear();   // sRGB palette colour -> linear
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x000000, 900, 3400);
 const camera3 = new THREE.PerspectiveCamera(62, 1, 2, 9000);
 const hemi = new THREE.HemisphereLight(0xffffff, 0x666666, 0.85);
 const sun = new THREE.DirectionalLight(0xffffff, 0.7);
-scene.add(hemi, sun);
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -380, right: 380, top: 380, bottom: -380, near: 400, far: 2600 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+scene.add(hemi, sun, sun.target);
+const shadowsOn = () => scenery === 'high';
 
-// Scenery detail: 'full', or 'simple' for slower phones (fewer trees, shorter view,
-// lower resolution). A display preference only, so it lives outside the records.
-let scenery = 'full';
-try { if (localStorage.getItem('rollercoasterracer.scenery') === 'simple') scenery = 'simple'; } catch (_) {}
+// Graphics: 'high' (everything, with sun shadows), 'medium' (no shadows), or 'low' for
+// slower phones (fewer trees, shorter view, lower resolution, no shadows). Older saves
+// said 'full' / 'simple'.
+// A display preference only, so it lives outside the records.
+let scenery = 'high';
+try { scenery = { high: 'high', medium: 'medium', low: 'low', simple: 'low' }[localStorage.getItem('rollercoasterracer.scenery')] || 'high'; } catch (_) {}
+const rich = () => scenery !== 'low';
+
+// Sky: 'day', 'night', or 'auto' (follow the device's light/dark setting). It sets
+// data-theme on the page, which both the menus (CSS) and the 3D world follow.
+let skyMode = 'day';
+try { const v = localStorage.getItem('rollercoasterracer.sky'); if (['day', 'night', 'auto'].includes(v)) skyMode = v; } catch (_) {}
+function applySky() {
+  if (skyMode === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = skyMode === 'night' ? 'dark' : 'light';
+}
+applySky();
 function setScenery(v) {
   scenery = v;
   try { localStorage.setItem('rollercoasterracer.scenery', v); } catch (_) {}
   applyFog();
+  applyShadows();
   if (track) { buildWorld3(); resize(); }
 }
-const applyFog = () => { scene.fog.near = scenery === 'full' ? 900 : 650; scene.fog.far = scenery === 'full' ? 3400 : 2300; };
+function applyShadows() {
+  renderer.shadowMap.enabled = sun.castShadow = shadowsOn();
+  for (const m of Object.values(MAT)) m.needsUpdate = true;   // shaders change with shadows on or off
+}
+const applyFog = () => { scene.fog.near = rich() ? 900 : 650; scene.fog.far = rich() ? 3400 : 2300; };
 applyFog();
 
 // Colours of the world, by day (light theme) and by night (dark theme)
 const PALETTE = {
   light: {
-    skyTop: 0x3d7cc9, skyHorizon: 0xd6e9f3, fog: 0xcbe1ec, sunCol: 0xfff0c8, cloud: 0xffffff, cloudShade: 0xc9d6e2,
-    grassA: 0x5b9a3e, grassB: 0x84b450, meadow: 0x9cc25e, sand: 0xe4d29f, sandWet: 0xc9b483, rock: 0x8c8a7e,
-    water: 0x2a78ad, mtnFar: 0x86a2c2, mtnNear: 0x5f8268, snow: 0xf2f5f8,
-    trunk: 0x6a4a2e, conifer: 0x2c6634, broadleaf: 0x4b8c3a,
-    rail: 0xf3c01e, tie: 0xd29a10, pillar: 0xe0b01c, footing: 0xb9b8ae, chassis: 0x2a2d36,
-    walls: [0xc8343c, 0xf1ece2, 0xe8b84a, 0xc8343c, 0x6d8fb5], roof: 0x3a3e4b, station: 0xe9e2d0,
-    hemiSky: 0xe2f0ff, hemiGround: 0x6f8a52, hemiI: 0.78, sunI: 0.8, sunDir: [-0.5, 0.55, 0.65],
+    skyTop: 0x4f8fd6, skyHorizon: 0xdcebf3, fog: 0xd3e4ec, sunCol: 0xfff1d6, cloud: 0xffffff, cloudShade: 0xcfd9e3, ground: 0x8a9a78,
+    grassA: 0x5f9c48, grassB: 0x84b85a, meadow: 0x9fc76c, sand: 0xeadcb4, sandWet: 0xcdbb92, rock: 0x9a978c,
+    water: 0x1d5f8c, mtnFar: 0xa3b6cc, mtnNear: 0x7c9a88, snow: 0xf4f6f8,
+    trunk: 0x7a5a40, conifer: 0x2f6a46, broadleaf: 0x5d9a4b,
+    rail: 0xf5c21b, tie: 0xe2a91c, pillar: 0xe8b828, footing: 0xc9c6bc, chassis: 0x30343e,
+    walls: [0xd5544e, 0xf4f0e8, 0xf1c463, 0xd5544e, 0x84aacb], roof: 0x4a505e, station: 0xf1ece0,
+    hemiSky: 0xdcecff, hemiGround: 0x7b8c62, hemiI: 0.55, sunI: 2.1, sunDir: [-0.5, 0.62, 0.6], env: 0.55,
   },
   dark: {
-    skyTop: 0x060922, skyHorizon: 0x3b2f6c, fog: 0x2a2453, sunCol: 0xcfd6ff, cloud: 0x5a5490, cloudShade: 0x2c2856,
+    skyTop: 0x060922, skyHorizon: 0x3b2f6c, fog: 0x2a2453, sunCol: 0xcfd6ff, cloud: 0x5a5490, cloudShade: 0x2c2856, ground: 0x1c1a38,
     grassA: 0x1b3a2b, grassB: 0x244a32, meadow: 0x2d5536, sand: 0x6a6283, sandWet: 0x524b6c, rock: 0x48465f,
-    water: 0x162550, mtnFar: 0x2b285a, mtnNear: 0x1f2d47, snow: 0xaeb3da,
+    water: 0x162550, mtnFar: 0x2b285a, mtnNear: 0x1f2d47, snow: 0x5d5f8f,
     trunk: 0x3a2c2a, conifer: 0x153826, broadleaf: 0x1f4c35,
     rail: 0xffc23d, tie: 0xc58c18, pillar: 0xb88a22, footing: 0x524f78, chassis: 0x1a1a2a,
     walls: [0x9a3247, 0xbcb7d6, 0xb08a40, 0x9a3247, 0x41608c], roof: 0x22223a, station: 0x6e6a96,
-    hemiSky: 0x9a98e0, hemiGround: 0x27264a, hemiI: 0.8, sunI: 0.55, sunDir: [0.45, 0.5, -0.55],
+    hemiSky: 0x9a98e0, hemiGround: 0x27264a, hemiI: 0.7, sunI: 1.1, sunDir: [0.45, 0.55, -0.55], env: 0.45,
   },
 };
 let P = PALETTE.light;
+const PATH_COL = '#19d3ff';           // the next-switch path, hoop and lean badge
 
 const MAT = {
   terrain: new THREE.MeshLambertMaterial({ vertexColors: true }),
-  water: new THREE.MeshPhongMaterial({ shininess: 90 }),
-  rail: new THREE.MeshPhongMaterial({ shininess: 70, specular: 0x666666 }),
-  tie: new THREE.MeshLambertMaterial(),
-  pillar: new THREE.MeshLambertMaterial(),
+  water: new THREE.MeshStandardMaterial({ roughness: 0.07, metalness: 0 }),
+  rail: new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.1 }),       // painted steel
+  tie: new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.15 }),
+  pillar: new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.15 }),
   footing: new THREE.MeshLambertMaterial(),
   tree: new THREE.MeshLambertMaterial({ vertexColors: true }),
   wall: new THREE.MeshLambertMaterial({ vertexColors: true }),
   roof: new THREE.MeshLambertMaterial(),
-  car: new THREE.MeshLambertMaterial({ vertexColors: true }),
-  arrow: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
+  car: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.12 }),
+  arrow: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.6 }),
   merge: new THREE.MeshBasicMaterial(),
   accent: new THREE.MeshBasicMaterial(),
-  glow: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }),
-  station: new THREE.MeshLambertMaterial(),
+  // "where you'll go" (glowing path + hoop): a bright cyan that stands out from the yellow
+  // track in day and night, and isn't dimmed by the tone curve
+  glow: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+  hoop: new THREE.MeshBasicMaterial({ toneMapped: false }),
+  station: new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.05 }),
   shadow: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }),
-  spark: new THREE.PointsMaterial({ size: 5, vertexColors: true, transparent: true }),
+  lamp: new THREE.MeshBasicMaterial({ color: 0xffd27a, toneMapped: false }),
+  halo: new THREE.MeshBasicMaterial({ color: 0xffb54a, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }),
+  crystal: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+  lava: new THREE.MeshBasicMaterial({ color: 0xff6a14, toneMapped: false }),
+  marker: new THREE.MeshBasicMaterial({ color: 0xff3b30, toneMapped: false }),
+  markerWave: new THREE.MeshBasicMaterial({ color: 0xbdf1ff, toneMapped: false }),
+  coin: new THREE.MeshStandardMaterial({ color: 0xffb300, emissive: 0x8a5200, metalness: 0.45, roughness: 0.3 }),
+  spark: new THREE.PointsMaterial({ size: 3.2, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false,
+    map: (() => {   // a soft round dot instead of a square
+      const c = document.createElement('canvas'); c.width = c.height = 32;
+      const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+      return new THREE.CanvasTexture(c);
+    })() }),
 };
 const GEO = {
   shadow: new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2),
@@ -1294,7 +1867,7 @@ const GEO = {
 // whole car, tree or house is a single mesh (and a single instanced draw)
 function paint(g, hex) {
   g = g.index ? g.toNonIndexed() : g;
-  const n = g.attributes.position.count, c = new THREE.Color(hex), a = new Float32Array(n * 3);
+  const n = g.attributes.position.count, c = lin(hex), a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
@@ -1333,11 +1906,12 @@ const skyMat = new THREE.ShaderMaterial({
   uniforms: {
     top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() },
     cloud: { value: new THREE.Color() }, cloudShade: { value: new THREE.Color() },
+    ground: { value: new THREE.Color() }, groundMix: { value: 0 },
     sunDir: { value: new THREE.Vector3(0, 1, 0) }, time: { value: 0 },
   },
   vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
-    uniform vec3 top, horizon, sunCol, cloud, cloudShade, sunDir; uniform float time; varying vec3 vDir;
+    uniform vec3 top, horizon, sunCol, cloud, cloudShade, ground, sunDir; uniform float time, groundMix; varying vec3 vDir;
     float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -1350,7 +1924,10 @@ const skyMat = new THREE.ShaderMaterial({
       float n = vn(uv) * 0.55 + vn(uv * 2.1) * 0.3 + vn(uv * 4.3) * 0.15;
       float k = smoothstep(0.56, 0.78, n) * smoothstep(0.015, 0.2, d.y);
       c = mix(c, mix(cloudShade, cloud, smoothstep(0.56, 0.9, n)), k * 0.9);
+      c = mix(c, ground, groundMix * smoothstep(0.0, -0.25, d.y));   // only in the reflection map
       gl_FragColor = vec4(c, 1.0);
+      #include <tonemapping_fragment>
+      #include <encodings_fragment>
     }`,
   side: THREE.BackSide, depthWrite: false, fog: false,
 });
@@ -1365,7 +1942,7 @@ mountains.renderOrder = -1; mountains.frustumCulled = false;
 scene.add(mountains);
 function buildMountains() {
   const seg = 256, pos = [], col = [], idx = [], c = new THREE.Color();
-  const fog = new THREE.Color(P.fog);
+  const fog = lin(P.fog);
   const ridge = (R, amp, sd, tint, base) => {
     const start = pos.length / 3;
     for (let i = 0; i <= seg; i++) {
@@ -1378,8 +1955,8 @@ function buildMountains() {
       // base (melts into the haze), middle, peak (snow on the tallest)
       pos.push(x, -250, z, x, H * 0.45, z, x, H, z);
       c.copy(fog); col.push(c.r, c.g, c.b);
-      c.setHex(tint).lerp(fog, base); col.push(c.r, c.g, c.b);
-      c.setHex(H > amp * 0.95 ? P.snow : tint).lerp(fog, base * 0.6); col.push(c.r, c.g, c.b);
+      c.copy(lin(tint)).lerp(fog, base); col.push(c.r, c.g, c.b);
+      c.copy(lin(H > amp * 0.95 ? P.snow : tint)).lerp(fog, base * 0.6); col.push(c.r, c.g, c.b);
     }
     for (let i = 0; i < seg; i++) for (let r = 0; r < 2; r++) {
       const a = start + i * 3 + r, b = a + 3;
@@ -1402,23 +1979,47 @@ function readColors() {
   const v = n => cs.getPropertyValue(n).trim();
   C = { bg: v('--bg'), bed: v('--bed'), sleeper: v('--sleeper'), rail: v('--rail'), pod: v('--pod'), podDark: v('--pod-dark'),
         ai: v('--ai'), aiDark: v('--ai-dark'), accent: v('--accent'), muted: v('--muted'), panel: v('--panel'), edge: v('--panel-edge'),
-        sky: v('--sky'), ground: v('--ground'), grid: v('--grid') };
+        sky: v('--sky'), ground: v('--ground'), grid: v('--grid'), text: v('--text') };
+  if (typeof profile !== 'undefined') { C.pod = profile.color; C.podDark = darker(profile.color); }
   const dark = cs.getPropertyValue('color-scheme').trim() === 'dark';
   P = dark ? PALETTE.dark : PALETTE.light;
-  scene.background = new THREE.Color(P.fog);
-  scene.fog.color.setHex(P.fog);
+  scene.background = lin(P.fog);
+  scene.fog.color.copy(lin(P.fog));
   const u = skyMat.uniforms;
-  u.top.value.setHex(P.skyTop); u.horizon.value.setHex(P.skyHorizon); u.sunCol.value.setHex(P.sunCol);
-  u.cloud.value.setHex(P.cloud); u.cloudShade.value.setHex(P.cloudShade);
+  u.top.value.copy(lin(P.skyTop)); u.horizon.value.copy(lin(P.skyHorizon)); u.sunCol.value.copy(lin(P.sunCol));
+  u.cloud.value.copy(lin(P.cloud)); u.cloudShade.value.copy(lin(P.cloudShade)); u.ground.value.copy(lin(P.ground));
   u.sunDir.value.set(...P.sunDir).normalize();
-  sun.position.set(...P.sunDir); sun.intensity = P.sunI; sun.color.setHex(dark ? 0xc8ccff : 0xfff6e6);
-  hemi.color.setHex(P.hemiSky); hemi.groundColor.setHex(P.hemiGround); hemi.intensity = P.hemiI;
-  MAT.water.color.setHex(P.water); MAT.water.specular.setHex(dark ? 0x5560a0 : 0xbfd8e8);
-  MAT.rail.color.setHex(P.rail); MAT.tie.color.setHex(P.tie); MAT.pillar.color.setHex(P.pillar); MAT.footing.color.setHex(P.footing);
-  MAT.roof.color.setHex(P.roof); MAT.station.color.setHex(P.station);
-  MAT.arrow.color.set(C.rail); MAT.merge.color.set(C.ai); MAT.accent.color.set(C.accent); MAT.glow.color.set(C.accent);
+  sunDir.set(...P.sunDir).normalize();
+  sun.intensity = P.sunI; sun.color.copy(lin(dark ? 0xc8ccff : 0xfff3e0));
+  hemi.color.copy(lin(P.hemiSky)); hemi.groundColor.copy(lin(P.hemiGround)); hemi.intensity = P.hemiI;
+  MAT.water.color.copy(lin(P.water));
+  MAT.rail.color.copy(lin(P.rail)); MAT.tie.color.copy(lin(P.tie)); MAT.pillar.color.copy(lin(P.pillar)); MAT.footing.color.copy(lin(P.footing));
+  MAT.roof.color.copy(lin(P.roof)); MAT.station.color.copy(lin(P.station));
+  MAT.arrow.color.copy(lin(C.rail)); MAT.merge.color.copy(lin(C.ai)); MAT.accent.color.copy(lin(C.accent)); MAT.glow.color.copy(lin(PATH_COL)); MAT.hoop.color.copy(lin(PATH_COL));
+  for (const k of ['rail', 'tie', 'pillar', 'car', 'station']) MAT[k].envMapIntensity = P.env;
+  MAT.rail.envMapIntensity = MAT.tie.envMapIntensity = MAT.pillar.envMapIntensity = P.env * 0.6;   // keep the yellow paint yellow
+  MAT.water.envMapIntensity = 1;
+  buildEnvironment();
   buildMountains();
   buildMinimap();
+}
+// The sky rendered into a blurred cube map: reflections on rails, cars and the sea,
+// and soft ambient light for the shiny materials
+const sunDir = new THREE.Vector3(0, 1, 0);
+const pmrem = new THREE.PMREMGenerator(renderer);
+let envRT = null, envFor = null;
+function buildEnvironment() {
+  if (envFor === P) return;                       // only when the palette (day / night) changes
+  envFor = P;
+  const envScene = new THREE.Scene();
+  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyMat));
+  skyMat.uniforms.groundMix.value = 1;
+  const rt = pmrem.fromScene(envScene, 0.02, 0.1, 100);
+  skyMat.uniforms.groundMix.value = 0;
+  envScene.children[0].geometry.dispose();
+  if (envRT) envRT.dispose();
+  envRT = rt;
+  scene.environment = rt.texture;
 }
 // A theme change repaints the whole world (terrain and cars carry their colours in their vertices)
 const onThemeChange = () => { readColors(); if (track && world3) buildWorld3(); };
@@ -1497,23 +2098,35 @@ function tubeMesh(out, mat) {
 // Local frame: x forward, y up (0 = track centre line), z sideways.
 const SKIN = [0xf1c7a1, 0xd59a6c, 0x8d5a3b, 0xf6d7b8, 0xb97c50];
 const HAIR = [0x2b1d14, 0x5a3a1e, 0xd8b25a, 0x1b1b1b, 0x8a3b1c];
+// A box with rounded edges (a bevelled extrusion), centred on (x, y, z)
+function roundBox(w, h, d, r, x, y, z) {
+  const s = new THREE.Shape(), hw = w / 2 - r, hh = h / 2 - r;
+  s.moveTo(-hw, -hh); s.lineTo(hw, -hh); s.lineTo(hw, hh); s.lineTo(-hw, hh); s.closePath();
+  return new THREE.ExtrudeGeometry(s, { depth: d - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: 2, curveSegments: 4 })
+    .translate(x, y, z - (d - 2 * r) / 2);
+}
 function carGeometry(body, seat, riders) {
+  // body shell: a side profile with a rounded nose and tail, extruded across with soft edges
+  const sh = new THREE.Shape();
+  sh.moveTo(-10, 6.5); sh.lineTo(7, 6.5); sh.quadraticCurveTo(12.5, 6.5, 12.5, 10.5); sh.quadraticCurveTo(12, 13.5, 7.5, 13.5);
+  sh.lineTo(-9.5, 13.5); sh.quadraticCurveTo(-11, 13.5, -11, 12); sh.lineTo(-11, 8); sh.quadraticCurveTo(-11, 6.5, -10, 6.5);
+  const shell = new THREE.ExtrudeGeometry(sh, { depth: 10.4, bevelEnabled: true, bevelThickness: 1.3, bevelSize: 1.1, bevelSegments: 3, curveSegments: 10 }).translate(0, 0, -5.2);
   const parts = [
-    paint(box(24, 3, 12, 0, 6.5, 0), P.chassis),
-    paint(box(20, 6.5, 13, -2, 10.5, 0), body),
-    paint(new THREE.CylinderGeometry(6.5, 6.5, 13, 12).rotateX(Math.PI / 2).scale(0.85, 1, 1).translate(8, 10.5, 0), body),
-    paint(box(2.6, 8.5, 11.5, 1.5, 15, 0), seat),
-    paint(box(2.6, 8.5, 11.5, -8.5, 15, 0), seat),
-    paint(box(1, 1, 12.5, 6.2, 14.5, 0), 0xcfd3da),            // lap bars
-    paint(box(1, 1, 12.5, -3.8, 14.5, 0), 0xcfd3da),
+    paint(roundBox(23, 2.6, 11, 0.8, 0, 6, 0), P.chassis),
+    paint(shell, body),
+    paint(roundBox(2.8, 8.5, 11.4, 1.1, 1.5, 15.2, 0), seat),
+    paint(roundBox(2.8, 8.5, 11.4, 1.1, -8.5, 15.2, 0), seat),
+    paint(new THREE.CylinderGeometry(0.55, 0.55, 12, 8).rotateX(Math.PI / 2).translate(6.2, 15, 0), 0xd5d9e0),   // lap bars
+    paint(new THREE.CylinderGeometry(0.55, 0.55, 12, 8).rotateX(Math.PI / 2).translate(-3.8, 15, 0), 0xd5d9e0),
   ];
-  for (const x of [-7, 7]) for (const z of [-6.6, 6.6]) parts.push(paint(box(5, 3, 2, x, 4.6, z), P.chassis));
-  if (riders) {
+  for (const x of [-7, 7]) for (const z of [-6.4, 6.4]) parts.push(paint(new THREE.CylinderGeometry(1.7, 1.7, 2, 12).rotateX(Math.PI / 2).translate(x, 4.4, z), P.chassis));
+  if (riders && riders !== true) parts.push(...riderParts(4.3, 0, riders));   // you, in the front row
+  else if (riders) {
     let k = 0;
     for (const x of [4.3, -5.7]) for (const z of [-3, 3]) {
-      parts.push(paint(new THREE.SphereGeometry(2.4, 8, 6).translate(x, 19.2, z), SKIN[k % SKIN.length]));
-      parts.push(paint(new THREE.SphereGeometry(2.5, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(x - 0.3, 19.6, z), HAIR[(k * 3 + 1) % HAIR.length]));
-      parts.push(paint(box(3, 5, 4, x, 15.5, z), [0x3a5fa0, 0xe2e2e2, 0x2f7d4f, 0xd65a3a][k % 4]));
+      parts.push(paint(new THREE.SphereGeometry(2.4, 14, 10).translate(x, 19.4, z), SKIN[k % SKIN.length]));
+      parts.push(paint(new THREE.SphereGeometry(2.55, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(x - 0.3, 19.7, z), HAIR[(k * 3 + 1) % HAIR.length]));
+      parts.push(paint(roundBox(3.2, 5.2, 4.4, 1.2, x, 15.6, z), [0x3a5fa0, 0xe6e6e6, 0x2f7d4f, 0xd65a3a][k % 4]));
       k++;
     }
   }
@@ -1523,14 +2136,14 @@ function carGeometry(body, seat, riders) {
 /* ----- Trees and houses ----- */
 function treeGeometry(kind) {
   if (kind === 'conifer') return mergeParts([
-    paint(new THREE.CylinderGeometry(1.6, 2.2, 10, 6).translate(0, 5, 0), P.trunk),
-    paint(new THREE.ConeGeometry(13, 26, 8).translate(0, 20, 0), P.conifer),
-    paint(new THREE.ConeGeometry(9.5, 20, 8).translate(0, 33, 0), P.conifer),
+    paint(new THREE.CylinderGeometry(1.6, 2.2, 10, 8).translate(0, 5, 0), P.trunk),
+    paint(new THREE.ConeGeometry(13, 26, 12).translate(0, 20, 0), P.conifer),
+    paint(new THREE.ConeGeometry(9.5, 20, 12).translate(0, 33, 0), P.conifer),
   ]);
-  return mergeParts([
-    paint(new THREE.CylinderGeometry(1.8, 2.6, 14, 6).translate(0, 7, 0), P.trunk),
-    paint(new THREE.IcosahedronGeometry(13, 0).scale(1, 0.85, 1).translate(0, 22, 0), P.broadleaf),
-    paint(new THREE.IcosahedronGeometry(9, 0).translate(6, 27, 3), P.broadleaf),
+  return mergeParts([                                     // smooth round crowns
+    paint(new THREE.CylinderGeometry(1.8, 2.6, 14, 8).translate(0, 7, 0), P.trunk),
+    paint(new THREE.IcosahedronGeometry(13, 1).scale(1, 0.85, 1).translate(0, 22, 0), P.broadleaf),
+    paint(new THREE.IcosahedronGeometry(9, 1).translate(6, 27, 3), P.broadleaf),
   ]);
 }
 function houseGeometry() {      // walls white (tinted per house), windows and door dark, white trim
@@ -1541,8 +2154,16 @@ function houseGeometry() {      // walls white (tinted per house), windows and d
   return mergeParts(parts);
 }
 function roofGeometry() {       // a gable roof: a 3-sided cylinder turned so its ridge runs along x, apex up
-  const g = new THREE.CylinderGeometry(1, 1, 1, 3, 1).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2);
+  const g = new THREE.CylinderGeometry(1, 1, 1, 3, 1).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).toNonIndexed();
+  g.computeVertexNormals();                               // crisp roof planes, not smoothed
   return g.scale(34, 7.3, 13.9).translate(0, 20.2, 0);   // eaves at y 16.5, ridge at 27.5
+}
+
+// Cross-tie: a bar between the rails and two struts down to the spine
+function tieGeometry() {
+  const bar = new THREE.BoxGeometry(1.8, 1.4, 11.5).translate(0, 2.2, 0);
+  const strut = z => new THREE.BoxGeometry(1.6, 1.3, 8.2).rotateX(z > 0 ? -0.95 : 0.95).translate(0, -0.6, z * 2.6);
+  return mergeParts([bar, strut(1), strut(-1)].map(g => paint(g, 0xffffff)));
 }
 
 /* ----- World built for one maze ----- */
@@ -1568,12 +2189,12 @@ function makeLand(seed) {
 }
 
 function buildTerrain(land, group) {
-  const M = 5200, N = scenery === 'full' ? 170 : 110;
+  const M = 5200, N = rich() ? 170 : 110;
   const ax = land.x0 - M, bx = land.x1 + M, ay = land.y0 - M, by = land.y1 + M;
   const nx = N, ny = Math.max(40, Math.round(N * (by - ay) / (bx - ax)));
   const pos = new Float32Array((nx + 1) * (ny + 1) * 3), col = new Float32Array((nx + 1) * (ny + 1) * 3), idx = [];
-  const c = new THREE.Color(), g1 = new THREE.Color(P.grassA), g2 = new THREE.Color(P.grassB), mead = new THREE.Color(P.meadow);
-  const sand = new THREE.Color(P.sand), wet = new THREE.Color(P.sandWet), rock = new THREE.Color(P.rock), snow = new THREE.Color(P.snow);
+  const c = new THREE.Color(), g1 = lin(P.grassA), g2 = lin(P.grassB), mead = lin(P.meadow);
+  const sand = lin(P.sand), wet = lin(P.sandWet), rock = lin(P.rock), snow = lin(P.snow);
   let k = 0;
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++, k++) {
     const x = ax + (bx - ax) * i / nx, y = ay + (by - ay) * j / ny, h = land.height(x, y);
@@ -1636,7 +2257,7 @@ function buildSupports(land, idx, group) {
     centres.set(e.cell, c);
   }
   const pil = [], arms = [];
-  const gap0 = scenery === 'full' ? 50 : 75;
+  const gap0 = rich() ? 50 : 75;
   for (const e of track.edges) {
     let last = -Infinity;
     for (let s = 24; s < e.length - 24; s += 12) {
@@ -1660,25 +2281,41 @@ function buildSupports(land, idx, group) {
       }
     }
   }
-  const pm = new THREE.InstancedMesh(GEO.pillar, MAT.pillar, Math.max(1, pil.length));
-  const fm = new THREE.InstancedMesh(GEO.footing, MAT.footing, Math.max(1, pil.length));
-  const o = new THREE.Object3D();
-  pil.forEach((q, i) => {
+  const o = new THREE.Object3D(), pItems = [], fItems = [], aItems = [];
+  for (const q of pil) {
     const r = q.top - q.g > 250 ? 2.3 : 1.7;
     o.position.set(q.x, q.g - 2, q.y); o.rotation.set(0, 0, 0); o.scale.set(r, q.top - q.g + 2, r); o.updateMatrix();
-    pm.setMatrixAt(i, o.matrix);
-    o.scale.set(1, 1, 1); o.updateMatrix(); fm.setMatrixAt(i, o.matrix);
-  });
-  pm.count = fm.count = pil.length;
-  const am = new THREE.InstancedMesh(GEO.arm, MAT.pillar, Math.max(1, arms.length));
-  arms.forEach((a, i) => {
+    pItems.push({ x: q.x, y: q.y, z: (q.g + q.top) / 2, m: o.matrix.clone() });
+    o.scale.set(1, 1, 1); o.updateMatrix();
+    fItems.push({ x: q.x, y: q.y, z: q.g, m: o.matrix.clone() });
+  }
+  for (const a of arms) {
     const dx = a.tx - a.x, dy = a.ty - a.y;
     o.position.set(a.x, a.z, a.y); o.rotation.set(0, -Math.atan2(dy, dx), 0); o.scale.set(Math.hypot(dx, dy), 1, 1); o.updateMatrix();
-    am.setMatrixAt(i, o.matrix);
-  });
-  am.count = arms.length;
-  for (const m of [pm, fm, am]) m.frustumCulled = false;
-  group.add(pm, fm, am);
+    aItems.push({ x: a.x, y: a.y, z: a.z, m: o.matrix.clone() });
+  }
+  tiledMatrices(pItems, GEO.pillar, MAT.pillar, group);
+  tiledMatrices(fItems, GEO.footing, MAT.footing, group);
+  tiledMatrices(aItems, GEO.arm, MAT.pillar, group);
+}
+
+// Instances given by full world matrices, split into map tiles: each tile is its own
+// mesh with a bounding sphere around just that tile, so the renderer (and the shadow
+// pass) can skip tiles that are off screen
+const TILE = 1600;
+const tileKey = (x, y) => Math.floor(x / TILE) + ',' + Math.floor(y / TILE);
+function tiledMatrices(items, geo, mat, group) {      // items: { x, y, z, m: Matrix4 }
+  const byTile = new Map();
+  for (const it of items) { const k = tileKey(it.x, it.y); let l = byTile.get(k); if (!l) byTile.set(k, l = []); l.push(it); }
+  for (const list of byTile.values()) {
+    const g = geo.clone(), box3 = new THREE.Box3();
+    for (const it of list) box3.expandByPoint(new THREE.Vector3(it.x, it.z, it.y));
+    g.boundingSphere = box3.getBoundingSphere(new THREE.Sphere());
+    g.boundingSphere.radius += 60;
+    const m = new THREE.InstancedMesh(g, mat, list.length);
+    list.forEach((it, i) => m.setMatrixAt(i, it.m));
+    group.add(m);
+  }
 }
 
 // Instanced meshes cut into square tiles, so whole tiles can be skipped when they're
@@ -1708,7 +2345,7 @@ function tiledInstances(items, geo, mat, group, tiles) {
 }
 
 function buildForest(land, idx, rng, group, tiles) {
-  const full = scenery === 'full', sp = full ? 52 : 80, cap = full ? 9000 : 2600, M = 3200;
+  const full = rich(), sp = full ? 52 : 80, cap = full ? 9000 : 2600, M = 3200;
   const nearStation = (x, y) => [track.start, track.finish].some(n => Math.hypot(n.x - x, n.y - y) < 110);
   const items = { conifer: [], broadleaf: [] };
   for (let y = land.y0 - M; y < land.y1 + M; y += sp) for (let x = land.x0 - M; x < land.x1 + M; x += sp) {
@@ -1735,7 +2372,7 @@ function buildForest(land, idx, rng, group, tiles) {
 
 // Villages of little houses out in the country, several near the beach
 function buildVillages(land, idx, rng, group, tiles) {
-  const walls = [], roofs = [], count = scenery === 'full' ? 9 : 4;
+  const walls = [], roofs = [], count = rich() ? 9 : 4;
   for (let v = 0, tries = 0; v < count && tries < 400; tries++) {
     const nearSea = v % 2 === 0;
     const cx = land.x0 - 900 + rng() * (land.x1 - land.x0 + 1800);
@@ -1750,7 +2387,7 @@ function buildVillages(land, idx, rng, group, tiles) {
       const lo = Math.min(...hs), hi = Math.max(...hs);
       if (lo < 7 || hi - lo > 10 || idx.blocked(x, y, 50, Infinity)) continue;
       if ([...walls].some(w => Math.hypot(w.x - x, w.y - y) < 42)) continue;
-      const wall = new THREE.Color(P.walls[Math.floor(rng() * P.walls.length)]), scale = 0.9 + rng() * 0.35;
+      const wall = lin(P.walls[Math.floor(rng() * P.walls.length)]), scale = 0.9 + rng() * 0.35;
       const rot = heading + (rng() < 0.5 ? 0 : Math.PI / 2) + (rng() - 0.5) * 0.3;
       walls.push({ x, y, z: lo - 1, rot, scale, tint: [wall.r, wall.g, wall.b] });
       const k = 0.85 + rng() * 0.3;
@@ -1761,11 +2398,11 @@ function buildVillages(land, idx, rng, group, tiles) {
   tiledInstances(roofs, roofGeometry(), MAT.roof, group, tiles);
 }
 
-function makePlayerCar() {
+function makePlayerCar(group) {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(carGeometry(new THREE.Color(C.pod).getHex(), new THREE.Color(C.podDark).getHex(), true), MAT.car));
+  g.add(playerCarMesh());                       // your colour, size and rider (Customize)
   const shadow = new THREE.Mesh(GEO.shadow, MAT.shadow);
-  world3.group.add(g, shadow);
+  group.add(g, shadow);
   return { g, shadow };
 }
 
@@ -1790,35 +2427,33 @@ function buildWorld3() {
   world3.land = land;
   buildTerrain(land, group);
 
-  // Track: two running rails and a thicker spine underneath, all tubes
-  const rails = { pos: [], nor: [], idx: [] }, spine = { pos: [], nor: [], idx: [] };
+  // Track: two running rails and a thicker spine underneath, all tubes, one mesh per tile
+  const tubesByTile = new Map();
   for (const e of track.edges) {
-    addTube(rails, e.pts, -5, 3, 1.5, 6);
-    addTube(rails, e.pts, 5, 3, 1.5, 6);
-    addTube(spine, e.pts, 0, -4, 2.6, 7);
+    const k = tileKey((e.bx0 + e.bx1) / 2, (e.by0 + e.by1) / 2);
+    let t = tubesByTile.get(k); if (!t) tubesByTile.set(k, t = { pos: [], nor: [], idx: [] });
+    addTube(t, e.pts, -5, 3, 1.5, 8);
+    addTube(t, e.pts, 5, 3, 1.5, 8);
+    addTube(t, e.pts, 0, -4, 2.6, 10);
   }
-  group.add(tubeMesh(rails, MAT.rail), tubeMesh(spine, MAT.rail));
+  for (const t of tubesByTile.values()) group.add(tubeMesh(t, MAT.rail));
 
   // Glowing overlay per edge, shown for the branch you'll take at the next switch
   for (const e of track.edges) {
     const gl = { pos: [], idx: [] };
-    addStrip(gl, e.pts, [-11, 1.2], [11, 1.2]);
+    addStrip(gl, e.pts, [-7.5, 5.3], [7.5, 5.3]);       // just above the rails
     const m = stripMesh(gl, MAT.glow); m.visible = false; m.renderOrder = 2;
     world3.glow.set(e, m); group.add(m);
   }
 
   // Cross-ties: a bar between the rails and two struts down to the spine
-  const tieGeo = (() => {
-    const bar = new THREE.BoxGeometry(1.8, 1.4, 11.5).translate(0, 2.2, 0);
-    const strut = z => new THREE.BoxGeometry(1.6, 1.3, 8.2).rotateX(z > 0 ? -0.95 : 0.95).translate(0, -0.6, z * 2.6);
-    return mergeParts([bar, strut(1), strut(-1)].map(g => paint(g, 0xffffff)));
-  })();
+  const tieGeo = tieGeometry();
   const ties = [];
-  for (const e of track.edges) for (let i = 0; i < e.sleepers.length; i += 2) ties.push(e.sleepers[i]);
-  const tm = new THREE.InstancedMesh(tieGeo, MAT.tie, Math.max(1, ties.length));
-  ties.forEach((p, i) => { const fr = frameAt(p); tmpM.makeBasis(fr.f, fr.up, fr.right).setPosition(p.x, p.z, p.y); tm.setMatrixAt(i, tmpM); });
-  tm.count = ties.length; tm.frustumCulled = false;
-  group.add(tm);
+  for (const e of track.edges) for (let i = 0; i < e.sleepers.length; i += 2) {
+    const p = e.sleepers[i], fr = frameAt(p);
+    ties.push({ x: p.x, y: p.y, z: p.z, m: new THREE.Matrix4().makeBasis(fr.f, fr.up, fr.right).setPosition(p.x, p.z, p.y) });
+  }
+  tiledMatrices(ties, tieGeo, MAT.tie, group);
 
   // Direction chevrons between the rails
   const arrows = track.edges.flatMap(e => e.arrows);
@@ -1846,7 +2481,7 @@ function buildWorld3() {
     group.add(m);
   }
   // Gold hoop that marks the next switch
-  world3.hoop = new THREE.Mesh(GEO.hoop, MAT.accent);
+  world3.hoop = new THREE.Mesh(GEO.hoop, MAT.hoop);
   world3.hoop.visible = false;
   group.add(world3.hoop);
 
@@ -1854,9 +2489,9 @@ function buildWorld3() {
   const st = track.start, sp = pointAt(st.outs[0], 0), sf = frameAt(sp);
   const station = new THREE.Group();
   const plat = new THREE.Mesh(new THREE.BoxGeometry(70, 14, 16).translate(0, -1, 0), MAT.station);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(80, 2, 40).translate(0, 34, 9), MAT.accent);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(76, 2, 22).translate(0, 30, -3), MAT.roof);     // over the platform only
   station.add(plat, roof);
-  for (const x of [-34, 34]) for (const z of [-4, 22]) { const post = new THREE.Mesh(new THREE.BoxGeometry(2, 30, 2).translate(x, 19, z), MAT.pillar); station.add(post); }
+  for (const x of [-34, 34]) for (const z of [-11, 5]) { const post = new THREE.Mesh(new THREE.BoxGeometry(2, 30, 2).translate(x, 15, z), MAT.pillar); station.add(post); }
   tmpM.makeBasis(sf.f, sf.up, sf.right);
   station.quaternion.setFromRotationMatrix(tmpM);
   station.position.set(sp.x - sf.right.x * 18 + sf.f.x * 30, sp.z - 6, sp.y - sf.right.z * 18 + sf.f.z * 30);
@@ -1874,13 +2509,19 @@ function buildWorld3() {
   group.add(arch);
 
   // Your car and sparks
-  world3.player = makePlayerCar();
+  world3.player = makePlayerCar(group);
   const sparkGeo = new THREE.BufferGeometry();
-  sparkGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(80 * 3), 3));
-  sparkGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(80 * 3), 3));
+  sparkGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(SPARKS * 3), 3));
+  sparkGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(SPARKS * 3), 3));
   world3.sparks = new THREE.Points(sparkGeo, MAT.spark);
   world3.sparks.frustumCulled = false;
   group.add(world3.sparks);
+
+  // Who casts and who catches sun shadows (only drawn in Full scenery)
+  const cast = new Set([MAT.rail, MAT.tie, MAT.pillar, MAT.footing, MAT.car, MAT.tree, MAT.wall, MAT.roof, MAT.station, MAT.accent]);
+  const receive = new Set([MAT.terrain, MAT.rail, MAT.tie, MAT.pillar, MAT.footing, MAT.car, MAT.wall, MAT.roof, MAT.station]);
+  group.traverse(o => { if (o.isMesh) { o.castShadow = cast.has(o.material); o.receiveShadow = receive.has(o.material); } });
+  world3.hoop.castShadow = false;
 }
 
 // Blob shadow straight down on the ground under a car (own matrix: tmpM may hold the car's)
@@ -1898,7 +2539,7 @@ function placePod(entry, p, isPlayer) {
   tmpM.makeBasis(fr.f, fr.up, fr.right);
   placeShadow(entry.shadow, pt);
   entry.g.quaternion.setFromRotationMatrix(tmpM);
-  if (isPlayer) entry.g.rotateX(-p.bank * 0.35);
+  if (isPlayer) { entry.g.translateY(8); entry.g.rotateX(p.bank * 0.42); entry.g.translateY(-8); }   // leans towards your chosen side
   entry.g.position.set(pt.x, pt.z, pt.y);
   return pt;
 }
@@ -1915,6 +2556,7 @@ function trainMeshes(cars) {
     shadow: new THREE.InstancedMesh(GEO.shadow, MAT.shadow, cap),
   };
   for (const m of [t.car, t.shadow]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; world3.group.add(m); }
+  t.car.castShadow = t.car.receiveShadow = true;
   return (world3.trains = t);
 }
 function syncTrains() {
@@ -1931,21 +2573,49 @@ function syncTrains() {
     placeShadow(t.shadow, pt, n);
     n++;
   }
-  t.car.count = t.shadow.count = n;
+  t.car.count = n;
+  t.shadow.count = shadowsOn() ? 0 : n;          // blob shadows only when there are no real ones
   t.car.instanceMatrix.needsUpdate = t.shadow.instanceMatrix.needsUpdate = true;
 }
 
-function syncScene() {
-  // sky and mountains travel with the camera; tiles of trees and houses beyond the fog are skipped
+// Sky and mountains travel with the camera
+function syncSky() {
   sky.position.copy(camera3.position);
   mountains.position.set(camera3.position.x, 0, camera3.position.z);
   skyMat.uniforms.time.value = performance.now() / 1000;
+}
+// The shadow-casting sun follows the action: its shadow box sits just ahead of the camera
+function followSun(x, y, z) {
+  if (sun.castShadow) {
+    const ax = x + camF.x * 180, ay = y + camF.z * 180, snap = 760 / 1024;
+    sun.target.position.set(Math.round(ax / snap) * snap, z, Math.round(ay / snap) * snap);
+  } else sun.target.position.set(0, 0, 0);
+  sun.position.copy(sun.target.position).addScaledVector(sunDir, 1500);
+  sun.target.updateMatrixWorld();
+}
+const SPARKS = 220;
+function syncSparks(points) {
+  const pos = points.geometry.attributes.position, col = points.geometry.attributes.color;
+  const sparks = particles.slice(-SPARKS), c = new THREE.Color();
+  for (let i = 0; i < SPARKS; i++) {
+    const p = sparks[i];
+    if (p) { pos.setXYZ(i, p.x, p.h, p.y); c.set(p.c).convertSRGBToLinear(); col.setXYZ(i, c.r, c.g, c.b); }
+    else pos.setXYZ(i, 0, -9999, 0);
+  }
+  pos.needsUpdate = true; col.needsUpdate = true;
+}
+
+function syncScene() {
+  if (mode === 'run') { syncRunScene(); return; }
+  syncSky();
+  // tiles of trees and houses beyond the fog are skipped
   const cp = camera3.position, lim = scene.fog.far;
   for (const t of world3.tiles) t.m.visible = Math.hypot(t.x - cp.x, t.y - cp.z) < lim + t.r;
+  { const p = pointAt(player.edge, player.s); followSun(p.x, p.y, p.z); }
 
   syncTrains();
   world3.player.g.visible = state !== 'crashed' && cam.view !== 'seat';
-  world3.player.shadow.visible = state !== 'crashed';
+  world3.player.shadow.visible = state !== 'crashed' && !shadowsOn();
   placePod(world3.player, player, true);
 
   // don't let gates the camera is passing through fill the screen
@@ -1964,16 +2634,7 @@ function syncScene() {
     world3.hoop.lookAt(world3.hoop.position.clone().add(fr.f));
   }
 
-  // sparks
-  const pos = world3.sparks.geometry.attributes.position, col = world3.sparks.geometry.attributes.color;
-  const sparks = particles.filter(p => !p.ring).slice(0, 80);
-  const c = new THREE.Color();
-  for (let i = 0; i < 80; i++) {
-    const p = sparks[i];
-    if (p) { pos.setXYZ(i, p.x, p.h, p.y); c.set(p.c); col.setXYZ(i, c.r, c.g, c.b); }
-    else pos.setXYZ(i, 0, -9999, 0);
-  }
-  pos.needsUpdate = true; col.needsUpdate = true;
+  syncSparks(world3.sparks);
 }
 
 /* ----- Layout, camera, 2D overlay (minimap + full map) ----- */
@@ -1998,10 +2659,10 @@ const floorAt = z => clamp(Math.round((z - MAZE.z0) / MAZE.layerH), 0, track.lay
 function resize() {
   const r = stage.getBoundingClientRect();
   W = r.width; H = r.height;
-  dpr = Math.min(window.devicePixelRatio || 1, scenery === 'full' ? 2 : 1.25);
+  dpr = Math.min(window.devicePixelRatio || 1, rich() ? 2 : 1.25);
   canvas.width = Math.max(1, Math.round(W * dpr));
   canvas.height = Math.max(1, Math.round(H * dpr));
-  renderer.setPixelRatio(dpr);
+  renderer.setPixelRatio(dpr * renderScale);
   renderer.setSize(Math.max(1, W), Math.max(1, H), false);
   camera3.aspect = W / Math.max(1, H);
   camera3.updateProjectionMatrix();
@@ -2047,15 +2708,30 @@ function worldTransform() { return fit; }   // the 2D view is only used for the 
 
 // Chase camera that follows the track's own 'up', so it rolls through loops with you
 const camF = new THREE.Vector3(1, 0, 0), camUp = new THREE.Vector3(0, 1, 0);
+// Where the rider is, for the camera: maze pod or Coin Run car
+function riderPose() {
+  if (mode === 'run' && run) {
+    const p = run.p;
+    return { e: p.edge, s: p.s, jh: runHeight(p), speedF: Math.min(1, p.v / (RUN.base * 4)), bank: p.tilt,
+             upAt: d => pointAt(p.edge, clamp(p.s + d, 0, p.edge.length)).uz };
+  }
+  return { e: player.edge, s: player.s, jh: 0, speedF: player.v / PLAYER.maxSpeed, bank: player.bank,
+           upAt: d => {
+             let e = player.edge, s = player.s + d;
+             if (s > e.length) { const n = track.nodes[e.to]; if (n.outs.length) { s -= e.length; e = nextEdgeFor(player, n); } }
+             return pointAt(e, clamp(s, 0, e.length)).uz;
+           } };
+}
 function updateCamera(dt, snap) {
-  const pt = pointAt(player.edge, player.s), fr = frameAt(pt);
+  const pose = riderPose(), pt = pointAt(pose.e, pose.s), fr = frameAt(pt);
   camF.lerp(fr.f, snap ? 1 : 1 - Math.exp(-dt * 6)).normalize();
   camUp.lerp(fr.up, snap ? 1 : 1 - Math.exp(-dt * 4)).normalize();
-  const speedF = player.v / PLAYER.maxSpeed;
+  const speedF = pose.speedF;
   if (cam.view === 'seat') {
     // From the front seat: eyes just above the car, looking down the track, upside down in loops
-    camUp.copy(fr.up);
-    const eye = new THREE.Vector3(pt.x, pt.z, pt.y).addScaledVector(fr.up, 20).addScaledVector(fr.f, 3);
+    // tilt a little towards the side you've chosen, so you feel the lean from the seat
+    camUp.copy(fr.up).multiplyScalar(Math.cos(pose.bank * 0.16)).addScaledVector(fr.right, Math.sin(pose.bank * 0.16)).normalize();
+    const eye = new THREE.Vector3(pt.x, pt.z, pt.y).addScaledVector(fr.up, 20 + pose.jh).addScaledVector(fr.f, 3);
     cam.pos.copy(eye);
     cam.look.copy(eye).addScaledVector(camF, 100).addScaledVector(fr.up, -14);
     camera3.up.copy(camUp);
@@ -2072,15 +2748,11 @@ function updateCamera(dt, snap) {
   // Tuck in close behind the pod through loops and corkscrews (anywhere the track
   // just behind or ahead of us is far from upright), so the camera stays inside the loop
   let minUp = 1;
-  for (const d of [-40, 0, 40, 80]) {
-    let e = player.edge, s = player.s + d;
-    if (s > e.length) { const n = track.nodes[e.to]; if (n.outs.length) { s -= e.length; e = nextEdgeFor(player, n); } }
-    minUp = Math.min(minUp, pointAt(e, clamp(s, 0, e.length)).uz);
-  }
+  for (const d of [-40, 0, 40, 80]) minUp = Math.min(minUp, pose.upAt(d));
   cam.near += ((minUp < 0.75 ? 1 : 0) - cam.near) * (snap ? 1 : 1 - Math.exp(-dt * 3));
   const back = (78 + 50 * speedF) * (1 - cam.near) + 50 * cam.near;
   const high = (44 + 14 * speedF) * (1 - cam.near) + 20 * cam.near;
-  const target = new THREE.Vector3(pt.x, pt.z, pt.y).addScaledVector(fr.up, 8);
+  const target = new THREE.Vector3(pt.x, pt.z, pt.y).addScaledVector(fr.up, 8 + pose.jh * 0.3);
   const desired = target.clone().addScaledVector(camF, -back).addScaledVector(camUp, high);
   const look = target.clone().addScaledVector(camF, 70).addScaledVector(camUp, 2);
   cam.pos.lerp(desired, snap ? 1 : 1 - Math.exp(-dt * 7));
@@ -2097,7 +2769,7 @@ function updateCamera(dt, snap) {
   camera3.lookAt(cam.look);
 }
 
-function toggleMap() { cam.mode = cam.mode === 'map' ? 'follow' : 'map'; }
+function toggleMap() { if (mode === 'maze') cam.mode = cam.mode === 'map' ? 'follow' : 'map'; }
 // Chase camera behind the car, or seat view from the front row
 function toggleView() {
   cam.view = cam.view === 'seat' ? 'chase' : 'seat';
@@ -2265,6 +2937,19 @@ function drawMinimap() {
     ctx.fillText(`Floor ${f + 1} of ${L}`, mm.x, mm.y + mm.h + 15);
   }
 }
+// While a lean is chosen, a label says which way you'll go at the next switch.
+// It stays until you pass that switch (the lean then clears itself).
+function drawLeanBadge() {
+  if (!lean || !['ready', 'countdown', 'running'].includes(state)) return;
+  const text = lean < 0 ? '◀  Left at next switch' : 'Right at next switch  ▶';
+  ctx.font = '600 15px Fredoka, system-ui, sans-serif';
+  const w = ctx.measureText(text).width + 28, h = 32, x = (W - w) / 2, y = H - h - 14;
+  roundRect(x, y, w, h, h / 2);
+  ctx.fillStyle = PATH_COL; ctx.fill();
+  ctx.fillStyle = '#082331'; ctx.textAlign = 'center';
+  ctx.fillText(text, W / 2, y + 21);
+}
+
 // Points to the finish: a label when it's on screen, an edge arrow when it isn't
 function drawFinishPointer() {
   if (state === 'finished') return;
@@ -2328,8 +3013,8 @@ const randomSeed = () => 1 + Math.floor(Math.random() * 99999);   // menu only, 
 let randomLevel = 1;                  // difficulty picked for random mazes
 
 const controlsText = coarse
-  ? 'You speed up on your own; hold Brake to slow down. Tap a Lean button to take the left or right branch at the next switch (the gold hoop shows it, and the glowing track shows where you’ll go). Red diamonds mark merges where trains may be crossing. Tap the minimap for the full map.'
-  : 'You speed up on your own; hold ↓ to brake. Tap ← or → to take the left or right branch at the next switch (the gold hoop shows it, and the glowing track shows where you’ll go); ↑ straightens. Red diamonds mark merges where trains may be crossing. M shows the full map.';
+  ? 'You speed up on your own; hold Brake to slow down. Tap a Lean button to take the left or right branch at the next switch (the blue hoop marks it, the glowing blue path shows where you’ll go, and a label says which way until you pass it). Red diamonds mark merges where trains may be crossing. Tap the minimap for the full map.'
+  : 'You speed up on your own; hold ↓ to brake. Tap ← or → to take the left or right branch at the next switch (the blue hoop marks it, the glowing blue path shows where you’ll go, and a label says which way until you pass it); ↑ straightens. Red diamonds mark merges where trains may be crossing. M shows the full map.';
 const levelName = () => randomMaze ? `Random maze, difficulty ${mazeLevel}` : `Level ${mazeLevel}`;
 const levelInfo = () => `${mazeLevel * LOOPS_PER_LEVEL} loops, ${maze3D ? `${track ? track.layers : ''} floors`.trim() : 'flat'}, ${traffic ? 'with traffic' : 'no traffic'}`;
 
@@ -2337,8 +3022,9 @@ function showOverlay(title, text, actions, opts = {}) {
   ovTitle.textContent = title;
   ovText.textContent = text;
   ovText.hidden = !text;
-  ovTracks.hidden = !opts.menu;
+  ovTracks.hidden = !opts.menu && !opts.custom;
   if (opts.menu) renderMenu();
+  else if (opts.custom) opts.custom(ovTracks);
   ovActions.replaceChildren(...actions.map((a, i) => {
     const b = document.createElement('button');
     b.className = a.cls || (i === 0 ? 'primary' : 'secondary');
@@ -2349,7 +3035,7 @@ function showOverlay(title, text, actions, opts = {}) {
   ovHint.textContent = opts.hint || '';
   ovHint.hidden = coarse || !opts.hint;
   overlay.hidden = false;
-  (opts.menu ? ovTracks.querySelector('.lvl') : ovActions.firstChild)?.focus({ preventScroll: true });
+  ((opts.menu || opts.custom) && ovTracks.querySelector('.lvl') || ovActions.firstChild)?.focus({ preventScroll: true });
 }
 
 // The level menu: 2D or 3D, traffic on or off, then a level
@@ -2400,15 +3086,30 @@ function renderMenu() {
   ovTracks.replaceChildren(
     seg('Maze', [[false, '2D'], [true, '3D']], maze3D, v => { maze3D = v; }),
     seg('Traffic', [[false, 'Off'], [true, 'On']], traffic, v => { traffic = v; }),
-    seg('Scenery', [['full', 'Full'], ['simple', 'Simple']], scenery, v => { if (v !== scenery) setScenery(v); }),
+    seg('Graphics', [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], scenery, v => { if (v !== scenery) setScenery(v); }),
+    seg('Sky', [['day', 'Day'], ['night', 'Night'], ['auto', 'Auto']], skyMode, v => {
+      skyMode = v;
+      try { localStorage.setItem('rollercoasterracer.sky', v); } catch (_) {}
+      applySky();
+    }),
     grid, rnd);
+}
+function studio() {
+  const d = document.createElement('div');
+  d.className = 'studio';
+  const img = document.createElement('img');
+  img.src = LOGO_SRC; img.alt = 'Vin or Lose Games';
+  const t = document.createElement('span');
+  t.textContent = 'A Vin or Lose Games game';
+  d.append(img, t);
+  return d;
 }
 
 function showMenu() {
   state = 'menu';
   countEl.textContent = '';
   cam.mode = 'follow';
-  showOverlay('Choose a level', 'Each level is a maze of one-way loops. Find a way from your start loop to the finish.', [], { menu: true });
+  showOverlay('Choose a level', 'Each level is a maze of one-way loops. Find a way from your start loop to the finish.', [{ label: 'Main menu', run: showTitle, cls: 'secondary' }], { menu: true });
 }
 
 // Building a big maze can take a second, so say so first
@@ -2474,6 +3175,7 @@ function startRide() {
 }
 
 function finishRide() {
+  SFX.play('finish');
   state = 'finished';
   const isBest = best === null || elapsed < best - 1e-9;
   if (isBest) { best = elapsed; saveBest(elapsed); }
@@ -2481,6 +3183,7 @@ function finishRide() {
 }
 
 function crash(q, now, reason) {
+  SFX.play('crash');
   state = 'crashed';
   crashTime = now;
   crashReason = reason;
@@ -2492,6 +3195,14 @@ function crash(q, now, reason) {
 }
 
 function updateHUD() {
+  if (mode === 'run' && run) {
+    labTime.textContent = 'Score'; labBest.textContent = 'Best';
+    timeEl.textContent = String(run.score);
+    speedEl.textContent = `${Math.round(run.p.v * KMH)} km/h`;
+    bestEl.textContent = runBest === null ? '–' : String(runBest);
+    return;
+  }
+  labTime.textContent = 'Time';
   timeEl.textContent = `${elapsed.toFixed(2)} s`;
   speedEl.textContent = `${Math.round(player.v * KMH)} km/h`;
   bestEl.textContent = best === null ? '–' : `${best.toFixed(2)} s`;
@@ -2499,9 +3210,11 @@ function updateHUD() {
 
 // One fixed simulation step
 function simStep(input, now) {
+  if (mode === 'run') { runSimStep(input, now); return; }
   if (state === 'countdown') {
     countSteps++;
-    if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; }
+    if (countSteps % 120 === 0 && countSteps < COUNTDOWN_STEPS) SFX.play('tick');
+    if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; SFX.play('go'); }
     else countEl.textContent = String(Math.ceil(3 - countSteps * STEP));
   }
   const inWorld = state === 'countdown' || state === 'running';
@@ -2519,7 +3232,797 @@ function simStep(input, now) {
   }
 }
 
+/* =====================================================================
+   MAIN MENU, CUSTOMIZE, COIN RUN (browser side)
+   ===================================================================== */
+let mode = 'maze';                  // 'maze' | 'run'
+let run = null, runWorld = null;
+const runPress = { jump: false, brake: false };   // pressed since the last step
+const RUN_BEST_KEY = 'switchback.run.v1.best';
+let runBest = loadRecord(RUN_BEST_KEY);
+const UNIT_M = 0.185;               // world units to metres (speed 60 u/s shows as 40 km/h)
+
+/* ----- Your coaster and rider (saved on the device) ----- */
+const CAR_COLOURS = ['#0B8F9C', '#2F6FD6', '#8A4FD6', '#E5559B', '#D64545', '#F08A24', '#3FA34D', '#2B2D33', '#F2F2F2'];
+const CLOTHES = ['#3A5FA0', '#D65A3A', '#2F7D4F', '#E8C547', '#8A4FD6', '#E5559B', '#F2F2F2', '#2B2D33'];
+const SIZE_SCALE = { small: 0.8, medium: 1, large: 1.25 };
+const profile = { size: 'medium', color: CAR_COLOURS[0], rider: 'boy', clothes: CLOTHES[0] };
+try { Object.assign(profile, JSON.parse(localStorage.getItem('rollercoasterracer.profile')) || {}); } catch (_) {}
+const saveProfile = () => { try { localStorage.setItem('rollercoasterracer.profile', JSON.stringify(profile)); } catch (_) {} };
+const darker = (hex, k = 0.55) => '#' + new THREE.Color(hex).multiplyScalar(k).getHexString();
+
+// Your car: your colour, your rider in the front row, your size (looks only: the
+// hitbox stays the same so records stay fair). Scaled about the wheels so it stays on the rails.
+function playerCarMesh() {
+  const m = new THREE.Mesh(carGeometry(profile.color, darker(profile.color), profile), MAT.car);
+  const k = SIZE_SCALE[profile.size] || 1;
+  m.scale.setScalar(k); m.position.y = 4.4 * (1 - k);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+// The rider: shirt in your colour, short hair (boy) or long hair with a ponytail (girl)
+function riderParts(x, z, prof) {
+  const skin = 0xf1c7a1, hair = prof.rider === 'girl' ? 0x6b3a1e : 0x3a2516;
+  const parts = [
+    paint(roundBox(3.6, 5.4, 5.2, 1.3, x, 15.6, z), prof.clothes),
+    paint(new THREE.SphereGeometry(2.6, 16, 12).translate(x + 0.2, 19.8, z), skin),
+    paint(new THREE.SphereGeometry(0.42, 8, 6).translate(x + 2.55, 20.2, z - 0.95), 0x1d1d26),
+    paint(new THREE.SphereGeometry(0.42, 8, 6).translate(x + 2.55, 20.2, z + 0.95), 0x1d1d26),
+    paint(new THREE.SphereGeometry(2.8, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(x - 0.2, 20.1, z), hair),
+  ];
+  if (prof.rider === 'girl') {
+    parts.push(paint(roundBox(1.6, 5.2, 5.0, 0.7, x - 2.2, 18.2, z), hair));            // long hair down the back
+    parts.push(paint(new THREE.SphereGeometry(1.3, 10, 8).translate(x - 3.3, 21.6, z), hair));   // ponytail
+  }
+  return parts;
+}
+
+/* ----- Main menu ----- */
+function leaveRun() {
+  if (!runWorld) return;
+  disposeRunWorld();
+  run = null;
+  if (world3) world3.group.visible = true;
+  mountains.material.color.setScalar(1); mountains.visible = true;
+  readColors(); applyFog();               // back to the normal sky, fog, light and reflections
+}
+function showTitle() {
+  leaveRun();
+  closeGarage();
+  mode = 'maze';
+  document.body.dataset.mode = mode;
+  state = 'title';
+  if (track) updateTrackName();
+  countEl.textContent = '';
+  cam.mode = 'follow';
+  showOverlay('Roller Coaster Racer', '', [], { custom: el => {
+    const card = (title, text, run) => {
+      const b = document.createElement('button');
+      b.className = 'lvl mode-card';
+      b.innerHTML = '<strong></strong><span></span>';
+      b.children[0].textContent = title; b.children[1].textContent = text;
+      b.addEventListener('click', run);
+      return b;
+    };
+    const grid = document.createElement('div');
+    grid.className = 'modes';
+    grid.append(
+      card('Maze', 'Find your way through one-way loops to the finish. 15 levels and random mazes.', () => { mode = 'maze'; showMenu(); }),
+      card('Coin Run', `An endless ride: grab coins to go faster, jump and lean past obstacles.${runBest ? ` Best: ${runBest}` : ''}`, showRunReady),
+      card('Customize', 'Your coaster: size and colour. Your rider: boy or girl, clothes colour.', showGarage));
+    const sound = document.createElement('div');
+    sound.className = 'seg-row';
+    sound.innerHTML = '<span>Sound</span><div class="seg" role="group" aria-label="Sound"><button>On</button><button>Off</button></div>';
+    const [bOn, bOff] = sound.children[1].children;
+    const mark = () => { bOn.setAttribute('aria-pressed', String(SFX.on)); bOff.setAttribute('aria-pressed', String(!SFX.on)); };
+    bOn.addEventListener('click', () => { SFX.set(true); mark(); SFX.play('coin'); });
+    bOff.addEventListener('click', () => { SFX.set(false); mark(); });
+    mark();
+    el.replaceChildren(grid, sound, studio());
+  } });
+}
+
+/* ----- Customize: a live preview of your car on its own small canvas ----- */
+let garage = null;
+function showGarage() {
+  state = 'garage';
+  showOverlay('Customize', '', [{ label: 'Done', run: () => { closeGarage(); showTitle(); } }], { custom: el => {
+    const view = document.createElement('canvas');
+    view.className = 'garage-view';
+    view.setAttribute('aria-label', 'Preview of your coaster and rider');
+    const seg = (label, options, get, set) => {
+      const row = document.createElement('div');
+      row.className = 'seg-row';
+      row.innerHTML = '<span></span><div class="seg" role="group"></div>';
+      row.children[0].textContent = label;
+      for (const [val, text] of options) {
+        const b = document.createElement('button');
+        b.textContent = text;
+        b.setAttribute('aria-pressed', String(get() === val));
+        b.addEventListener('click', () => { set(val); for (const x of row.children[1].children) x.setAttribute('aria-pressed', String(x === b)); changed(); });
+        row.children[1].appendChild(b);
+      }
+      return row;
+    };
+    const swatches = (label, list, key) => {
+      const row = document.createElement('div');
+      row.className = 'seg-row';
+      row.innerHTML = '<span></span><div class="swatches" role="group"></div>';
+      row.children[0].textContent = label;
+      for (const c of list) {
+        const b = document.createElement('button');
+        b.className = 'swatch'; b.style.background = c;
+        b.setAttribute('aria-label', `${label} ${c}`);
+        b.setAttribute('aria-pressed', String(profile[key].toLowerCase() === c.toLowerCase()));
+        b.addEventListener('click', () => { profile[key] = c; for (const x of row.children[1].children) x.setAttribute('aria-pressed', String(x === b)); changed(); });
+        row.children[1].appendChild(b);
+      }
+      return row;
+    };
+    el.replaceChildren(view,
+      seg('Size', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], () => profile.size, v => { profile.size = v; }),
+      swatches('Coaster', CAR_COLOURS, 'color'),
+      seg('Rider', [['boy', 'Boy'], ['girl', 'Girl']], () => profile.rider, v => { profile.rider = v; }),
+      swatches('Clothes', CLOTHES, 'clothes'));
+    openGaragePreview(view);
+  } });
+}
+function changed() {
+  saveProfile();
+  readColors();                                  // your colour is also your dot on the maps
+  if (garage) { garage.holder.remove(garage.car); garage.car.geometry.dispose(); garage.car = playerCarMesh(); garage.holder.add(garage.car); }
+  if (world3) refreshPlayerCar(world3);
+}
+function refreshPlayerCar(w) {
+  const g = w.player.g, old = g.children[0];
+  g.remove(old); old.geometry.dispose();
+  g.add(playerCarMesh());
+}
+function openGaragePreview(canvasEl) {
+  closeGarage();
+  const r = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true });
+  r.outputEncoding = THREE.sRGBEncoding; r.toneMapping = THREE.ACESFilmicToneMapping;
+  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const sc = new THREE.Scene();
+  const key = new THREE.DirectionalLight(0xfff3e0, 2.2); key.position.set(-40, 80, 60);
+  sc.add(new THREE.HemisphereLight(0xdcecff, 0x6f7f5a, 1.1), key);
+  const holder = new THREE.Group();
+  for (const z of [-5, 5]) holder.add(new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 90, 12).rotateZ(Math.PI / 2).translate(0, 3, z), MAT.rail));
+  holder.add(new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 90, 12).rotateZ(Math.PI / 2).translate(0, -4, 0), MAT.rail));
+  const car = playerCarMesh();
+  holder.add(car);
+  sc.add(holder);
+  const camG = new THREE.PerspectiveCamera(30, 2, 1, 1000);
+  camG.position.set(52, 34, 58); camG.lookAt(0, 11, 0);
+  garage = { r, sc, cam: camG, holder, car, angle: 0.6, canvas: canvasEl };
+}
+function closeGarage() {
+  if (!garage) return;
+  garage.car.geometry.dispose();
+  garage.holder.traverse(o => { if (o.geometry && o !== garage.car) o.geometry.dispose(); });
+  garage.r.dispose();
+  garage = null;
+}
+function renderGarage(frame) {
+  const g = garage, w = g.canvas.clientWidth, h = g.canvas.clientHeight;
+  if (!w || !h) return;
+  if (g.canvas.width !== Math.round(w * g.r.getPixelRatio())) { g.r.setSize(w, h, false); g.cam.aspect = w / h; g.cam.updateProjectionMatrix(); }
+  g.angle += frame * (reduceMotion.matches ? 0 : 0.5);
+  g.holder.rotation.y = g.angle;
+  g.r.render(g.sc, g.cam);
+}
+
+/* ----- Coin Run: game flow ----- */
+function showRunReady() {
+  closeGarage();
+  mode = 'run';
+  document.body.dataset.mode = mode;
+  if (world3) world3.group.visible = false;
+  if (!runWorld) buildRunWorld();
+  resetRun();
+  state = 'ready';
+  trackNameEl.textContent = 'Coin Run';
+  const keys = coarse
+    ? 'Hold a Lean button to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. Tap Jump to hop blocks, critters and coins in the air, Brake to slow down.'
+    : 'Hold ← or → to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. ↑ or Space jumps over blocks, critters and to reach coins in the air; ↓ brakes.';
+  showOverlay('Coin Run', `Collect coins to go faster: double speed at 1000 points, triple at 2000, ×4 at 4000, and so on. One branch of every split is blocked. Gift boxes hold a power: Puncher (smash obstacles), Shooter (shoots monsters), Jackpot (+500 coins) or Fairy (fly). New zones at 200, 400 and 600 coins: cave, sea, volcano, then a surprise every 200; when a red ring's stalactite or lava bomb starts to fall, or a wave rises, brake (3 s cooldown) to let it land first. ${keys}`,
+    [{ label: 'Start run', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.' });
+}
+function resetRun() {
+  for (const pc of runWorld.pieces.keys()) dropRunPiece(pc);
+  run = newRun(randomSeed());
+  runPress.jump = false;
+  elapsed = 0; particles = []; cam.shake = 0;
+  syncRunWorld();
+  runWorld.lastZone = null; runWorld.carY = null; runWorld.toast = null;
+  for (const f of runWorld.fallers) runWorld.group.remove(f.mesh);
+  runWorld.fallers = [];
+  applyZoneEnv(0, true);
+  cam.mode = 'follow';
+  updateCamera(0, true);
+}
+function startRun() {
+  if (mode !== 'run') return;
+  resetRun();
+  overlay.hidden = true;
+  state = 'countdown';
+  countSteps = 0;
+  document.activeElement?.blur();
+}
+function runSimStep(input, now) {
+  if (state === 'countdown') {
+    countSteps++;
+    if (countSteps % 120 === 0 && countSteps < COUNTDOWN_STEPS) SFX.play('tick');
+    if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; SFX.play('go'); }
+    else countEl.textContent = String(Math.ceil(3 - countSteps * STEP));
+  }
+  if (state !== 'running') { runPress.jump = runPress.brake = false; return; }
+  elapsed += STEP;
+  runStep(run, input, STEP);
+  runPress.jump = runPress.brake = false;
+  input.jump = input.brake = false;
+  if (run.p.dead) {
+    state = 'crashed'; crashTime = now; countEl.textContent = '';
+    SFX.play('crash');
+    const pt = pointAt(run.p.edge, run.p.s);
+    explode(pt.x, pt.y, pt.z + 12);
+    cam.shake = 1;
+    if (runBest === null || run.score > runBest) { runBest = run.score; try { localStorage.setItem(RUN_BEST_KEY, String(runBest)); } catch (_) {} run.newBest = true; }
+  }
+}
+function showRunOver() {
+  const what = { block: 'a block (jump over those)', critter: 'a critter (jump over those)', beam: 'a beam (lean away from those)',
+                 wall: 'a wall (pick the other branch)', monster: 'a monster (pick the other branch)',
+                 stalactite: 'a falling stalactite (brake when it starts to fall)', wave: 'a wave (brake when it rises)', bomb: 'a lava bomb (brake when it starts to fall)' }[run.p.dead];
+  const m = Math.round(run.p.dist * UNIT_M);
+  showOverlay('Run over', `You hit ${what}. Score ${run.score} (${run.coins} coins), ${m} m. ` + (run.newBest ? 'That’s a new best!' : `Best: ${runBest}.`),
+    [{ label: 'Run again', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter runs again, T goes to the main menu.' });
+}
+function readRunInput() {
+  const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR;
+  return { lean: (l ? -1 : 0) + (r ? 1 : 0), jump: runPress.jump, brake: runPress.brake };
+}
+
+/* ----- Coin Run: 3D world (built per piece as the course streams past) ----- */
+const RUN_SHARED = new Set();
+function runShared(g) { RUN_SHARED.add(g); return g; }
+let RUN_GEO = null;
+function runGeometries() {
+  if (RUN_GEO && RUN_GEO.palette === P) return RUN_GEO;
+  const stripes = (n, w, h, d, y, colours, axis = 'z') => {
+    const parts = [];
+    for (let i = 0; i < n; i++) {
+      const t = -w / 2 + (i + 0.5) * w / n;
+      parts.push(paint(axis === 'z' ? box(d, h, w / n, 0, y, t) : box(w / n, h, d, t, y, 0), colours[i % 2]));
+    }
+    return parts;
+  };
+  const eyes = (x, y, r, gap) => [-1, 1].flatMap(sd => [
+    paint(new THREE.SphereGeometry(r, 12, 10).translate(x, y, sd * gap), 0xffffff),
+    paint(new THREE.SphereGeometry(r * 0.5, 10, 8).translate(x - r * 0.75, y, sd * gap), 0x14141c)]);
+  const beam = side => mergeParts([
+    paint(new THREE.CylinderGeometry(1.6, 1.8, RUN.z + 22, 10).translate(0, (22 - RUN.z) / 2, side * 24), 0x8a8f98),  // post from the ground
+    ...stripes(6, 29, 5, 5, 20, [0xf2c21b, 0x22232a]).map(g => g.translate(0, 0, side * 9.5)),          // bar at head height
+  ]);
+  RUN_GEO = {
+    palette: P,
+    coin: runShared(new THREE.CylinderGeometry(4.2, 4.2, 1.2, 22).rotateZ(Math.PI / 2)),
+    block: runShared(mergeParts([...stripes(6, 18, 8.5, 3, 9.5, [0xd8403a, 0xf4f1ea]),
+      paint(box(2, 10, 2, 0, 6, -9.5), 0x8a8f98), paint(box(2, 10, 2, 0, 6, 9.5), 0x8a8f98)])),
+    critter: runShared(mergeParts([paint(new THREE.SphereGeometry(6, 16, 12).scale(1, 0.85, 1).translate(0, 10, 0), 0x56c25a),
+      ...eyes(-4.4, 12.5, 1.6, 2.2), paint(new THREE.ConeGeometry(1.2, 3, 8).translate(0, 16.5, 0), 0x2f8a3a)])),
+    beamL: runShared(beam(-1)), beamR: runShared(beam(1)),
+    wall: runShared(mergeParts([paint(box(8, 120, 46, 0, 20, 0), 0xb4513a), paint(box(9, 3, 47, 0, 80, 0), 0xe6dccb),
+      ...[0, 1, 2, 3].map(i => paint(box(8.4, 1, 46.4, 0, -20 + i * 26, 0), 0x8f3d2c))])),
+    monster: runShared(mergeParts([paint(new THREE.SphereGeometry(16, 20, 16).scale(1, 1.25, 1).translate(0, 22, 0), 0x7b4fd6),
+      ...eyes(-12.5, 29, 4, 6), ...[-4, 0, 4].map(z => paint(new THREE.ConeGeometry(1.4, 4, 6).rotateZ(Math.PI).translate(-14.5, 17, z), 0xffffff)),
+      paint(new THREE.ConeGeometry(2.4, 9, 8).rotateX(-0.4).translate(0, 42, -8), 0xf2c21b), paint(new THREE.ConeGeometry(2.4, 9, 8).rotateX(0.4).translate(0, 42, 8), 0xf2c21b)])),
+    gift: runShared(mergeParts([paint(roundBox(10, 10, 10, 1.6, 0, 0, 0), 0xd94fb0),
+      paint(box(10.6, 10.6, 2.2, 0, 0, 0), 0xffd23f), paint(box(2.2, 10.6, 10.6, 0, 0, 0), 0xffd23f),
+      paint(new THREE.TorusGeometry(2.2, 0.8, 8, 16).translate(-2.2, 6.4, 0), 0xffd23f), paint(new THREE.TorusGeometry(2.2, 0.8, 8, 16).translate(2.2, 6.4, 0), 0xffd23f)])),
+    glove: runShared(mergeParts([paint(new THREE.SphereGeometry(4.2, 16, 12).scale(1.15, 1, 1).translate(20, 11, 0), 0xd8302f),
+      paint(new THREE.SphereGeometry(1.8, 10, 8).translate(21, 13.5, -3.6), 0xd8302f),
+      paint(new THREE.CylinderGeometry(2.6, 2.6, 4, 12).rotateZ(Math.PI / 2).translate(15.5, 11, 0), 0xf4f1ea),
+      paint(new THREE.CylinderGeometry(0.8, 0.8, 6, 8).rotateZ(Math.PI / 2).translate(12, 11, 0), 0x8a8f98)])),
+    cannon: runShared(mergeParts([paint(new THREE.CylinderGeometry(1.6, 2, 10, 12).rotateZ(Math.PI / 2).translate(8, 21, 0), 0x3a3f4a),
+      paint(new THREE.SphereGeometry(2.6, 12, 10).translate(3, 20.5, 0), 0x4f5562), paint(new THREE.TorusGeometry(1.7, 0.5, 8, 14).rotateY(Math.PI / 2).translate(13, 21, 0), 0x19d3ff)])),
+    marker: runShared(new THREE.TorusGeometry(14, 1.6, 6, 28).rotateX(Math.PI / 2)),   // a ring lying on the track
+    stalactite: runShared(mergeParts([paint(new THREE.ConeGeometry(9, 46, 7).rotateZ(Math.PI), 0x7b6f66), paint(new THREE.ConeGeometry(5, 22, 6).rotateZ(Math.PI).translate(0, -20, 0), 0x958a80)])),
+    bomb: runShared(mergeParts([paint(new THREE.IcosahedronGeometry(10, 1), 0x3a2a24), paint(new THREE.IcosahedronGeometry(7.5, 1).translate(2, 2, 0), 0xff7a1a)])),
+    wave: runShared(mergeParts([paint(new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(70, 60, 55), 0x2f8fc4),
+      paint(new THREE.TorusGeometry(52, 7, 8, 24, Math.PI).rotateY(Math.PI / 2).translate(0, 0, 0).scale(1.2, 1.1, 1), 0xeaf6ff)])),
+    post: runShared(new THREE.CylinderGeometry(0.9, 1.2, 1, 6).translate(0, 0.5, 0)),
+    bulb: runShared(new THREE.SphereGeometry(2.3, 10, 8)),
+    halo: runShared(new THREE.SphereGeometry(9, 12, 10)),
+    crystal: runShared(mergeParts([0, 1, 2].map(i => paint(new THREE.OctahedronGeometry(6).scale(0.6, 2.4, 0.6).rotateZ((i - 1) * 0.45).translate((i - 1) * 6, 12, (i % 2) * 4), [0xb56cff, 0x52e0ff, 0xff7bd8][i])))),
+    stalagmite: runShared(paint(new THREE.ConeGeometry(14, 60, 7).translate(0, 30, 0), 0x51473f)),
+    arch: runShared(mergeParts([paint(new THREE.CylinderGeometry(12, 18, 110, 7).translate(0, 55, -62), 0x4a4038), paint(new THREE.CylinderGeometry(12, 18, 110, 7).translate(0, 55, 62), 0x4a4038),
+      paint(new THREE.CylinderGeometry(14, 14, 140, 7).rotateX(Math.PI / 2).translate(0, 116, 0), 0x3f362f)])),
+    island: runShared(mergeParts([paint(new THREE.SphereGeometry(60, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.22, 1), 0xe8d6a0),
+      paint(new THREE.CylinderGeometry(52, 62, 4, 18).translate(0, 1, 0), 0xd9c38a)])),
+    palm: runShared(mergeParts([paint(new THREE.CylinderGeometry(1.2, 2, 34, 7).translate(0, 17, 0).applyMatrix4(new THREE.Matrix4().makeShear(0, 0.15, 0, 0, 0, 0)), 0x8a6a45),
+      ...[0, 1, 2, 3, 4].map(i => paint(new THREE.ConeGeometry(3, 22, 4).rotateZ(-1.3).translate(9, 34, 0).rotateY(i * 1.256), 0x3f9a4a))])),
+    pool: runShared(new THREE.CircleGeometry(30, 20).rotateX(-Math.PI / 2)),
+    spire: runShared(paint(new THREE.ConeGeometry(18, 90, 6).translate(0, 45, 0), 0x2f2724)),
+    deadtree: runShared(mergeParts([paint(new THREE.CylinderGeometry(1.4, 2.4, 30, 6).translate(0, 15, 0), 0x3a2e28),
+      paint(new THREE.CylinderGeometry(0.6, 1, 14, 5).rotateZ(0.9).translate(5, 24, 0), 0x3a2e28), paint(new THREE.CylinderGeometry(0.6, 1, 12, 5).rotateZ(-0.8).translate(-4, 20, 1), 0x3a2e28)])),
+    tie: runShared(tieGeometry()),
+    conifer: runShared(treeGeometry('conifer')), broadleaf: runShared(treeGeometry('broadleaf')),
+  };
+  return RUN_GEO;
+}
+
+/* ----- Coin Run zones: atmosphere, scenery and falling hazards ----- */
+const ZONE_NAME = { plains: 'the Plains', cave: 'the Crystal Cave', sea: 'the Open Sea', volcano: 'the Volcano' };
+const ZONE_ENV = {
+  cave:    { top: 0x07070c, horizon: 0x1d1826, fog: 0x15111b, near: 120, far: 1500, sun: 0.12, hemi: 0.3, ground: 0x3d3631, mtn: 0, cloud: 0.03, refl: 0.15, water: 0, head: 1 },
+  sea:     { top: 0x3f86d4, horizon: 0xd2ebf5, fog: 0xc8e2ee, near: 900, far: 3400, sun: 2.1, hemi: 0.6, ground: 0x2b5566, mtn: 1, cloud: 1, refl: 1, water: 1, head: 0 },
+  volcano: { top: 0x2a1212, horizon: 0xd8693a, fog: 0x5c2c22, near: 450, far: 2600, sun: 1.1, hemi: 0.5, ground: 0x2b2320, mtn: 0.5, cloud: 0.3, refl: 0.6, water: 0, head: 0.5 },
+};
+function zoneEnv(zone) {
+  if (ZONE_ENV[zone]) return ZONE_ENV[zone];
+  const dark = P === PALETTE.dark;
+  return { top: P.skyTop, horizon: P.skyHorizon, fog: P.fog, near: 900, far: 3400, sun: P.sunI, hemi: P.hemiI, ground: dark ? 0x2a4a35 : 0x7cad5c,
+           mtn: 1, cloud: 1, refl: 1, water: 0, head: dark ? 1 : 0 };
+}
+// The atmosphere eases towards the zone you're in (about 2 s)
+function applyZoneEnv(dt, snap) {
+  const want = zoneEnv(run.p.piece.zone), cur = runWorld.env, k = snap ? 1 : 1 - Math.exp(-dt * 1.2);
+  for (const key of ['top', 'horizon', 'fog', 'ground']) cur[key].lerp(lin(want[key]), k);
+  for (const key of ['near', 'far', 'sun', 'hemi', 'mtn', 'cloud', 'refl', 'water', 'head']) cur[key] += (want[key] - cur[key]) * k;
+  const u = skyMat.uniforms;
+  u.top.value.copy(cur.top); u.horizon.value.copy(cur.horizon);
+  u.cloud.value.copy(lin(P.cloud)).lerp(cur.horizon, 1 - cur.cloud); u.cloudShade.value.copy(lin(P.cloudShade)).lerp(cur.horizon, 1 - cur.cloud);
+  const under = cur.water > 0.5 && camera3.position.y < RUN.waterY;   // underwater: deep blue haze
+  scene.fog.color.copy(under ? lin(0x0d4a5c) : cur.fog);
+  scene.fog.near = under ? 5 : cur.near; scene.fog.far = under ? 520 : rich() ? cur.far : Math.min(cur.far, 2300);
+  scene.background = scene.fog.color;
+  sun.intensity = cur.sun; hemi.intensity = cur.hemi;
+  mountains.material.color.setScalar(cur.mtn); mountains.visible = cur.mtn > 0.02;
+  for (const key of ['tie', 'pillar', 'car', 'station']) MAT[key].envMapIntensity = P.env * (key === 'car' ? 1 : 0.6) * cur.refl;
+  MAT.rail.envMapIntensity = P.env * 0.6 * cur.refl;
+  runWorld.groundMat.color.copy(cur.ground);
+  runWorld.water.visible = cur.water > 0.01; runWorld.waterMat.opacity = 0.88 * cur.water;
+  runWorld.head.intensity = 2.6 * cur.head;
+  MAT.lava.color.setRGB(1, 0.42 + 0.12 * Math.sin(performance.now() / 300), 0.08);
+}
+
+// Scenery for one piece, by zone; everything kept clear of the course
+function zoneScenery(pc, G, g, ox, oy) {
+  const rng = mulberry32(pc.id * 7717 + run.seed), e0 = pc.edges[0], L = e0.length, o = new THREE.Object3D();
+  const lists = {};
+  const put = (key, x, y, z, sc, rotY = rng() * 6.283, sy = sc) => {
+    o.position.set(x - ox, z, y - oy); o.rotation.set(0, rotY, 0); o.scale.set(sc, sy, sc); o.updateMatrix();
+    (lists[key] = lists[key] || []).push(o.matrix.clone());
+  };
+  // n things at a random distance d from the track (either side), at least r clear of any track
+  const scatter = (n, dMin, dMax, r, fn) => {
+    for (let i = 0; i < n; i++) {
+      const pt = pointAt(e0, rng() * L), d = (rng() < 0.5 ? -1 : 1) * (dMin + rng() ** 1.4 * (dMax - dMin));
+      const x = pt.x - pt.ty * d, y = pt.y + pt.tx * d;
+      if (!runNearTrack(x, y, r)) fn(x, y);
+    }
+  };
+  const per = k => Math.round(L / 1000 * k * (rich() ? 1 : 0.4));
+  if (pc.zone === 'cave') {
+    // lamps along the track, alternating sides
+    let side = 1;
+    for (let s = 40; s < L - 20; s += 120) {
+      const p = pointAt(e0, s);
+      if (p.uz < 0.9) continue;
+      side = -side;
+      const x = p.x - p.ty * 17 * side, y = p.y + p.tx * 17 * side;
+      put('post', x, y, 0, 1, 0, p.z + 20); put('bulb', x, y, p.z + 21, 1); put('halo', x, y, p.z + 21, 1);
+    }
+    scatter(per(55), 70, 900, 50, (x, y) => put('crystal', x, y, -1, 0.8 + rng() * 1.6));
+    scatter(per(70), 60, 1100, 40, (x, y) => put('stalagmite', x, y, -2, 0.6 + rng() * 1.8, rng() * 6.283, 0.5 + rng() * 2.2));
+    if (pc.type === 'plain') for (let s = 300; s < L - 200; s += 700) {   // rock arches over the track
+      const p = pointAt(e0, s);
+      if (p.uz < 0.95) continue;
+      o.position.set(p.x - ox, 0, p.y - oy); o.rotation.set(0, -Math.atan2(p.ty, p.tx), 0); o.scale.set(1, (p.z + 70) / 110, 1); o.updateMatrix();
+      (lists.arch = lists.arch || []).push(o.matrix.clone());
+    }
+  } else if (pc.zone === 'sea') {
+    scatter(per(9), 160, 1100, 130, (x, y) => {
+      const sc = 0.6 + rng() * 0.9;
+      put('island', x, y, RUN.waterY - 6, sc);
+      for (let k = 0; k < 1 + Math.floor(rng() * 3); k++) put('palm', x + (rng() - 0.5) * 50 * sc, y + (rng() - 0.5) * 50 * sc, RUN.waterY + 4, 0.8 + rng() * 0.5);
+    });
+  } else if (pc.zone === 'volcano') {
+    scatter(per(16), 80, 1000, 70, (x, y) => put('pool', x, y, 0.6, 0.7 + rng() * 2.2));
+    scatter(per(22), 120, 1300, 60, (x, y) => put('spire', x, y, -2, 0.6 + rng() * 1.2, rng() * 6.283, 0.5 + rng() * 2));
+    scatter(per(16), 60, 700, 30, (x, y) => put('deadtree', x, y, -1, 0.8 + rng() * 0.6));
+  } else {
+    scatter(Math.round(L / 1000 * (rich() ? 190 : 60)), 150, 1000, 110, (x, y) => put(rng() < 0.55 ? 'conifer' : 'broadleaf', x, y, -1, 0.75 + rng() * 0.7));
+  }
+  const mats = { post: MAT.pillar, bulb: MAT.lamp, halo: MAT.halo, crystal: MAT.crystal, stalagmite: MAT.car, arch: MAT.car, island: MAT.car, palm: MAT.car,
+                 pool: MAT.lava, spire: MAT.car, deadtree: MAT.car, conifer: MAT.tree, broadleaf: MAT.tree };
+  for (const key in lists) {
+    const m = new THREE.InstancedMesh(G[key], mats[key], lists[key].length);
+    lists[key].forEach((mm, i) => m.setMatrixAt(i, mm));
+    m.frustumCulled = false; m.castShadow = !['bulb', 'halo', 'pool'].includes(key);
+    g.add(m);
+  }
+}
+
+// A falling hazard: stalactite straight down, lava bomb arcing in from the side, wave sweeping over
+function dropPose(it, u) {
+  const pt = pointAt(it.e, it.s), fr = frameAt(pt), base = new THREE.Vector3(pt.x, pt.z, pt.y);
+  if (it.style === 'stalactite') return base.addScaledVector(fr.up, 18 + 280 * (1 - u * u));
+  if (it.style === 'bomb') return base.addScaledVector(fr.right, it.side * 260 * (1 - u)).addScaledVector(fr.up, 14 + 340 * u * (1 - u) * 1.6 + 20 * (1 - u));
+  return base.addScaledVector(fr.right, it.side * 160 * (1 - u)).addScaledVector(fr.up, -10 + 40 * Math.sin(Math.PI * Math.min(1, u * 0.9)));
+}
+function syncFalling() {
+  for (const f of runWorld.fallers) {
+    const u = clamp((run.time - f.it.t0) / RUN.dropFall, 0, 1);
+    f.mesh.position.copy(dropPose(f.it, u));
+    if (f.it.style === 'bomb') { f.mesh.rotation.x += 0.08; f.mesh.rotation.y += 0.05;
+      if (Math.random() < 0.6) particles.push({ x: f.mesh.position.x, y: f.mesh.position.z, h: f.mesh.position.y, vx: 0, vy: 0, vh: 20, life: 0.5, max: 0.5, c: Math.random() < 0.5 ? '#ff8a2a' : '#555' }); }
+    if (f.it.style === 'wave') { const pt = pointAt(f.it.e, f.it.s), fr = frameAt(pt); f.mesh.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f, fr.up, fr.right)); f.mesh.scale.set(1, 0.4 + u, f.it.side); }
+  }
+  runWorld.fallers = runWorld.fallers.filter(f => {
+    if (!f.it.gone && !f.it.hit) return true;
+    if (!f.it.hit) { runWorld.group.remove(f.mesh); return false; }
+    return true;
+  });
+}
+
+function buildRunWorld() {
+  const group = new THREE.Group();
+  scene.add(group);
+  // ground: a big field that follows the camera, coloured from world position so it doesn't swim
+  const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(10000, 10000, 100, 100).rotateX(-Math.PI / 2), groundMat);
+  ground.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(ground.geometry.attributes.position.count * 3), 3));
+  ground.receiveShadow = true;
+  group.add(ground);
+  const hoop = new THREE.Mesh(GEO.hoop, MAT.hoop);
+  hoop.visible = false;
+  group.add(hoop);
+  // the sea: a big glassy plane at sea level that follows the camera
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x1d6f9c, roughness: 0.06, metalness: 0, transparent: true, opacity: 0, depthWrite: false });
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000).rotateX(-Math.PI / 2), waterMat);
+  water.renderOrder = 1; water.visible = false;
+  group.add(water);
+  runWorld = { group, ground, groundMat, water, waterMat, groundAt: null, hoop, pieces: new Map(), fallers: [], lastZone: null, carY: null };
+  runWorld.env = { top: new THREE.Color(), horizon: new THREE.Color(), fog: new THREE.Color(), ground: new THREE.Color(),
+                   near: 900, far: 3400, sun: 1, hemi: 1, mtn: 1, cloud: 1, refl: 1, water: 0, head: 0 };
+  runWorld.player = makePlayerCar(group);
+  // power gear on your car: boxing glove (puncher), cannon (shooter), a fairy circling you
+  const G = runGeometries(), gear = {
+    puncher: new THREE.Mesh(G.glove, MAT.car), shooter: new THREE.Mesh(G.cannon, MAT.car),
+    fairy: new THREE.Group(),
+  };
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffb3f0, toneMapped: false });
+  const wingMat = new THREE.MeshBasicMaterial({ color: 0xbfefff, transparent: true, opacity: 0.75, side: THREE.DoubleSide, toneMapped: false });
+  gear.fairy.add(new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 10), glowMat));
+  for (const sd of [-1, 1]) { const w = new THREE.Mesh(new THREE.CircleGeometry(2.6, 12).scale(1, 0.55, 1), wingMat); w.position.set(-0.6, 0.8, sd * 2); w.rotation.set(0, sd * 0.9, 0); gear.fairy.add(w); }
+  for (const k in gear) { gear[k].visible = false; runWorld.player.g.add(gear[k]); }
+  runWorld.gear = gear;
+  runWorld.toast = null;
+  runWorld.occ = new Set();
+  // a headlight for dark places (always there so shaders don't change; off in daylight)
+  const head = new THREE.SpotLight(0xfff0d0, 0, 900, 0.55, 0.6, 1.1);
+  head.position.set(14, 14, 0); head.target.position.set(240, -10, 0);
+  runWorld.player.g.add(head, head.target);
+  runWorld.head = head;
+  const sparkGeo = new THREE.BufferGeometry();
+  sparkGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(SPARKS * 3), 3));
+  sparkGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(SPARKS * 3), 3));
+  runWorld.sparks = new THREE.Points(sparkGeo, MAT.spark);
+  runWorld.sparks.frustumCulled = false;
+  group.add(runWorld.sparks);
+}
+function recentreGround(x, y) {
+  const g = runWorld.ground, cx = Math.round(x / 100) * 100, cy = Math.round(y / 100) * 100;
+  g.position.set(cx, 0, cy);
+  runWorld.groundAt = { x: cx, y: cy };
+  const pos = g.geometry.attributes.position, col = g.geometry.attributes.color, c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {        // light and dark patches; the zone gives the colour
+    const wx = pos.getX(i) + cx, wy = pos.getZ(i) + cy;
+    const v = 0.8 + 0.3 * fbm(wx * 0.004, wy * 0.004, 77, 3) + 0.18 * sstep(0.55, 0.8, fbm(wx * 0.0015, wy * 0.0015, 91, 2));
+    col.setXYZ(i, v, v, v);
+  }
+  col.needsUpdate = true;
+  g.geometry.computeBoundingSphere();
+  runWorld.water.position.set(cx, RUN.waterY, cy);
+}
+function disposeRunWorld() {
+  for (const pc of [...runWorld.pieces.keys()]) dropRunPiece(pc);
+  scene.remove(runWorld.group);
+  runWorld.group.traverse(o => { if (o.geometry && !Object.values(GEO).includes(o.geometry) && !RUN_SHARED.has(o.geometry)) o.geometry.dispose(); });
+  runWorld = null;
+}
+
+function buildRunPiece(pc) {
+  const G = runGeometries(), g = new THREE.Group(), ox = pc.edges[0].pts[0].x, oy = pc.edges[0].pts[0].y;
+  g.position.set(ox, 0, oy);
+  const local = pts => pts.map(p => ({ ...p, x: p.x - ox, y: p.y - oy }));
+  const m4 = new THREE.Matrix4(), o = new THREE.Object3D();
+  const tube = { pos: [], nor: [], idx: [] }, ties = [], pillars = [], glow = [];
+  for (const e of pc.edges) {
+    const lp = local(e.pts);
+    addTube(tube, lp, -5, 3, 1.5, 8); addTube(tube, lp, 5, 3, 1.5, 8); addTube(tube, lp, 0, -4, 2.6, 10);
+    for (let s = 4.5; s < e.length; s += 18) ties.push(pointAt(e, s));
+    for (let s = 25; s < e.length - 10; s += 50) {
+      const p = pointAt(e, s);
+      if (p.uz < 0.85 || p.z - 6.5 < 6) continue;
+      if (e.pts.some(q => q.z < p.z - 12 && Math.hypot(q.x - p.x, q.y - p.y) < 14)) continue;   // track underneath (loops)
+      pillars.push(p);
+    }
+    if (pc.split) {
+      const gl = { pos: [], idx: [] };
+      addStrip(gl, lp, [-7.5, 5.3], [7.5, 5.3]);
+      const m = stripMesh(gl, MAT.glow); m.visible = false; m.renderOrder = 2;
+      g.add(m); glow.push(m);
+    }
+  }
+  const tm = tubeMesh(tube, MAT.rail); tm.castShadow = tm.receiveShadow = true; g.add(tm);
+  const tieM = new THREE.InstancedMesh(G.tie, MAT.tie, ties.length);
+  ties.forEach((p, i) => { const fr = frameAt(p); tieM.setMatrixAt(i, m4.makeBasis(fr.f, fr.up, fr.right).setPosition(p.x - ox, p.z, p.y - oy)); });
+  const pm = new THREE.InstancedMesh(GEO.pillar, MAT.pillar, Math.max(1, pillars.length)), fm = new THREE.InstancedMesh(GEO.footing, MAT.footing, Math.max(1, pillars.length));
+  pillars.forEach((p, i) => {
+    o.position.set(p.x - ox, -2, p.y - oy); o.rotation.set(0, 0, 0); o.scale.set(1.7, p.z - 6.5 + 2, 1.7); o.updateMatrix(); pm.setMatrixAt(i, o.matrix);
+    o.scale.set(1, 1, 1); o.updateMatrix(); fm.setMatrixAt(i, o.matrix);
+  });
+  pm.count = fm.count = pillars.length;
+  for (const m of [tieM, pm, fm]) { m.frustumCulled = false; m.castShadow = true; g.add(m); }
+  zoneScenery(pc, G, g, ox, oy);
+  // coins and obstacles, in the track's own frame
+  const items = [];
+  pc.edges.forEach(e => {
+    for (const it of e.items) {
+      const pt = pointAt(e, it.s), fr = frameAt(pt);
+      const geo = it.kind === 'drop' ? G.marker : it.kind === 'gift' ? G.gift : it.kind === 'coin' ? G.coin : it.kind === 'beam' ? (it.side < 0 ? G.beamL : G.beamR) : G[it.kind];
+      const mesh = new THREE.Mesh(geo, it.kind === 'coin' ? MAT.coin : it.kind === 'drop' ? (it.style === 'wave' ? MAT.markerWave : MAT.marker) : MAT.car);
+      mesh.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, fr.up, fr.right));
+      mesh.position.set(pt.x - ox, pt.z, pt.y - oy).addScaledVector(fr.right, it.l || 0).addScaledVector(fr.up, it.h || 0);
+      mesh.castShadow = it.kind !== 'coin' && it.kind !== 'drop';
+      if (it.kind === 'drop') mesh.position.addScaledVector(fr.up, 6);
+      mesh.userData.base = mesh.position.clone();
+      mesh.userData.up = fr.up.clone();
+      mesh.visible = !it.taken && !it.gone;
+      it.mesh = mesh;
+      g.add(mesh); items.push(it);
+    }
+  });
+  scene.add(g);
+  runWorld.pieces.set(pc, { g, items, glow });
+}
+function dropRunPiece(pc) {
+  const w = runWorld.pieces.get(pc);
+  if (!w) return;
+  scene.remove(w.g);
+  w.g.traverse(o => {
+    if (o.geometry && !Object.values(GEO).includes(o.geometry) && !RUN_SHARED.has(o.geometry)) o.geometry.dispose();
+    if (o.isInstancedMesh && o.dispose) o.dispose();
+  });
+  runWorld.pieces.delete(pc);
+}
+// Where the course runs (50-unit cells), so scenery stays off it
+const OCC = 50;
+function runMarkTrack(pc) { for (const e of pc.edges) for (let i = 0; i < e.pts.length; i += 4) runWorld.occ.add(Math.floor(e.pts[i].x / OCC) + ',' + Math.floor(e.pts[i].y / OCC)); }
+function runNearTrack(x, y, r) {
+  for (let cx = Math.floor((x - r) / OCC); cx <= Math.floor((x + r) / OCC); cx++)
+    for (let cy = Math.floor((y - r) / OCC); cy <= Math.floor((y + r) / OCC); cy++) if (runWorld.occ.has(cx + ',' + cy)) return true;
+  return false;
+}
+function burst(pos, n, colours, speed = 90) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, sp = rand(speed * 0.3, speed), life = rand(0.35, 0.8);
+    particles.push({ x: pos.x, y: pos.z, h: pos.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vh: rand(40, 150), life, max: life, c: colours[i % colours.length] });
+  }
+}
+const POWER_TEXT = {
+  puncher: 'Puncher! Smash blocks, beams and walls for 15 s',
+  shooter: 'Shooter! Critters and monsters get shot for 15 s',
+  jackpot: 'Jackpot! +500 points',
+  fairy: 'Fairy! Press Jump to fly for 15 s',
+};
+// New pieces in, old pieces out, coins and gifts taken, things smashed or shot
+function syncRunWorld() {
+  const added = run.added.splice(0);
+  for (const pc of added) runMarkTrack(pc);          // mark all new track first, then place scenery
+  for (const pc of added) buildRunPiece(pc);
+  for (const pc of run.removed.splice(0)) dropRunPiece(pc);
+  for (const ev of run.events.splice(0)) {
+    const it = ev.it, pos = it.mesh ? it.mesh.getWorldPosition(new THREE.Vector3()) : null;
+    if (it.mesh && ev.type !== 'fall') it.mesh.visible = false;
+    if (ev.type === 'coin' && !pos) continue;
+    if (ev.type === 'coin') { burst(pos, 6, ['#ffd23f'], 70); SFX.play('coin'); }
+    else if (ev.type === 'gift') {
+      SFX.play(it.power === 'jackpot' ? 'jackpot' : it.power === 'fairy' ? 'fly' : 'gift'); burst(pos, 24, ['#ff6fd8', '#ffd23f', '#19d3ff'], 120); runWorld.toast = { text: POWER_TEXT[it.power], until: performance.now() + 2600 }; }
+    else if (ev.type === 'fall') {
+      SFX.play(it.style === 'wave' ? 'rise' : 'whistle');
+      const G = runGeometries(), mesh = new THREE.Mesh(G[it.style], it.style === 'bomb' ? MAT.crystal : MAT.car);   // lava bombs glow
+      mesh.castShadow = true;
+      runWorld.group.add(mesh);
+      runWorld.fallers.push({ it, mesh });
+      continue;
+    } else if (ev.type === 'land') {
+      const f = runWorld.fallers.find(x => x.it === it); if (f) { runWorld.group.remove(f.mesh); runWorld.fallers = runWorld.fallers.filter(x => x !== f); }
+      const pt = pointAt(it.e, it.s);
+      const at = new THREE.Vector3(pt.x, pt.z + 10, pt.y);
+      burst(at, 34, it.style === 'wave' ? ['#ffffff', '#bfe9ff', '#2f8fc4'] : it.style === 'bomb' ? ['#ff8a2a', '#ffd23f', '#3a2a24'] : ['#7b6f66', '#958a80', '#cfc6bd'], 170);
+      if (Math.abs(run.p.cs - (it.e.s0 + it.s)) < 400) cam.shake = Math.max(cam.shake, 0.4);
+      SFX.play(it.style === 'wave' ? 'wave' : it.style === 'bomb' ? 'boom' : 'crack');
+      continue;
+    }
+    if (!pos) continue;
+    if (ev.type === 'smash') {
+      SFX.play('smash'); burst(pos, 26, it.kind === 'wall' ? ['#b4513a', '#e6dccb', '#8f3d2c'] : ['#d8403a', '#f4f1ea', '#f2c21b'], 160); cam.shake = Math.max(cam.shake, 0.35); }
+    else if (ev.type === 'shot') {
+      SFX.play('shot');
+      const from = runWorld.player.g.localToWorld(new THREE.Vector3(14, 21, 0));
+      for (let i = 1; i <= 14; i++) {            // a tracer from the cannon to the target
+        const t = i / 15, life = 0.18 + t * 0.12;
+        particles.push({ x: from.x + (pos.x - from.x) * t, y: from.z + (pos.z - from.z) * t, h: from.y + (pos.y - from.y) * t, vx: 0, vy: 0, vh: 0, life, max: life, c: '#19d3ff' });
+      }
+      burst(pos, 22, ['#7b4fd6', '#56c25a', '#ffffff'], 130);
+    }
+  }
+}
+// The next split on the route, and how far away it is
+function runNextSplit() {
+  const p = run.p;
+  let i = run.pieces.indexOf(p.piece), d = p.edge.length - p.s;
+  for (let k = i + 1; k < run.pieces.length; k++) {
+    const pc = run.pieces[k];
+    if (pc.split) return { pc, d };
+    d += pc.edges[0].length;
+  }
+  return null;
+}
+
+function syncRunScene() {
+  syncSky();
+  applyZoneEnv(1 / 60, false);
+  syncRunWorld();
+  const p = run.p, pt = pointAt(p.edge, p.s), fr = frameAt(pt), jh = runHeight(p), t = performance.now() / 1000;
+  if (!runWorld.groundAt || Math.hypot(camera3.position.x - runWorld.groundAt.x, camera3.position.z - runWorld.groundAt.y) > 1500) recentreGround(camera3.position.x, camera3.position.z);
+  followSun(pt.x, pt.y, pt.z);
+  // your car: leans with you, rises when you jump
+  const car = runWorld.player;
+  car.g.visible = state !== 'crashed' && cam.view !== 'seat';
+  car.shadow.visible = false;
+  car.g.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f, fr.up, fr.right));
+  car.g.position.set(pt.x, pt.z, pt.y);
+  car.g.translateY(8); car.g.rotateX(p.tilt * 0.5); car.g.translateY(-8);
+  car.g.position.addScaledVector(fr.up, jh);
+  // power gear and the fairy's dust
+  const gear = runWorld.gear, pw = p.powers;
+  gear.puncher.visible = pw.puncher > 0; gear.shooter.visible = pw.shooter > 0; gear.fairy.visible = pw.fairy > 0;
+  if (pw.fairy > 0) {
+    const a = t * 3.2;
+    gear.fairy.position.set(-2 + Math.cos(a) * 11, 26 + Math.sin(t * 5) * 2, Math.sin(a) * 11);
+    gear.fairy.rotation.y = -a;
+    if (state === 'running' && Math.random() < 0.7) {
+      const w = gear.fairy.getWorldPosition(new THREE.Vector3()), life = rand(0.5, 1.1);
+      particles.push({ x: w.x, y: w.z, h: w.y, vx: rand(-15, 15), vy: rand(-15, 15), vh: rand(-20, 10), life, max: life, c: Math.random() < 0.5 ? '#ffb3f0' : '#fff3a0' });
+    }
+  }
+  // spinning coins, bobbing creatures (only near the rider)
+  for (const [pc, w] of runWorld.pieces) {
+    if (pc.s1 < p.cs - 200 || pc.s0 > p.cs + 2600) continue;
+    for (const it of w.items) {
+      if (!it.mesh.visible) continue;
+      if (it.kind === 'coin') it.mesh.rotateY(0.05);
+      else if (it.kind === 'gift') { it.mesh.rotateY(0.03); it.mesh.position.copy(it.mesh.userData.base).addScaledVector(it.mesh.userData.up, 2 * Math.sin(t * 2.5 + it.s)); }
+      else if (it.kind === 'critter' || it.kind === 'monster') it.mesh.position.copy(it.mesh.userData.base).addScaledVector(it.mesh.userData.up, Math.abs(Math.sin(t * 3 + it.s)) * (it.kind === 'critter' ? 3 : 4));
+    }
+  }
+  // the next split: cyan hoop and glowing branch you'll take
+  const sp = state !== 'crashed' ? runNextSplit() : null;
+  for (const w of runWorld.pieces.values()) for (const m of w.glow) m.visible = false;
+  runWorld.hoop.visible = !!sp && sp.d < 2400;
+  if (runWorld.hoop.visible) {
+    const w = runWorld.pieces.get(sp.pc);
+    if (w) w.glow[run.choice < 0 ? 0 : 1].visible = true;
+    const e = sp.pc.edges[run.choice < 0 ? 0 : 1], q = pointAt(e, 0), qf = frameAt(q);
+    runWorld.hoop.position.set(q.x, q.z, q.y).addScaledVector(qf.up, 12);
+    runWorld.hoop.up.copy(qf.up);
+    runWorld.hoop.lookAt(runWorld.hoop.position.clone().add(qf.f));
+  }
+  syncFalling();
+  // sounds for what you do, and a warning growl from creatures coming up on your route
+  const snd = runWorld.snd || (runWorld.snd = { jump: -1, flying: false, brakeT: 0, mult: 1 });
+  if (p.jump >= 0 && snd.jump < 0) SFX.play('jump');
+  if (p.flying && !snd.flying) SFX.play('fly');
+  if (p.brakeT > snd.brakeT + 0.5) SFX.play('brake');
+  const mult = Math.floor(runMult(run.score) + 1e-9);
+  if (mult > snd.mult && state === 'running') SFX.play('speedup');
+  Object.assign(snd, { jump: p.jump, flying: !!p.flying, brakeT: p.brakeT, mult });
+  if (state === 'running') runAhead(run, p.v * 1.6 + 60, it => {
+    if ((it.kind === 'critter' || it.kind === 'monster') && !it.gone && !it.warned) { it.warned = true; SFX.play(it.kind); }
+  });
+  // zone: banner on entering, splash at the sea surface, embers in the volcano
+  const zone = p.piece.zone;
+  if (runWorld.lastZone !== zone) {
+    if (runWorld.lastZone !== null && state === 'running') { runWorld.toast = { text: `Entering ${ZONE_NAME[zone]}`, until: performance.now() + 3000 }; SFX.play('zone'); }
+    runWorld.lastZone = zone;
+  }
+  const carY = car.g.position.y;
+  if (zone === 'sea' && runWorld.carY !== null && (runWorld.carY > RUN.waterY) !== (carY > RUN.waterY)) {
+    burst(new THREE.Vector3(car.g.position.x, RUN.waterY + 2, car.g.position.z), 40, ['#ffffff', '#bfe9ff', '#7fd0ff'], 140);
+    SFX.play('splash');
+    cam.shake = Math.max(cam.shake, 0.25);
+  }
+  runWorld.carY = carY;
+  if (zone === 'volcano' && Math.random() < 0.5) {
+    const cp = camera3.position, life = rand(1, 2.2);
+    particles.push({ x: cp.x + rand(-300, 300), y: cp.z + rand(-300, 300), h: rand(0, 40), vx: rand(-10, 10), vy: rand(-10, 10), vh: rand(250, 360), life, max: life, c: Math.random() < 0.6 ? '#ff7a1a' : '#ffd23f' });
+  }
+  syncSparks(runWorld.sparks);
+}
+
+/* ----- Coin Run: HUD ----- */
+function drawRunHud() {
+  if (!run) return;
+  const m = runMult(run.score), step = Math.floor(m + 1e-9), next = RUN.speedPts * (2 ** (step + 1) - 2), prev = RUN.speedPts * (2 ** step - 2);
+  ctx.font = '600 15px Fredoka, system-ui, sans-serif';
+  const label = `● ${run.coins}   Speed ×${m.toFixed(1)}`, w = Math.max(170, ctx.measureText(label).width + 28), x = 12, y = 54;
+  roundRect(x, y, w, 62, 12);
+  ctx.globalAlpha = 0.92; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.strokeStyle = C.edge; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = C.text || '#20263A'; ctx.textAlign = 'left';
+  ctx.fillText(label, x + 14, y + 20);
+  if (m < RUN.maxMult) {                                // progress to the next speed-up
+    roundRect(x + 14, y + 29, w - 28, 6, 3); ctx.fillStyle = C.edge; ctx.fill();
+    roundRect(x + 14, y + 29, (w - 28) * clamp((run.score - prev) / (next - prev), 0, 1), 6, 3); ctx.fillStyle = '#ffc531'; ctx.fill();
+  }
+  // active powers with the time they have left
+  ctx.font = '500 13px Fredoka, system-ui, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillStyle = run.p.brakeCool > 0 ? C.muted : '#1f9d55';
+  ctx.fillText(run.p.brakeCool > 0 ? `Brake ready in ${run.p.brakeCool.toFixed(1)} s` : coarse ? 'Brake ready' : 'Brake ready (↓)', x + 14, y + 52);
+  let py = y + 70;
+  for (const [k, label, col] of [['puncher', '🥊 Puncher', '#e5484d'], ['shooter', '🎯 Shooter', '#19d3ff'], ['fairy', '🧚 Fairy: Jump flies', '#ff8fe0']]) {
+    const left = run.p.powers[k];
+    if (left <= 0) continue;
+    roundRect(x, py, w, 36, 12); ctx.globalAlpha = 0.92; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = C.text || '#20263A'; ctx.textAlign = 'left'; ctx.font = '600 13px Fredoka, system-ui, sans-serif';
+    ctx.fillText(label, x + 12, py + 16);
+    roundRect(x + 12, py + 23, (w - 24) * Math.min(1, left / RUN.power), 5, 2.5); ctx.fillStyle = col; ctx.fill();
+    py += 42;
+  }
+  // what the gift held
+  const toast = runWorld.toast;
+  if (toast && performance.now() < toast.until) {
+    ctx.font = '600 16px Fredoka, system-ui, sans-serif';
+    const tw = ctx.measureText(toast.text).width + 32;
+    roundRect((W - tw) / 2, 64, tw, 38, 19); ctx.fillStyle = '#ffd23f'; ctx.fill();
+    ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'center'; ctx.fillText(toast.text, W / 2, 89);
+  }
+  ctx.font = '600 15px Fredoka, system-ui, sans-serif';
+  const sp = state === 'running' || state === 'countdown' ? runNextSplit() : null;
+  if (sp && sp.d < 2400) {
+    const text = run.choice < 0 ? '◀  Left branch at the split' : 'Right branch at the split  ▶';
+    const bw = ctx.measureText(text).width + 28, bh = 32, bx = (W - bw) / 2, by = H - bh - 14;
+    roundRect(bx, by, bw, bh, bh / 2); ctx.fillStyle = PATH_COL; ctx.fill();
+    ctx.fillStyle = '#082331'; ctx.textAlign = 'center';
+    ctx.fillText(text, W / 2, by + 21);
+  }
+}
+
 let last = performance.now(), acc = 0;
+// Dynamic resolution: if frames get slow during a ride, the 3D view renders at a lower
+// resolution (never below 0.75 pixels per CSS pixel) and goes back up when there's room.
+// The HUD and maps keep full sharpness.
+let renderScale = 1;
+const frameStats = { start: 0, n: 0 };
+function adaptResolution(now) {
+  if (state !== 'running' || cam.mode === 'map' || document.hidden) { frameStats.start = 0; return; }
+  if (!frameStats.start) { frameStats.start = now; frameStats.n = 0; return; }
+  frameStats.n++;
+  if (now - frameStats.start < 1500) return;
+  const ms = (now - frameStats.start) / frameStats.n, min = Math.min(1, 0.75 / dpr);
+  frameStats.start = 0;
+  let next = renderScale;
+  if (ms > 24) next = Math.max(min, renderScale - 0.15);
+  else if (ms < 13 && renderScale < 1) next = Math.min(1, renderScale + 0.1);
+  if (next !== renderScale) { renderScale = next; renderer.setPixelRatio(dpr * renderScale); renderer.setSize(Math.max(1, W), Math.max(1, H), false); }
+}
+
 function loop(now) {
   const frame = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -2530,7 +4033,8 @@ function loop(now) {
   if (n >= 24) acc = 0;
   if (state === 'running' && now > goUntil && countEl.textContent === 'Go!') countEl.textContent = '';
 
-  if (state === 'crashed' && overlay.hidden && now - crashTime > 1200) {
+  if (mode === 'run' && state === 'crashed' && overlay.hidden && now - crashTime > 1200) showRunOver();
+  if (mode === 'maze' && state === 'crashed' && overlay.hidden && now - crashTime > 1200) {
     const t = elapsed.toFixed(2);
     const why = {
       inverted: `You were too slow upside down and fell off after ${t} s. Carry more speed into loops and corkscrews.`,
@@ -2545,16 +4049,27 @@ function loop(now) {
   cam.shake = Math.max(0, cam.shake - frame * 2);
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (cam.mode === 'map') {
+  if (garage) renderGarage(frame);
+  if (cam.mode === 'map' && mode === 'maze') {
     drawMap(now);
+  } else if (mode === 'run' && run) {
+    updateCamera(frame, false);
+    syncScene();
+    renderer.render(scene, camera3);
+    adaptResolution(now);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (state !== 'ready' || overlay.hidden) drawRunHud();
   } else {
     updateCamera(frame, false);
     syncScene();
     renderer.render(scene, camera3);
+    adaptResolution(now);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawFinishPointer();
     drawMinimap();
+    drawLeanBadge();
   }
   updateHUD();
   requestAnimationFrame(loop);
@@ -2562,19 +4077,48 @@ function loop(now) {
 
 // Android back gesture: close the map, else return to the level list.
 // Returns false when there's nothing left to go back to (the app may then close).
+// Main menu -> leave the app; customize -> main menu; maze level list -> main menu;
+// a maze ride -> level list; Coin Run -> main menu.
 window.racerBack = () => {
   if (cam.mode === 'map') { cam.mode = 'follow'; return true; }
-  if (state === 'menu') return false;
-  if (state !== 'building') showMenu();
+  if (state === 'title') return false;
+  if (state === 'building') return true;
+  if (state === 'garage') { closeGarage(); showTitle(); return true; }
+  if (mode === 'run' || state === 'menu') { showTitle(); return true; }
+  showMenu();
   return true;
 };
 
-readColors();
-syncViewBtn();
-mazeLevel = 1;
-loadTrack(fixedSeed(1, maze3D));
-showMenu();
-requestAnimationFrame(loop);
+// Start-up: the studio splash gets painted first, then level 1 is built behind it. The
+// splash stays at least 1.6 s on screen (longer if building takes longer); a tap or any
+// key skips the wait.
+{
+  const splash = $('splash');
+  let shownAt = 0, ready = false, skipped = false;
+  const hide = () => {
+    if (splash.classList.contains('gone')) return;
+    splash.classList.add('gone');
+    setTimeout(() => splash.remove(), 600);
+  };
+  const maybeHide = () => { if (ready && (skipped || performance.now() - shownAt >= 1600)) hide(); };
+  splash.addEventListener('pointerdown', () => { skipped = true; maybeHide(); });
+  window.addEventListener('keydown', () => { skipped = true; maybeHide(); }, { once: true });
+  requestAnimationFrame(() => {                 // the splash is on screen from this frame
+    shownAt = performance.now();
+    setTimeout(() => {
+      applyShadows();
+      readColors();
+      syncViewBtn();
+      mazeLevel = 1;
+      loadTrack(fixedSeed(1, maze3D));
+      showTitle();
+      requestAnimationFrame(loop);
+      ready = true;
+      maybeHide();
+      setTimeout(maybeHide, Math.max(0, 1600 - (performance.now() - shownAt)));
+    }, 50);
+  });
+}
 })();
 
 </script>
