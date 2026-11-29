@@ -129,6 +129,14 @@ wrapper that shows that file offline.
   at least 1.6 s, tap/key skips) and reused via `LOGO_SRC` at the foot of the level
   menu ("A Vin or Lose Games game"). Keep start-up work inside the splash's deferred
   block so the logo appears immediately.
+- **Sound** (`SFX`): every sound is synthesised with Web Audio (oscillators, filtered
+  noise, distortion), no audio files, so the game stays one offline file. The audio
+  context starts on the first tap/key (browser rule). Sound On/Off on the main menu,
+  stored as `rollercoasterracer.sound`. Coin Run: coin tink-tink, gift ding (jackpot
+  coin cascade, fairy shimmer), jump, brake screech, critter chitter / monster growl
+  ~1.5 s before you reach them (warning), falling whistle / rising wave, landing boom /
+  crack / wave crash, splash, smash, shot, speed-up jingle, zone chime, crash. Both
+  modes: countdown ticks and Go; maze crash and finish fanfare.
 - **Camera views:** chase (default) or seat view from the front row (V key or the
   on-screen button), remembered in localStorage.
 - **Maps** (minimap and full map) always show the plain rectangular schematic, not

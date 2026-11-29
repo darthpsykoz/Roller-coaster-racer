@@ -1538,6 +1538,100 @@ const countEl = $('count'), timeEl = $('time'), speedEl = $('speed'), bestEl = $
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const coarse = window.matchMedia('(pointer: coarse)').matches;
 
+/* ----- Sound: synthesised with Web Audio (no sound files, works offline) -----
+   Browsers only let a page make sound after a tap or key press, so the audio
+   context is started (or resumed) on the first one. */
+const SFX = (() => {
+  let ac = null, out = null, noise = null, crunch = null, on = true;
+  try { on = localStorage.getItem('rollercoasterracer.sound') !== 'off'; } catch (_) {}
+  function ctx() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ac = new AC();
+      out = ac.createDynamicsCompressor(); out.connect(ac.destination);
+      const master = ac.createGain(); master.gain.value = 0.6; master.connect(out); out.master = master;
+      noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+      const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      crunch = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; crunch[i] = Math.tanh(x * 6); }   // distortion
+    }
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  // a tone gliding from f0 to f1 with a quick attack and exponential decay
+  function tone(t, type, f0, f1, dur, vol, o = {}) {
+    const osc = ac.createOscillator(), g = ac.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    if (o.detune) osc.detune.value = o.detune;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + (o.attack || 0.005)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    let node = osc;
+    if (o.trem) {                                           // wobble (chitters, growls)
+      const lfo = ac.createOscillator(), lg = ac.createGain(), tg = ac.createGain();
+      lfo.frequency.value = o.trem; lg.gain.value = 0.5; tg.gain.value = 0.5;
+      lfo.connect(lg); lg.connect(tg.gain); node.connect(tg); node = tg; lfo.start(t); lfo.stop(t + dur);
+    }
+    if (o.dist) { const ws = ac.createWaveShaper(); ws.curve = crunch; node.connect(ws); node = ws; }
+    if (o.lp) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; node.connect(f); node = f; }
+    node.connect(g); g.connect(out.master);
+    osc.start(t); osc.stop(t + dur + 0.02);
+  }
+  // filtered noise sweeping from f0 to f1 (whooshes, splashes, booms, screeches)
+  function hiss(t, type, f0, f1, dur, vol, q = 1, attack = 0.01) {
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = noise; src.loop = true;
+    f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(out.master);
+    src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
+  }
+  const sounds = {
+    coin: t => { tone(t, 'square', 1976, 1976, 0.07, 0.10, { lp: 5000 }); tone(t + 0.065, 'square', 2637, 2637, 0.28, 0.10, { lp: 5000 }); },
+    gift: t => {
+      for (const [f, v] of [[1047, 0.22], [2093, 0.09], [3136, 0.05]]) tone(t, 'sine', f, f, 1.3, v);
+      [1319, 1568, 2093, 2637].forEach((f, i) => tone(t + 0.08 + i * 0.06, 'triangle', f, f, 0.25, 0.07));
+    },
+    jackpot: t => { for (let i = 0; i < 10; i++) sounds.coin(t + i * 0.07); sounds.gift(t + 0.05); },
+    jump: t => { tone(t, 'triangle', 240, 640, 0.22, 0.22); hiss(t, 'bandpass', 900, 2400, 0.22, 0.05, 1.5); },
+    fly: t => [1047, 1319, 1568, 2093, 2637].forEach((f, i) => tone(t + i * 0.05, 'sine', f, f * 1.01, 0.35, 0.08)),
+    critter: t => { tone(t, 'square', 420, 300, 0.45, 0.10, { trem: 28, lp: 2400 }); tone(t + 0.05, 'sawtooth', 640, 520, 0.35, 0.05, { trem: 34, lp: 3000 }); },
+    monster: t => {
+      tone(t, 'sawtooth', 78, 52, 1.0, 0.30, { trem: 11, dist: true, lp: 900, attack: 0.06 });
+      tone(t, 'sawtooth', 117, 80, 0.9, 0.18, { trem: 7, dist: true, lp: 700, attack: 0.08, detune: 14 });
+      hiss(t, 'lowpass', 600, 180, 1.0, 0.12, 0.7, 0.08);
+    },
+    brake: t => { hiss(t, 'bandpass', 3200, 2200, 0.5, 0.16, 9); tone(t, 'square', 1700, 1500, 0.4, 0.025, { lp: 3000 }); },
+    smash: t => { hiss(t, 'highpass', 1800, 600, 0.25, 0.25, 0.7); tone(t, 'sine', 140, 50, 0.3, 0.35); },
+    shot: t => { tone(t, 'square', 1500, 260, 0.13, 0.10, { lp: 4000 }); hiss(t, 'bandpass', 3000, 900, 0.1, 0.05, 2); },
+    whistle: t => tone(t, 'sine', 1500, 420, RUN.dropFall, 0.06, { attack: 0.2 }),   // a bomb or stalactite falling
+    rise: t => hiss(t, 'bandpass', 300, 1400, RUN.dropFall, 0.14, 1.2, 0.6),           // a wave rising
+    boom: t => { tone(t, 'sine', 90, 30, 0.7, 0.5); hiss(t, 'lowpass', 900, 120, 0.8, 0.35, 0.7); },
+    crack: t => { hiss(t, 'highpass', 2500, 900, 0.12, 0.3, 0.8); tone(t, 'sine', 160, 60, 0.35, 0.35); },
+    crash: t => { hiss(t, 'lowpass', 2400, 140, 0.9, 0.45, 0.8, 0.005); tone(t, 'sine', 110, 35, 0.6, 0.5); tone(t, 'square', 220, 70, 0.4, 0.06, { dist: true }); },
+    wave: t => { hiss(t, 'lowpass', 2500, 300, 1.1, 0.35, 0.6, 0.02); hiss(t + 0.05, 'highpass', 4000, 1500, 0.7, 0.10, 0.6); },
+    splash: t => { hiss(t, 'bandpass', 1800, 500, 0.5, 0.25, 0.9); hiss(t, 'highpass', 5000, 2500, 0.35, 0.06); },
+    speedup: t => [784, 988, 1175, 1568].forEach((f, i) => tone(t + i * 0.08, 'triangle', f, f, 0.22, 0.10)),
+    zone: t => [523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.12, 'sine', f, f, 0.9, 0.07)),
+    finish: t => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(t + i * 0.11, 'triangle', f, f, i === 5 ? 0.7 : 0.18, 0.12)),
+    go: t => tone(t, 'triangle', 880, 880, 0.35, 0.12),
+    tick: t => tone(t, 'triangle', 523, 523, 0.15, 0.10),
+  };
+  let last = {};
+  return {
+    unlock: () => { if (on) ctx(); },
+    get on() { return on; },
+    set(v) { on = v; try { localStorage.setItem('rollercoasterracer.sound', v ? 'on' : 'off'); } catch (_) {} if (v) ctx(); else if (ac) ac.suspend(); },
+    play(name) {
+      if (!on || !ctx() || ac.state !== 'running') return;
+      const now = ac.currentTime;
+      if (name === 'coin' && now - (last.coin || 0) < 0.045) return;   // a long line of coins shouldn't turn into noise
+      last[name] = now;
+      sounds[name](now + 0.01);
+    },
+  };
+})();
+for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, () => SFX.unlock(), { capture: true, passive: true });
+
 /* ----- Input -----
    The throttle is always on; hold ↓ (or Brake) to slow down.
    Lean is a toggle: tap ← or → to lean for the next switch, tap again or ↑ to
@@ -3062,6 +3156,7 @@ function startRide() {
 }
 
 function finishRide() {
+  SFX.play('finish');
   state = 'finished';
   const isBest = best === null || elapsed < best - 1e-9;
   if (isBest) { best = elapsed; saveBest(elapsed); }
@@ -3069,6 +3164,7 @@ function finishRide() {
 }
 
 function crash(q, now, reason) {
+  SFX.play('crash');
   state = 'crashed';
   crashTime = now;
   crashReason = reason;
@@ -3098,7 +3194,8 @@ function simStep(input, now) {
   if (mode === 'run') { runSimStep(input, now); return; }
   if (state === 'countdown') {
     countSteps++;
-    if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; }
+    if (countSteps % 120 === 0 && countSteps < COUNTDOWN_STEPS) SFX.play('tick');
+    if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; SFX.play('go'); }
     else countEl.textContent = String(Math.ceil(3 - countSteps * STEP));
   }
   const inWorld = state === 'countdown' || state === 'running';
@@ -3194,7 +3291,15 @@ function showTitle() {
       card('Maze', 'Find your way through one-way loops to the finish. 15 levels and random mazes.', () => { mode = 'maze'; showMenu(); }),
       card('Coin Run', `An endless ride: grab coins to go faster, jump and lean past obstacles.${runBest ? ` Best: ${runBest}` : ''}`, showRunReady),
       card('Customize', 'Your coaster: size and colour. Your rider: boy or girl, clothes colour.', showGarage));
-    el.replaceChildren(grid, studio());
+    const sound = document.createElement('div');
+    sound.className = 'seg-row';
+    sound.innerHTML = '<span>Sound</span><div class="seg" role="group" aria-label="Sound"><button>On</button><button>Off</button></div>';
+    const [bOn, bOff] = sound.children[1].children;
+    const mark = () => { bOn.setAttribute('aria-pressed', String(SFX.on)); bOff.setAttribute('aria-pressed', String(!SFX.on)); };
+    bOn.addEventListener('click', () => { SFX.set(true); mark(); SFX.play('coin'); });
+    bOff.addEventListener('click', () => { SFX.set(false); mark(); });
+    mark();
+    el.replaceChildren(grid, sound, studio());
   } });
 }
 
@@ -3328,7 +3433,8 @@ function startRun() {
 function runSimStep(input, now) {
   if (state === 'countdown') {
     countSteps++;
-    if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; }
+    if (countSteps % 120 === 0 && countSteps < COUNTDOWN_STEPS) SFX.play('tick');
+    if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; SFX.play('go'); }
     else countEl.textContent = String(Math.ceil(3 - countSteps * STEP));
   }
   if (state !== 'running') { runPress.jump = runPress.brake = false; return; }
@@ -3338,6 +3444,7 @@ function runSimStep(input, now) {
   input.jump = input.brake = false;
   if (run.p.dead) {
     state = 'crashed'; crashTime = now; countEl.textContent = '';
+    SFX.play('crash');
     const pt = pointAt(run.p.edge, run.p.s);
     explode(pt.x, pt.y, pt.z + 12);
     cam.shake = 1;
@@ -3703,9 +3810,11 @@ function syncRunWorld() {
     const it = ev.it, pos = it.mesh ? it.mesh.getWorldPosition(new THREE.Vector3()) : null;
     if (it.mesh && ev.type !== 'fall') it.mesh.visible = false;
     if (ev.type === 'coin' && !pos) continue;
-    if (ev.type === 'coin') burst(pos, 6, ['#ffd23f'], 70);
-    else if (ev.type === 'gift') { burst(pos, 24, ['#ff6fd8', '#ffd23f', '#19d3ff'], 120); runWorld.toast = { text: POWER_TEXT[it.power], until: performance.now() + 2600 }; }
+    if (ev.type === 'coin') { burst(pos, 6, ['#ffd23f'], 70); SFX.play('coin'); }
+    else if (ev.type === 'gift') {
+      SFX.play(it.power === 'jackpot' ? 'jackpot' : it.power === 'fairy' ? 'fly' : 'gift'); burst(pos, 24, ['#ff6fd8', '#ffd23f', '#19d3ff'], 120); runWorld.toast = { text: POWER_TEXT[it.power], until: performance.now() + 2600 }; }
     else if (ev.type === 'fall') {
+      SFX.play(it.style === 'wave' ? 'rise' : 'whistle');
       const G = runGeometries(), mesh = new THREE.Mesh(G[it.style], it.style === 'bomb' ? MAT.crystal : MAT.car);   // lava bombs glow
       mesh.castShadow = true;
       runWorld.group.add(mesh);
@@ -3717,11 +3826,14 @@ function syncRunWorld() {
       const at = new THREE.Vector3(pt.x, pt.z + 10, pt.y);
       burst(at, 34, it.style === 'wave' ? ['#ffffff', '#bfe9ff', '#2f8fc4'] : it.style === 'bomb' ? ['#ff8a2a', '#ffd23f', '#3a2a24'] : ['#7b6f66', '#958a80', '#cfc6bd'], 170);
       if (Math.abs(run.p.cs - (it.e.s0 + it.s)) < 400) cam.shake = Math.max(cam.shake, 0.4);
+      SFX.play(it.style === 'wave' ? 'wave' : it.style === 'bomb' ? 'boom' : 'crack');
       continue;
     }
     if (!pos) continue;
-    if (ev.type === 'smash') { burst(pos, 26, it.kind === 'wall' ? ['#b4513a', '#e6dccb', '#8f3d2c'] : ['#d8403a', '#f4f1ea', '#f2c21b'], 160); cam.shake = Math.max(cam.shake, 0.35); }
+    if (ev.type === 'smash') {
+      SFX.play('smash'); burst(pos, 26, it.kind === 'wall' ? ['#b4513a', '#e6dccb', '#8f3d2c'] : ['#d8403a', '#f4f1ea', '#f2c21b'], 160); cam.shake = Math.max(cam.shake, 0.35); }
     else if (ev.type === 'shot') {
+      SFX.play('shot');
       const from = runWorld.player.g.localToWorld(new THREE.Vector3(14, 21, 0));
       for (let i = 1; i <= 14; i++) {            // a tracer from the cannon to the target
         const t = i / 15, life = 0.18 + t * 0.12;
@@ -3793,15 +3905,27 @@ function syncRunScene() {
     runWorld.hoop.lookAt(runWorld.hoop.position.clone().add(qf.f));
   }
   syncFalling();
+  // sounds for what you do, and a warning growl from creatures coming up on your route
+  const snd = runWorld.snd || (runWorld.snd = { jump: -1, flying: false, brakeT: 0, mult: 1 });
+  if (p.jump >= 0 && snd.jump < 0) SFX.play('jump');
+  if (p.flying && !snd.flying) SFX.play('fly');
+  if (p.brakeT > snd.brakeT + 0.5) SFX.play('brake');
+  const mult = runMult(run.score);
+  if (mult > snd.mult && state === 'running') SFX.play('speedup');
+  Object.assign(snd, { jump: p.jump, flying: !!p.flying, brakeT: p.brakeT, mult });
+  if (state === 'running') runAhead(run, p.v * 1.6 + 60, it => {
+    if ((it.kind === 'critter' || it.kind === 'monster') && !it.gone && !it.warned) { it.warned = true; SFX.play(it.kind); }
+  });
   // zone: banner on entering, splash at the sea surface, embers in the volcano
   const zone = p.piece.zone;
   if (runWorld.lastZone !== zone) {
-    if (runWorld.lastZone !== null && state === 'running') runWorld.toast = { text: `Entering ${ZONE_NAME[zone]}`, until: performance.now() + 3000 };
+    if (runWorld.lastZone !== null && state === 'running') { runWorld.toast = { text: `Entering ${ZONE_NAME[zone]}`, until: performance.now() + 3000 }; SFX.play('zone'); }
     runWorld.lastZone = zone;
   }
   const carY = car.g.position.y;
   if (zone === 'sea' && runWorld.carY !== null && (runWorld.carY > RUN.waterY) !== (carY > RUN.waterY)) {
     burst(new THREE.Vector3(car.g.position.x, RUN.waterY + 2, car.g.position.z), 40, ['#ffffff', '#bfe9ff', '#7fd0ff'], 140);
+    SFX.play('splash');
     cam.shake = Math.max(cam.shake, 0.25);
   }
   runWorld.carY = carY;
