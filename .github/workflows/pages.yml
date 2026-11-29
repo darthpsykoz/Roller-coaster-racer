@@ -1,6 +1,6 @@
 # Publishes the browser version of the game to GitHub Pages:
-#   https://darthpsykoz.github.io/roller-coaster-racer/                  the game on main
-#   https://darthpsykoz.github.io/roller-coaster-racer/preview/<branch>/  every other branch
+#   https://darthpsykoz.github.io/Roller-coaster-racer/                  the game on main
+#   https://darthpsykoz.github.io/Roller-coaster-racer/preview/<branch>/  every other branch
 # It runs when the game on main changes, after every APK build on any branch (so
 # previews follow each push), and when you press "Run workflow" on the Actions tab.
 # It always runs from main, which GitHub Pages requires for publishing.

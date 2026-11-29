@@ -19,9 +19,9 @@ from the Artifacts section. It's a zip containing `app-debug.apk`.
 ## Play in a browser
 
 The game is a single web page, so it also runs in any modern browser. It's published at
-**https://darthpsykoz.github.io/roller-coaster-racer/** by `.github/workflows/pages.yml`
+**https://darthpsykoz.github.io/Roller-coaster-racer/** by `.github/workflows/pages.yml`
 whenever the game on `main` changes. Every other branch gets a preview at
-`https://darthpsykoz.github.io/roller-coaster-racer/preview/<branch>/`, updated after each
+`https://darthpsykoz.github.io/Roller-coaster-racer/preview/<branch>/`, updated after each
 build. One-time setup: **Settings > Pages > Build and
 deployment > Source: GitHub Actions**. You can also just open
 `app/src/main/assets/index.html` from disk. Best times are kept per browser.
