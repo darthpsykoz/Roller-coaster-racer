@@ -26,13 +26,17 @@ wrapper that shows that file offline.
   to lean away from, gift boxes), split (two branches that rejoin; one always has a
   wall or monster), show (big vertical loops R 110-170 with coins all the way round and
   sometimes a block/critter at the top, corkscrews, big camelbacks, horizontal loops).
+  Big loops are R 180-250 and lean far to one side (drift 110-180, recovering over 360)
+  so the whole loop and anything on it is visible from afar; coins every 40 units round it.
   Meshes are per piece in piece-local coordinates; scenery stays off the course via the
-  `runWorld.occ` grid (`runNearTrack`). Coins 10 points; speed = `RUN.base` (⅓ of maze
-  top speed) × `runMult(score)`: x1 below 1000, x2 at 1000, x3 at 2000, x4 at 4000 …
+  `runWorld.occ` grid (`runNearTrack`). **Points** (`run.score`): 10 per coin, 1 per second
+  survived, 500 for a jackpot; coins are counted separately (`run.coins`, which drive the
+  zones). Speed = `RUN.base` (⅓ of maze top speed) × `runMult(points)` =
+  log2(2 + points / `RUN.speedPts`): smooth, x1 at 0, x2 at 1000, x3 at 3000, x4 at 7000.
   **Gifts** (`runGift`, contents fixed when the course is built so runs replay):
   puncher (smash blocks, beams and walls, not critters/monsters, `RUN.power` s), shooter
   (auto-shoots critters and monsters ahead on your route), jackpot (+`RUN.jackpot`
-  coins; the course after a jackpot gift is spaced for that speed via `run.bonus`),
+  points; the course after a jackpot gift is spaced for that speed via `run.bonus`),
   fairy (Jump becomes fly at `RUN.flyH` until it ends; flying clears blocks, critters
   and beams, not walls/monsters). A normal jump never clears beams.
   Controls: hold ← → (or the Lean buttons) to lean; the last lean picks the branch at
@@ -56,7 +60,7 @@ wrapper that shows that file offline.
   spaced ≥ a brake cooldown apart. The puncher smashes drops too.
   Turns usually swing to a strong diagonal (0.4–0.8 rad) and the course holds it.
   **Fairness:** obstacles are spaced along the course (`run.lastObsS`) for the speed the
-  rider could reach by then (1.6 s apart, 2.5 s between two jumps, none in the run-up to
+  rider could reach by then (planned as `runMult(points + bonus + 1500)`) (1.6 s apart, 2.5 s between two jumps, none in the run-up to
   a split); `node tools/test-coin-run.js` must pass (a perfect bot survives 10-minute
   runs; course joins, rejoining branches, heading limit; each power; falling hazards hit
   without braking and are dodged by braking at x1/x3/x6). Seeded and

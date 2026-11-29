@@ -516,7 +516,7 @@ function loopEdgePts(cell, a, b, nodes, feats) {
 }
 
 // Vertical loop at index k, drifting sideways (towards the inside) so it clears itself
-function spliceVLoop(pts, k, side, R = FEAT.vloopR, Wd = FEAT.vloopW) {
+function spliceVLoop(pts, k, side, R = FEAT.vloopR, Wd = FEAT.vloopW, rec = 160) {
   const P = pts[k];
   const th = V.norm(V.sub(pts[k + 1], pts[k - 1])), up = V.norm(V.sub(UP, V.mul(th, th.z)));
   const lat = V.mul(V.norm(V.cross(th, up)), side);
@@ -530,7 +530,7 @@ function spliceVLoop(pts, k, side, R = FEAT.vloopR, Wd = FEAT.vloopW) {
   const after = [];
   for (let i = k; i < pts.length; i++) {
     if (i > k) d += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-    const q = V.add(pts[i], V.mul(lat, Wd * (1 - smooth01(d / 160)))); q.so = pts[i].so; after.push(q);
+    const q = V.add(pts[i], V.mul(lat, Wd * (1 - smooth01(d / rec)))); q.so = pts[i].so; after.push(q);
   }
   return [...pts.slice(0, k + 1), ...loop, ...after];
 }
@@ -1213,7 +1213,8 @@ const RUN = {
   flyH: 34, power: 15,           // fairy flight height; how long a power lasts (s)
   leanLat: 9,                    // how far the rider's body reaches when leaning
   coin: 10,                      // points per coin
-  jackpot: 500,                  // coins in a jackpot
+  jackpot: 500,                  // points in a jackpot
+  speedPts: 500,                 // speed = base × log2(2 + points / speedPts)
   maxMult: 8,
   brakeT: 1.0, brakeCool: 3, brakeTo: 0.35,   // brake: 1 s at 35% speed, then 3 s before it works again
   dropFall: 1.8, dropWin: 0.35, dropHalf: 13, // falling hazards: fall time, how long they cover the track, half-width
@@ -1239,8 +1240,8 @@ function runZone(run) {
   return run.zoneSeq[k];
 }
 const RUN_POWERS = [['puncher', 0.3], ['shooter', 0.3], ['jackpot', 0.15], ['fairy', 0.25]];
-// 0-999 points: x1; 1000: x2; 2000: x3; 4000: x4; 8000: x5 ...
-const runMult = score => score < 1000 ? 1 : Math.min(RUN.maxMult, 2 + Math.floor(Math.log2(score / 1000) + 1e-9));
+// Speed rises smoothly with points: x1 at 0, x1.6 at 500, x2 at 1000, x3 at 3000, x4 at 7000 ...
+const runMult = score => Math.min(RUN.maxMult, Math.log2(2 + score / RUN.speedPts));
 const runJumpH = p => { if (p.jump < 0) return 0; const u = p.jump / RUN.jumpT; return 4 * RUN.jumpH * u * (1 - u); };
 const runHeight = p => Math.max(runJumpH(p), p.lift);     // jump arc or fairy flight
 
@@ -1276,7 +1277,7 @@ function runGift(run, e, s) {
   for (const [name, w] of RUN_POWERS) { if (r < w) { power = name; break; } r -= w; }
   e.items.push({ kind: 'gift', s, l: 0, h: 12, power });
   run.lastGiftS = e.s0 + s;
-  if (power === 'jackpot') run.bonus += RUN.jackpot * RUN.coin;   // the course after it is spaced for the speed a jackpot gives
+  if (power === 'jackpot') run.bonus += RUN.jackpot;   // the course after it is spaced for the speed a jackpot gives
 }
 
 // An obstacle at distance s on edge e, keeping the spacing rule; returns false if it doesn't fit
@@ -1328,7 +1329,7 @@ function runFill(run, e, a, b, vs, obstacles, zone) {
 
 function genRunPiece(run) {
   const rng = run.rng, n = run.count++, S0 = run.genS;
-  const vs = RUN.base * Math.min(RUN.maxMult, runMult(run.score + run.bonus) + 1);   // plan for the next speed-up (and any jackpot) too
+  const vs = RUN.base * runMult(run.score + run.bonus + 1500);   // plan for the speed you could reach by then (and any jackpot)
   let type = n === 0 ? 'intro' : n === 1 ? 'plain' : null;
   if (!type) {
     const r = rng();
@@ -1378,7 +1379,7 @@ function genRunPiece(run) {
     const feats = zone === 'sea' ? ['dip', 'dip', 'diploop', 'diploop', 'bigloop', 'cork']
       : zone === 'cave' ? ['bigloop', 'bigloop', 'cork', 'hloop', 'camel'] : ['bigloop', 'bigloop', 'bigloop', 'cork', 'camel', 'hloop'];
     const feat = feats[Math.floor(rng() * feats.length)];
-    L = Math.round(900 + rng() * 300);
+    L = Math.round(1000 + rng() * 300);
     let pts, cork = null, R = 0, loopSo = null;
     if (feat === 'camel') {
       const H = 90 + 45 * rng();
@@ -1389,8 +1390,9 @@ function genRunPiece(run) {
     } else pts = runLocal(L);
     if (feat === 'bigloop' || feat === 'hloop' || feat === 'diploop') {
       const k = pts.findIndex(p => p.so >= (feat === 'diploop' ? L * 0.5 : L * 0.42)), side = rng() < 0.5 ? -1 : 1;
-      R = 110 + 60 * rng(); loopSo = pts[k].so;      // every point of the loop keeps this distance
-      pts = feat === 'hloop' ? spliceHLoop(pts, k, side) : spliceVLoop(pts, k, side, R, 42);   // diploop: the loop starts underwater
+      // big loops leaning well to one side, so the whole loop (and what's on it) is in view from afar
+      R = 180 + 70 * rng(); loopSo = pts[k].so;      // every point of the loop keeps this distance
+      pts = feat === 'hloop' ? spliceHLoop(pts, k, side) : spliceVLoop(pts, k, side, R, 110 + 70 * rng(), 360);   // diploop: the loop starts underwater
     }
     if (feat === 'cork') cork = [L / 2 - 160, L / 2 + 160];
     const e = runEdge(run, pts, cork); e.s0 = S0; piece.edges.push(e);
@@ -1400,7 +1402,7 @@ function genRunPiece(run) {
       // coins all the way round the loop, sometimes something to jump at the top (upside down)
       const idx = e.pts.map((p, i) => Math.abs(p.so - loopSo) < 1e-6 ? i : -1).filter(i => i >= 0);
       const sA = e.cum[idx[0]], sB = e.cum[idx[idx.length - 1]];
-      for (let s = sA + 20; s < sB - 10; s += 22) e.items.push({ kind: 'coin', s, l: 0, h: 10 });
+      for (let s = sA + 20; s < sB - 10; s += 40) e.items.push({ kind: 'coin', s, l: 0, h: 10 });
       if (rng() < 0.5) runObstacle(run, e, (sA + sB) / 2, rng() < 0.5 ? 'block' : 'critter', vs);
     } else runCoins(e, runSAt(e, L * 0.35), 12, 0, 10, 22);         // along the feature
     runCoins(e, runSAt(e, L - 150), 5, 0, 10);
@@ -1417,7 +1419,7 @@ function genRunPiece(run) {
 
 function newRun(seed) {
   const run = { seed, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
-                px: 0, py: 0, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
+                px: 0, py: 0, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, secs: 0, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
   run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0,
             powers: { puncher: 0, shooter: 0, fairy: 0 }, brakeT: 0, brakeCool: 0 };
   while (run.genS < RUN.ahead) genRunPiece(run);
@@ -1427,7 +1429,7 @@ function newRun(seed) {
 }
 
 function runGrant(run, power) {
-  if (power === 'jackpot') { run.coins += RUN.jackpot; run.score += RUN.jackpot * RUN.coin; }
+  if (power === 'jackpot') run.score += RUN.jackpot;
   else run.p.powers[power] = RUN.power;
 }
 
@@ -1474,6 +1476,7 @@ function runStep(run, input, dt) {
   const p = run.p;
   if (p.dead) return;
   run.time += dt;
+  if (Math.floor(run.time) > run.secs) { run.secs++; run.score++; }   // a point for every second you survive
   // brake: a hard slow-down for RUN.brakeT, then RUN.brakeCool before it works again
   p.brakeT = Math.max(0, p.brakeT - dt); p.brakeCool = Math.max(0, p.brakeCool - dt);
   if (input.brake && p.brakeCool <= 0) { p.brakeT = RUN.brakeT; p.brakeCool = RUN.brakeCool; }
@@ -3812,7 +3815,7 @@ function burst(pos, n, colours, speed = 90) {
 const POWER_TEXT = {
   puncher: 'Puncher! Smash blocks, beams and walls for 15 s',
   shooter: 'Shooter! Critters and monsters get shot for 15 s',
-  jackpot: 'Jackpot! +500 coins',
+  jackpot: 'Jackpot! +500 points',
   fairy: 'Fairy! Press Jump to fly for 15 s',
 };
 // New pieces in, old pieces out, coins and gifts taken, things smashed or shot
@@ -3925,7 +3928,7 @@ function syncRunScene() {
   if (p.jump >= 0 && snd.jump < 0) SFX.play('jump');
   if (p.flying && !snd.flying) SFX.play('fly');
   if (p.brakeT > snd.brakeT + 0.5) SFX.play('brake');
-  const mult = runMult(run.score);
+  const mult = Math.floor(runMult(run.score) + 1e-9);
   if (mult > snd.mult && state === 'running') SFX.play('speedup');
   Object.assign(snd, { jump: p.jump, flying: !!p.flying, brakeT: p.brakeT, mult });
   if (state === 'running') runAhead(run, p.v * 1.6 + 60, it => {
@@ -3954,9 +3957,9 @@ function syncRunScene() {
 /* ----- Coin Run: HUD ----- */
 function drawRunHud() {
   if (!run) return;
-  const m = runMult(run.score), next = 1000 * 2 ** (m - 1), prev = m === 1 ? 0 : 1000 * 2 ** (m - 2);
+  const m = runMult(run.score), step = Math.floor(m + 1e-9), next = RUN.speedPts * (2 ** (step + 1) - 2), prev = RUN.speedPts * (2 ** step - 2);
   ctx.font = '600 15px Fredoka, system-ui, sans-serif';
-  const label = `● ${run.coins}   Speed ×${m}`, w = Math.max(170, ctx.measureText(label).width + 28), x = 12, y = 54;
+  const label = `● ${run.coins}   Speed ×${m.toFixed(1)}`, w = Math.max(170, ctx.measureText(label).width + 28), x = 12, y = 54;
   roundRect(x, y, w, 62, 12);
   ctx.globalAlpha = 0.92; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
   ctx.strokeStyle = C.edge; ctx.lineWidth = 1.5; ctx.stroke();

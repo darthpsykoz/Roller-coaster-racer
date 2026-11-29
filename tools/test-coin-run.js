@@ -80,7 +80,7 @@ function play(seed, secs, useBot = true) {
     run.removed.length = 0; run.events.length = 0;
     maxMult = Math.max(maxMult, R.runMult(run.score));
   }
-  return { seed, dead: run.p.dead, t: +run.time.toFixed(2), score: run.score, coins: run.coins, maxMult, v: Math.round(run.p.v), dist: Math.round(run.p.dist), kept: run.pieces.length, pieces, types, feats, gifts, drops, zones: zones.join('>'), heading: [+minHd.toFixed(2), +maxHd.toFixed(2)] };
+  return { seed, dead: run.p.dead, t: +run.time.toFixed(2), score: run.score, coins: run.coins, maxMult: +maxMult.toFixed(1), v: Math.round(run.p.v), dist: Math.round(run.p.dist), kept: run.pieces.length, pieces, types, feats, gifts, drops, zones: zones.join('>'), heading: [+minHd.toFixed(2), +maxHd.toFixed(2)] };
 }
 // Powers, one at a time, on a fresh run
 function powers() {
@@ -94,7 +94,7 @@ function powers() {
   run = R.newRun(11); R.runGrant(run, 'shooter'); ahead(run, 'monster', 200); ride(run, 3);
   out.push(['shooter shoots a monster ahead', !run.p.dead && run.events.some(ev => ev.type === 'shot')]);
   run = R.newRun(11); const sc = run.score; R.runGrant(run, 'jackpot');
-  out.push(['jackpot adds 500 coins', run.score - sc === 5000 && run.coins === 500]);
+  out.push(['jackpot adds 500 points (no coins)', run.score - sc === 500 && run.coins === 0]);
   run = R.newRun(11); R.runGrant(run, 'fairy'); ride(run, 0.1, { lean: 0, jump: true }); ride(run, 2);
   const up = R.runHeight(run.p); ride(run, 12); const still = R.runHeight(run.p); ride(run, 4);
   out.push(['fairy: fly and stay up until it ends, then land', up === RUN.flyH && still === RUN.flyH && R.runHeight(run.p) === 0]);
@@ -103,7 +103,7 @@ function powers() {
   // falling hazards: not braking is fatal, braking when it starts to fall saves you, at any speed
   for (const mult of [1, 3, 6]) {
     for (const brake of [false, true]) {
-      run = R.newRun(11); run.score = mult === 1 ? 0 : 1000 * 2 ** (mult - 2); run.p.v = RUN.base * mult;
+      run = R.newRun(11); run.score = RUN.speedPts * (2 ** mult - 2); run.p.v = RUN.base * mult;
       // a long empty straight just for this test (no more course is generated)
       const e = R.runEdge(run, R.runLocal(5000)); e.s0 = 0;
       const pc = { id: -1, type: 'plain', zone: 'volcano', edges: [e], split: false, s0: 0, len: e.length, s1: e.length };
@@ -136,4 +136,4 @@ for (const [name, ok] of powers()) { console.log((ok ? 'ok   ' : 'FAIL ') + name
 const a = play(99, 120), b = play(99, 120);
 console.log('determinism', JSON.stringify(a) === JSON.stringify(b) ? 'identical' : 'DIFFERENT');
 console.log('no input:', JSON.stringify(play(5, 600, false)));
-console.log('speed rule', [0, 999, 1000, 1999, 2000, 3999, 4000, 8000, 16000, 1e6].map(s => s + ':x' + R.runMult(s)).join(' '));
+console.log('speed rule', [0, 250, 500, 1000, 2000, 3000, 7000, 15000, 1e6].map(s => s + ':x' + R.runMult(s).toFixed(2)).join(' '));
