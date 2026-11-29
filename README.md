@@ -16,6 +16,14 @@ Upload this project to a GitHub repository. The workflow in
 tab, click the latest **Build APK** run, and download **roller-coaster-racer-apk**
 from the Artifacts section. It's a zip containing `app-debug.apk`.
 
+## Play in a browser
+
+The game is a single web page, so it also runs in any modern browser. It's published at
+**https://darthpsykoz.github.io/roller-coaster-racer/** by `.github/workflows/pages.yml`
+whenever the game on `main` changes. One-time setup: **Settings > Pages > Build and
+deployment > Source: GitHub Actions**. You can also just open
+`app/src/main/assets/index.html` from disk. Best times are kept per browser.
+
 ## Build and run with Android Studio
 
 1. Open Android Studio, choose **Open**, and select this folder.
