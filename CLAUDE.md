@@ -71,6 +71,9 @@ wrapper that shows that file offline.
   **Dynamic resolution** (`adaptResolution`) lowers the 3D view's pixel ratio during
   a ride when frames take over 24 ms (down to 0.75 px per CSS px) and raises it again
   under 13 ms; the HUD canvas always stays sharp.
+- **Sky: Day / Night / Auto** (menu, stored as `rollercoasterracer.sky`, default Day):
+  sets `data-theme` on the page (`applySky`), which picks the light/dark CSS and
+  `PALETTE.light` / `PALETTE.dark`; Auto follows the device's light/dark setting.
 - **Camera views:** chase (default) or seat view from the front row (V key or the
   on-screen button), remembered in localStorage.
 - **Maps** (minimap and full map) always show the plain rectangular schematic, not

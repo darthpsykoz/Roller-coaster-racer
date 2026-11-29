@@ -1238,6 +1238,16 @@ const shadowsOn = () => scenery === 'high';
 let scenery = 'high';
 try { scenery = { high: 'high', medium: 'medium', low: 'low', simple: 'low' }[localStorage.getItem('rollercoasterracer.scenery')] || 'high'; } catch (_) {}
 const rich = () => scenery !== 'low';
+
+// Sky: 'day', 'night', or 'auto' (follow the device's light/dark setting). It sets
+// data-theme on the page, which both the menus (CSS) and the 3D world follow.
+let skyMode = 'day';
+try { const v = localStorage.getItem('rollercoasterracer.sky'); if (['day', 'night', 'auto'].includes(v)) skyMode = v; } catch (_) {}
+function applySky() {
+  if (skyMode === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = skyMode === 'night' ? 'dark' : 'light';
+}
+applySky();
 function setScenery(v) {
   scenery = v;
   try { localStorage.setItem('rollercoasterracer.scenery', v); } catch (_) {}
@@ -2496,6 +2506,11 @@ function renderMenu() {
     seg('Maze', [[false, '2D'], [true, '3D']], maze3D, v => { maze3D = v; }),
     seg('Traffic', [[false, 'Off'], [true, 'On']], traffic, v => { traffic = v; }),
     seg('Graphics', [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], scenery, v => { if (v !== scenery) setScenery(v); }),
+    seg('Sky', [['day', 'Day'], ['night', 'Night'], ['auto', 'Auto']], skyMode, v => {
+      skyMode = v;
+      try { localStorage.setItem('rollercoasterracer.sky', v); } catch (_) {}
+      applySky();
+    }),
     grid, rnd);
 }
 
