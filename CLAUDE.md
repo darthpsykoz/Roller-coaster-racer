@@ -39,10 +39,23 @@ wrapper that shows that file offline.
   the next split (cyan hoop/path + label); ↑/Space or the Jump button (Brake becomes
   Jump, or Fly with the fairy) jumps for `RUN.jumpT` with `RUN.jumpCool` cooldown. One
   hit ends the run; best score in `switchback.run.v1.best`.
+  **Zones** by coins collected (`runZone`): plains (0), cave (1000: dark, lamps, crystals,
+  arches; headlight on), sea (3000: water at `RUN.waterY`, islands, splash dips and
+  loops that start underwater, blue fog when the camera is under water), volcano (5000:
+  lava pools, spires, embers, orange sky), then a zone every 2000 coins shuffled from
+  the seed. The atmosphere eases between zones (`applyZoneEnv`, `ZONE_ENV`) and is reset
+  by `readColors()` when leaving Coin Run. Each zone but the plains has a **falling
+  hazard** (`kind: 'drop'`, style stalactite / wave / bomb) marked by a ring on the track:
+  it starts to fall when you're `RUN.dropFall` s away at your current speed, so at full
+  speed you arrive as it lands; **brake** (↓ / S / phone Brake button: `RUN.brakeT` at
+  `RUN.brakeTo` of speed, `RUN.brakeCool` = 3 s cooldown) to arrive after. Drops are
+  spaced ≥ a brake cooldown apart. The puncher smashes drops too.
+  Turns usually swing to a strong diagonal (0.4–0.8 rad) and the course holds it.
   **Fairness:** obstacles are spaced along the course (`run.lastObsS`) for the speed the
   rider could reach by then (1.6 s apart, 2.5 s between two jumps, none in the run-up to
   a split); `node tools/test-coin-run.js` must pass (a perfect bot survives 10-minute
-  runs; course joins, rejoining branches, heading limit; each power). Seeded and
+  runs; course joins, rejoining branches, heading limit; each power; falling hazards hit
+  without braking and are dodged by braking at x1/x3/x6). Seeded and
   fixed-step like the maze.
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
