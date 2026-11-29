@@ -74,6 +74,11 @@ wrapper that shows that file offline.
 - **Sky: Day / Night / Auto** (menu, stored as `rollercoasterracer.sky`, default Day):
   sets `data-theme` on the page (`applySky`), which picks the light/dark CSS and
   `PALETTE.light` / `PALETTE.dark`; Auto follows the device's light/dark setting.
+- **Studio logo (Vin or Lose Games):** embedded once as a WebP data URI in the
+  `#splash` element (start-up splash: painted first, level 1 is built behind it, shown
+  at least 1.6 s, tap/key skips) and reused via `LOGO_SRC` at the foot of the level
+  menu ("A Vin or Lose Games game"). Keep start-up work inside the splash's deferred
+  block so the logo appears immediately.
 - **Camera views:** chase (default) or seat view from the front row (V key or the
   on-screen button), remembered in localStorage.
 - **Maps** (minimap and full map) always show the plain rectangular schematic, not
