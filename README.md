@@ -50,12 +50,21 @@ or copy it to the phone and open it (allow installs from that source when asked)
 2. Upload the `.aab` in the Play Console.
 3. Raise `versionCode` (and `versionName`) in `app/build.gradle.kts` for every update.
 
+## Game modes
+
+The main menu has **Maze** (find your way through one-way loops; 15 levels plus random
+mazes), **Coin Run** (an endless ride: collect coins to speed up, jump and lean past
+obstacles, pick the open branch at splits) and **Customize** (coaster size and colour,
+rider boy/girl and clothes colour).
+
 ## Controls on a phone
 
 - The pod speeds up on its own. Hold **Brake** to slow down.
 - Tap **◀ Lean** or **Lean ▶** to take the left or right branch at the next switch
   (the blue hoop marks which switch, the glowing blue path shows where you'll go, and a label says which way). Tap again
   to straighten; it straightens by itself after each switch.
+- Coin Run: hold **◀ Lean** / **Lean ▶** to lean (the last lean picks the branch at the
+  next split) and tap **Jump** to jump.
 - Tap the minimap for the full map. The back gesture closes the map, then returns to the
   level list, and only leaves the app from the level list.
 

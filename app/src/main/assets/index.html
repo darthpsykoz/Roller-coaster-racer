@@ -116,6 +116,15 @@
     -webkit-mask-image: radial-gradient(farthest-corner, #000 72%, transparent 100%); mask-image: radial-gradient(farthest-corner, #000 72%, transparent 100%); }
   .splash.gone { opacity: 0; pointer-events: none; }
   @media (prefers-reduced-motion: reduce) { .splash { transition: none; } }
+  .modes { display: grid; gap: 10px; }
+  .mode-card { padding: 14px 16px; }
+  .mode-card strong { font-size: 19px; }
+  .mode-card span { font-size: 14px; }
+  .tracks { grid-template-columns: minmax(0, 1fr); }
+  .card canvas.garage-view { position: static; inset: auto; touch-action: auto; min-width: 0; width: 100%; height: 190px; display: block; border-radius: 12px; background: linear-gradient(#dcebf3, #eef4ea); }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
+  .swatch { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--panel-edge); cursor: pointer; padding: 0; }
+  .swatch[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 2px; }
   .studio { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 6px; font-size: 13px; color: var(--muted); }
   .studio img { width: 44px; height: 44px; border-radius: 9px; }
   .hint[hidden], .actions:empty { display: none; }
@@ -132,6 +141,7 @@
   }
 
   .keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px; padding: 8px 16px 12px; font-size: 14px; color: var(--muted); }
+  body[data-mode="run"] .maze-keys, body:not([data-mode="run"]) .run-keys { display: none; }
   .keys span { display: inline-flex; align-items: center; gap: 6px; }
   kbd { font: 500 13px "Fredoka", system-ui, sans-serif; color: var(--text); background: var(--panel); border: 1.5px solid var(--panel-edge); border-radius: 6px; padding: 1px 7px; }
 
@@ -162,9 +172,9 @@
   <header>
     <div class="brand"><h1>Roller Coaster Racer</h1><span id="track-name">Level 1, 3D</span></div>
     <div class="stats">
-      <div class="stat"><span class="v" id="time">0.00 s</span><span class="k">Time</span></div>
+      <div class="stat"><span class="v" id="time">0.00 s</span><span class="k" id="lab-time">Time</span></div>
       <div class="stat"><span class="v" id="speed">0 km/h</span><span class="k">Speed</span></div>
-      <div class="stat"><span class="v" id="best">–</span><span class="k">Best</span></div>
+      <div class="stat"><span class="v" id="best">–</span><span class="k" id="lab-best">Best</span></div>
     </div>
   </header>
 
@@ -184,7 +194,7 @@
     <button id="view-btn" class="view-btn" type="button" aria-label="Switch between chase view and seat view">Seat view</button>
   </div>
 
-  <div class="keys" aria-hidden="true">
+  <div class="keys maze-keys" aria-hidden="true">
     <span><kbd>↓</kbd> hold to brake</span>
     <span><kbd>←</kbd><kbd>→</kbd> lean at next switch</span>
     <span><kbd>↑</kbd> straighten</span>
@@ -192,6 +202,14 @@
     <span><kbd>V</kbd> seat view</span>
     <span><kbd>R</kbd> restart</span>
     <span><kbd>T</kbd> levels</span>
+  </div>
+
+  <div class="keys run-keys" aria-hidden="true">
+    <span><kbd>←</kbd><kbd>→</kbd> hold to lean</span>
+    <span><kbd>↑</kbd> or <kbd>Space</kbd> jump</span>
+    <span><kbd>V</kbd> seat view</span>
+    <span><kbd>R</kbd> new run</span>
+    <span><kbd>T</kbd> main menu</span>
   </div>
 
   <div class="pad" id="pad">
@@ -1159,11 +1177,196 @@ function initTraffic(seed) {
 }
 let seed = 1;
 
+/* =====================================================================
+   COIN RUN (endless mode)
+   An endless coaster heading +x. The course is built piece by piece ahead of
+   the rider and dropped behind: plain track (coins, low blocks and critters to
+   jump, side beams to lean away from), splits (two branches that rejoin; one is
+   always blocked by a wall or a monster) and show pieces (loops, corkscrews,
+   camelbacks; coins only). Speed comes from the score: base below 1000 points,
+   then x2 at 1000, x3 at 2000, x4 at 4000, x5 at 8000, ... Seeded, so a run is
+   reproducible from its seed and inputs. Obstacles are spaced for the speed the
+   rider could have by then, so there's always time to react.
+   ===================================================================== */
+const RUN = {
+  base: PLAYER.maxSpeed / 3,     // 90 units/s, a third of the maze top speed
+  accel: 70,                     // how quickly speed follows the multiplier
+  z: 40,                         // track height above the ground
+  ahead: 3600, behind: 800,      // course kept in front of / behind the rider
+  branch: 46,                    // sideways offset of split branches
+  jumpT: 1.0, jumpH: 26, jumpCool: 1.0,
+  leanLat: 9,                    // how far the rider's body reaches when leaning
+  coin: 10,                      // points per coin
+  maxMult: 8,
+};
+// 0-999 points: x1; 1000: x2; 2000: x3; 4000: x4; 8000: x5 ...
+const runMult = score => score < 1000 ? 1 : Math.min(RUN.maxMult, 2 + Math.floor(Math.log2(score / 1000) + 1e-9));
+const runJumpH = p => { if (p.jump < 0) return 0; const u = p.jump / RUN.jumpT; return 4 * RUN.jumpH * u * (1 - u); };
+
+// Points every 3 units along +x from x0, sideways offset yFn(dx), height RUN.z + zFn(dx)
+function runLine(x0, L, yFn, zFn) {
+  const pts = [], at = x => ({ x: x0 + x, y: yFn ? yFn(x) : 0, z: RUN.z + (zFn ? zFn(x) : 0), so: x });
+  for (let x = 0; x < L; x += 3) pts.push(at(x));
+  pts.push(at(L));
+  return pts;
+}
+function runEdge(pts, cork) {
+  pts = resample(pts, 3);
+  if (cork) for (const p of pts) if (p.so >= cork[0] && p.so <= cork[1]) p.roll = 2 * Math.PI * smooth01(((p.so - cork[0]) / (cork[1] - cork[0]) - 0.25) / 0.5);
+  computeFrames(pts, null);
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, pts[i].z - pts[i - 1].z));
+  return { pts, cum, length: cum[cum.length - 1], items: [], ptr: 0 };
+}
+// Distance along an edge where its original x offset `so` is reached
+function runSAt(e, so) { const i = e.pts.findIndex(p => p.so >= so); return e.cum[i < 0 ? e.pts.length - 1 : i]; }
+
+function runCoins(e, s, k, l, h, gap = 16) { for (let i = 0; i < k; i++) e.items.push({ kind: 'coin', s: s + i * gap, l, h }); }
+
+// Coins and obstacles along a plain stretch [a, b] of an edge
+function runFill(run, e, a, b, vs, obstacles) {
+  const rng = run.rng, x0 = e.pts[0].x;
+  let s = a;
+  while (s < b) {
+    if (obstacles && rng() < 0.45) {
+      const r = rng(), kind = r < 0.38 ? 'block' : r < 0.72 ? 'beam' : 'critter', jump = kind !== 'beam';
+      // room to react (and, for two jumps in a row, to land and cool down)
+      const need = vs * (jump && run.lastObsJump ? 2.5 : 1.6);
+      s = Math.max(s, run.lastObsX + need - x0);
+      if (s > b) break;
+      if (kind === 'beam') {
+        const side = rng() < 0.5 ? -1 : 1;
+        e.items.push({ kind, s, side });
+        if (rng() < 0.6) runCoins(e, s - 48, 7, -side * 10, 14);   // reward leaning the right way
+      } else {
+        e.items.push({ kind, s });
+        if (rng() < 0.75) {                                       // an arc of coins over it
+          const v = RUN.base * runMult(run.score), span = v * RUN.jumpT;
+          for (let d = -2; d <= 2; d++) {
+            const u = 0.5 + d * 14 / span;
+            if (u > 0.05 && u < 0.95) e.items.push({ kind: 'coin', s: s + d * 14, l: 0, h: 4 * RUN.jumpH * u * (1 - u) + 12 });
+          }
+        }
+      }
+      run.lastObsX = x0 + s; run.lastObsJump = jump;
+      s += 60 + rng() * 60;
+    } else {
+      const k = 5 + Math.floor(rng() * 5), r = rng();
+      if (r < 0.5) runCoins(e, s, k, 0, 10);                       // on the track
+      else if (r < 0.88) runCoins(e, s, k, r < 0.69 ? -10 : 10, 14); // lean to reach
+      else runCoins(e, s, 3, 0, 34, 14);                           // up in the air: jump
+      s += k * 16 + 30 + rng() * 60;
+    }
+  }
+}
+
+function genRunPiece(run) {
+  const rng = run.rng, x0 = run.genX, n = run.count++;
+  const vs = RUN.base * Math.min(RUN.maxMult, runMult(run.score) + 1);   // plan for the next speed-up too
+  let type = n === 0 ? 'intro' : n === 1 ? 'plain' : null;
+  if (!type) {
+    const r = rng();
+    type = r < 0.3 && run.last !== 'split' ? 'split' : r < 0.5 && run.last !== 'show' ? 'show' : 'plain';
+  }
+  run.last = type;
+  const piece = { id: n, type, x0, edges: [], split: type === 'split' };
+  const lead = Math.max(80, vs * 1.3);     // obstacle-free run-up before the end (time to pick a branch)
+  if (type === 'intro' || type === 'plain') {
+    const L = Math.round(clamp(vs * 4.5, 700, 2600) * (0.8 + 0.4 * rng()));
+    const e = runEdge(runLine(x0, L));
+    if (type === 'intro') { runCoins(e, 160, 6, 0, 10); runCoins(e, 360, 6, 10, 14); runCoins(e, 540, 6, -10, 14); }
+    else runFill(run, e, 80, L - lead, vs, true);
+    piece.edges.push(e); piece.x1 = x0 + L;
+  } else if (type === 'split') {
+    const D = 200, P = Math.round(clamp(vs * 2.4, 450, 1700) * (0.85 + 0.3 * rng())), L = 2 * D + P;
+    const shape = x => x < D ? smooth01(x / D) : x > L - D ? smooth01((L - x) / D) : 1;
+    for (const side of [-1, 1]) { const e = runEdge(runLine(x0, L, x => side * RUN.branch * shape(x))); e.side = side; piece.edges.push(e); }
+    const bad = rng() < 0.5 ? 0 : 1, good = 1 - bad, hazard = rng() < 0.5 ? 'wall' : 'monster';
+    const eb = piece.edges[bad], eg = piece.edges[good], mid = runSAt(eb, D + P / 2);
+    if (rng() < 0.6) runCoins(eb, runSAt(eb, D + 20), 6, 0, 10);          // tempting coins before the hazard
+    eb.items.push({ kind: hazard, s: mid });
+    runCoins(eg, runSAt(eg, D + 10), Math.max(6, Math.floor((P - 40) / 16 * 0.7)), 0, 10);
+    run.lastObsX = x0 + D + P / 2; run.lastObsJump = false;
+    piece.x1 = x0 + L;
+  } else {
+    const L = Math.round(760 + rng() * 300), feat = ['vloop', 'vloop', 'cork', 'camel', 'hloop'][Math.floor(rng() * 5)];
+    let pts = runLine(x0, L, null, feat === 'camel' ? x => (x > 160 && x < L - 160 ? 75 * Math.sin(Math.PI * 2 * (x - 160) / (L - 320)) ** 2 : 0) : null);
+    if (feat === 'vloop' || feat === 'hloop') {
+      const k = pts.findIndex(p => p.so >= L * 0.4), side = rng() < 0.5 ? -1 : 1;
+      pts = feat === 'vloop' ? spliceVLoop(pts, k, side) : spliceHLoop(pts, k, side);
+    }
+    const e = runEdge(pts, feat === 'cork' ? [L / 2 - 140, L / 2 + 140] : null);
+    e.feature = feat;
+    runCoins(e, 40, 5, 0, 10);
+    runCoins(e, runSAt(e, L - 130), 5, 0, 10);
+    piece.edges.push(e); piece.x1 = x0 + L;
+  }
+  for (const e of piece.edges) e.items.sort((a, b) => a.s - b.s);
+  run.genX = piece.x1;
+  run.pieces.push(piece);
+  run.added.push(piece);
+}
+
+function newRun(seed) {
+  const run = { seed, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genX: 0, count: 0, last: null,
+                score: 0, coins: 0, time: 0, lastObsX: -1e9, lastObsJump: false, choice: 1, events: [] };
+  run.p = { piece: null, edge: null, s: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, dead: null, x: 0, dist: 0 };
+  while (run.genX < RUN.ahead) genRunPiece(run);
+  run.p.piece = run.pieces[0];
+  run.p.edge = run.pieces[0].edges[0];
+  return run;
+}
+
+// Things the rider passes between distance a and b on edge e
+function runItems(run, e, a, b) {
+  const p = run.p, jh = runJumpH(p), lat = p.tilt * RUN.leanLat;
+  for (; e.ptr < e.items.length && e.items[e.ptr].s <= b; e.ptr++) {
+    const it = e.items[e.ptr];
+    if (it.s <= a) continue;
+    if (it.kind === 'coin') {
+      if (Math.abs(it.l - lat) < 6.5 && it.h >= jh - 2 && it.h <= jh + 28) { it.taken = true; run.score += RUN.coin; run.coins++; run.events.push(it); }
+    } else if (it.kind === 'block' ? jh < 13 : it.kind === 'critter' ? jh < 11 : it.kind === 'beam' ? lat * it.side > -3.5 : true) {
+      p.dead = it.kind; p.v = 0; it.hit = true;
+      return;
+    }
+  }
+}
+
+// One fixed step. input: { lean: -1 | 0 | 1 (held), jump: true on the step it was pressed }
+function runStep(run, input, dt) {
+  const p = run.p;
+  if (p.dead) return;
+  run.time += dt;
+  const target = RUN.base * runMult(run.score);
+  p.v = p.v < target ? Math.min(target, p.v + RUN.accel * dt) : Math.max(target, p.v - RUN.accel * 3 * dt);
+  p.tilt += (input.lean - p.tilt) * Math.min(1, dt * 10);
+  if (input.lean) run.choice = input.lean;            // the last lean picks the branch at the next split
+  if (p.jump >= 0) { p.jump += dt; if (p.jump >= RUN.jumpT) { p.jump = -1; p.cool = RUN.jumpCool; } }
+  else if (p.cool > 0) p.cool = Math.max(0, p.cool - dt);
+  if (input.jump && p.jump < 0 && p.cool <= 0) p.jump = 0;
+  let a = p.s, b = p.s + p.v * dt;
+  p.dist += p.v * dt;
+  for (;;) {
+    runItems(run, p.edge, a, Math.min(b, p.edge.length));
+    if (p.dead) return;
+    if (b < p.edge.length) break;
+    b -= p.edge.length; a = -1e-9;
+    const next = run.pieces[run.pieces.indexOf(p.piece) + 1];
+    p.piece = next;
+    p.edge = next.split ? next.edges[run.choice < 0 ? 0 : 1] : next.edges[0];
+  }
+  p.s = b;
+  p.x = pointAt(p.edge, p.s).x;
+  while (run.genX < p.x + RUN.ahead) genRunPiece(run);
+  while (run.pieces.length > 2 && run.pieces[0].x1 < p.x - RUN.behind && run.pieces[0] !== p.piece) run.removed.push(run.pieces.shift());
+}
+
 /* ======================= DOM, RENDERING, GAME ======================= */
 const $ = id => document.getElementById(id);
 const LOGO_SRC = document.querySelector('#splash img').src;   // Vin or Lose Games logo (embedded)
 const stage = $('stage'), glCanvas = $('gl'), canvas = $('hud'), ctx = canvas.getContext('2d');
 const overlay = $('overlay'), ovTitle = $('ov-title'), ovText = $('ov-text'), ovTracks = $('ov-tracks'), ovActions = $('ov-actions'), ovHint = $('ov-hint');
+const labTime = $('lab-time'), labBest = $('lab-best');
 const countEl = $('count'), timeEl = $('time'), speedEl = $('speed'), bestEl = $('best'), trackNameEl = $('track-name');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const coarse = window.matchMedia('(pointer: coarse)').matches;
@@ -1173,10 +1376,11 @@ const coarse = window.matchMedia('(pointer: coarse)').matches;
    Lean is a toggle: tap ← or → to lean for the next switch, tap again or ↑ to
    straighten. It straightens by itself once you've passed a switch. */
 const keys = new Set();
-const touch = { brake: false };
+const touch = { brake: false, leanL: false, leanR: false };
 let lean = 0;
 function setLean(v) { lean = v; }
 function readInput() {
+  if (mode === 'run') return readRunInput();
   const brake = keys.has('arrowdown') || keys.has('s') || touch.brake;
   return { gas: !brake, brake, tilt: lean };
 }
@@ -1185,7 +1389,15 @@ window.addEventListener('keydown', e => {
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) e.preventDefault();
   keys.add(key);
   if (e.repeat) return;
-  if (state === 'menu' || state === 'building') return;
+  if (state === 'menu' || state === 'building' || state === 'title' || state === 'garage') return;
+  if (mode === 'run') {                          // Coin Run: hold ← → to lean, ↑ / Space jumps
+    if ((key === ' ' || key === 'enter') && !overlay.hidden) { if (e.target.tagName !== 'BUTTON') ovActions.firstChild?.click(); }
+    else if (key === 'arrowup' || key === 'w' || key === ' ') runPress.jump = true;
+    else if (key === 'r') startRun();
+    else if (key === 't' || key === 'escape') showTitle();
+    else if (key === 'v') toggleView();
+    return;
+  }
   if (key === 'arrowleft' || key === 'a') setLean(lean === -1 ? 0 : -1);
   else if (key === 'arrowright' || key === 'd') setLean(lean === 1 ? 0 : 1);
   else if (key === 'arrowup' || key === 'w') setLean(0);
@@ -1197,15 +1409,27 @@ window.addEventListener('keydown', e => {
   else if ((key === ' ' || key === 'enter') && !overlay.hidden) { if (e.target.tagName !== 'BUTTON') ovActions.firstChild?.click(); }
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => { keys.clear(); touch.brake = false; });
+window.addEventListener('blur', () => { keys.clear(); touch.brake = touch.leanL = touch.leanR = false; });
 
 const pad = $('pad'), leanL = $('lean-left'), leanR = $('lean-right'), brakeBtn = $('brake-btn'), viewBtn = $('view-btn');
 viewBtn.addEventListener('click', e => { toggleView(); viewBtn.blur(); });
 pad.addEventListener('contextmenu', e => e.preventDefault());
-leanL.addEventListener('pointerdown', e => { e.preventDefault(); setLean(lean === -1 ? 0 : -1); });
-leanR.addEventListener('pointerdown', e => { e.preventDefault(); setLean(lean === 1 ? 0 : 1); });
+// Maze: Lean buttons toggle. Coin Run: hold to lean; Brake becomes Jump.
+for (const [btn, k, dir] of [[leanL, 'leanL', -1], [leanR, 'leanR', 1]]) {
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (mode === 'run') { touch[k] = true; try { btn.setPointerCapture(e.pointerId); } catch (_) {} }
+    else setLean(lean === dir ? 0 : dir);
+  });
+  const off = () => { touch[k] = false; };
+  btn.addEventListener('pointerup', off); btn.addEventListener('pointercancel', off); btn.addEventListener('lostpointercapture', off);
+}
 {
-  const on = e => { e.preventDefault(); touch.brake = true; brakeBtn.classList.add('on'); try { brakeBtn.setPointerCapture(e.pointerId); } catch (_) {} };
+  const on = e => {
+    e.preventDefault();
+    if (mode === 'run') { runPress.jump = true; brakeBtn.classList.add('on'); return; }
+    touch.brake = true; brakeBtn.classList.add('on'); try { brakeBtn.setPointerCapture(e.pointerId); } catch (_) {}
+  };
   const off = () => { touch.brake = false; brakeBtn.classList.remove('on'); };
   brakeBtn.addEventListener('pointerdown', on);
   brakeBtn.addEventListener('pointerup', off);
@@ -1213,8 +1437,12 @@ leanR.addEventListener('pointerdown', e => { e.preventDefault(); setLean(lean ==
   brakeBtn.addEventListener('lostpointercapture', off);
 }
 function syncPad() {
-  leanL.classList.toggle('on', lean === -1); leanL.setAttribute('aria-pressed', String(lean === -1));
-  leanR.classList.toggle('on', lean === 1); leanR.setAttribute('aria-pressed', String(lean === 1));
+  const l = mode === 'run' ? touch.leanL : lean === -1, r = mode === 'run' ? touch.leanR : lean === 1;
+  leanL.classList.toggle('on', l); leanL.setAttribute('aria-pressed', String(l));
+  leanR.classList.toggle('on', r); leanR.setAttribute('aria-pressed', String(r));
+  const label = mode === 'run' ? 'Jump' : 'Brake';
+  if (brakeBtn.textContent !== label) brakeBtn.textContent = label;
+  if (mode === 'run' && !runPress.jump && !touch.brake) brakeBtn.classList.remove('on');
 }
 
 /* ----- 3D scene -----
@@ -1316,7 +1544,15 @@ const MAT = {
   hoop: new THREE.MeshBasicMaterial({ toneMapped: false }),
   station: new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.05 }),
   shadow: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }),
-  spark: new THREE.PointsMaterial({ size: 5, vertexColors: true, transparent: true }),
+  coin: new THREE.MeshStandardMaterial({ color: 0xffb300, emissive: 0x8a5200, metalness: 0.45, roughness: 0.3 }),
+  spark: new THREE.PointsMaterial({ size: 3.2, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false,
+    map: (() => {   // a soft round dot instead of a square
+      const c = document.createElement('canvas'); c.width = c.height = 32;
+      const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+      return new THREE.CanvasTexture(c);
+    })() }),
 };
 const GEO = {
   shadow: new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2),
@@ -1449,7 +1685,8 @@ function readColors() {
   const v = n => cs.getPropertyValue(n).trim();
   C = { bg: v('--bg'), bed: v('--bed'), sleeper: v('--sleeper'), rail: v('--rail'), pod: v('--pod'), podDark: v('--pod-dark'),
         ai: v('--ai'), aiDark: v('--ai-dark'), accent: v('--accent'), muted: v('--muted'), panel: v('--panel'), edge: v('--panel-edge'),
-        sky: v('--sky'), ground: v('--ground'), grid: v('--grid') };
+        sky: v('--sky'), ground: v('--ground'), grid: v('--grid'), text: v('--text') };
+  if (typeof profile !== 'undefined') { C.pod = profile.color; C.podDark = darker(profile.color); }
   const dark = cs.getPropertyValue('color-scheme').trim() === 'dark';
   P = dark ? PALETTE.dark : PALETTE.light;
   scene.background = lin(P.fog);
@@ -1589,7 +1826,8 @@ function carGeometry(body, seat, riders) {
     paint(new THREE.CylinderGeometry(0.55, 0.55, 12, 8).rotateX(Math.PI / 2).translate(-3.8, 15, 0), 0xd5d9e0),
   ];
   for (const x of [-7, 7]) for (const z of [-6.4, 6.4]) parts.push(paint(new THREE.CylinderGeometry(1.7, 1.7, 2, 12).rotateX(Math.PI / 2).translate(x, 4.4, z), P.chassis));
-  if (riders) {
+  if (riders && riders !== true) parts.push(...riderParts(4.3, 0, riders));   // you, in the front row
+  else if (riders) {
     let k = 0;
     for (const x of [4.3, -5.7]) for (const z of [-3, 3]) {
       parts.push(paint(new THREE.SphereGeometry(2.4, 14, 10).translate(x, 19.4, z), SKIN[k % SKIN.length]));
@@ -1625,6 +1863,13 @@ function roofGeometry() {       // a gable roof: a 3-sided cylinder turned so it
   const g = new THREE.CylinderGeometry(1, 1, 1, 3, 1).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).toNonIndexed();
   g.computeVertexNormals();                               // crisp roof planes, not smoothed
   return g.scale(34, 7.3, 13.9).translate(0, 20.2, 0);   // eaves at y 16.5, ridge at 27.5
+}
+
+// Cross-tie: a bar between the rails and two struts down to the spine
+function tieGeometry() {
+  const bar = new THREE.BoxGeometry(1.8, 1.4, 11.5).translate(0, 2.2, 0);
+  const strut = z => new THREE.BoxGeometry(1.6, 1.3, 8.2).rotateX(z > 0 ? -0.95 : 0.95).translate(0, -0.6, z * 2.6);
+  return mergeParts([bar, strut(1), strut(-1)].map(g => paint(g, 0xffffff)));
 }
 
 /* ----- World built for one maze ----- */
@@ -1859,13 +2104,11 @@ function buildVillages(land, idx, rng, group, tiles) {
   tiledInstances(roofs, roofGeometry(), MAT.roof, group, tiles);
 }
 
-function makePlayerCar() {
+function makePlayerCar(group) {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(carGeometry(new THREE.Color(C.pod).getHex(), new THREE.Color(C.podDark).getHex(), true), MAT.car);
-  body.castShadow = body.receiveShadow = true;
-  g.add(body);
+  g.add(playerCarMesh());                       // your colour, size and rider (Customize)
   const shadow = new THREE.Mesh(GEO.shadow, MAT.shadow);
-  world3.group.add(g, shadow);
+  group.add(g, shadow);
   return { g, shadow };
 }
 
@@ -1910,11 +2153,7 @@ function buildWorld3() {
   }
 
   // Cross-ties: a bar between the rails and two struts down to the spine
-  const tieGeo = (() => {
-    const bar = new THREE.BoxGeometry(1.8, 1.4, 11.5).translate(0, 2.2, 0);
-    const strut = z => new THREE.BoxGeometry(1.6, 1.3, 8.2).rotateX(z > 0 ? -0.95 : 0.95).translate(0, -0.6, z * 2.6);
-    return mergeParts([bar, strut(1), strut(-1)].map(g => paint(g, 0xffffff)));
-  })();
+  const tieGeo = tieGeometry();
   const ties = [];
   for (const e of track.edges) for (let i = 0; i < e.sleepers.length; i += 2) {
     const p = e.sleepers[i], fr = frameAt(p);
@@ -1976,7 +2215,7 @@ function buildWorld3() {
   group.add(arch);
 
   // Your car and sparks
-  world3.player = makePlayerCar();
+  world3.player = makePlayerCar(group);
   const sparkGeo = new THREE.BufferGeometry();
   sparkGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(80 * 3), 3));
   sparkGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(80 * 3), 3));
@@ -2045,22 +2284,39 @@ function syncTrains() {
   t.car.instanceMatrix.needsUpdate = t.shadow.instanceMatrix.needsUpdate = true;
 }
 
-function syncScene() {
-  // sky and mountains travel with the camera; tiles of trees and houses beyond the fog are skipped
+// Sky and mountains travel with the camera
+function syncSky() {
   sky.position.copy(camera3.position);
   mountains.position.set(camera3.position.x, 0, camera3.position.z);
   skyMat.uniforms.time.value = performance.now() / 1000;
-  const cp = camera3.position, lim = scene.fog.far;
-  for (const t of world3.tiles) t.m.visible = Math.hypot(t.x - cp.x, t.y - cp.z) < lim + t.r;
-
-  // The shadow-casting sun follows the action: its shadow box sits just ahead of the camera
+}
+// The shadow-casting sun follows the action: its shadow box sits just ahead of the camera
+function followSun(x, y, z) {
   if (sun.castShadow) {
-    const p = pointAt(player.edge, player.s);
-    const ax = p.x + camF.x * 180, ay = p.y + camF.z * 180, snap = 760 / 1024;
-    sun.target.position.set(Math.round(ax / snap) * snap, p.z, Math.round(ay / snap) * snap);
+    const ax = x + camF.x * 180, ay = y + camF.z * 180, snap = 760 / 1024;
+    sun.target.position.set(Math.round(ax / snap) * snap, z, Math.round(ay / snap) * snap);
   } else sun.target.position.set(0, 0, 0);
   sun.position.copy(sun.target.position).addScaledVector(sunDir, 1500);
   sun.target.updateMatrixWorld();
+}
+function syncSparks(points) {
+  const pos = points.geometry.attributes.position, col = points.geometry.attributes.color;
+  const sparks = particles.slice(0, 80), c = new THREE.Color();
+  for (let i = 0; i < 80; i++) {
+    const p = sparks[i];
+    if (p) { pos.setXYZ(i, p.x, p.h, p.y); c.set(p.c).convertSRGBToLinear(); col.setXYZ(i, c.r, c.g, c.b); }
+    else pos.setXYZ(i, 0, -9999, 0);
+  }
+  pos.needsUpdate = true; col.needsUpdate = true;
+}
+
+function syncScene() {
+  if (mode === 'run') { syncRunScene(); return; }
+  syncSky();
+  // tiles of trees and houses beyond the fog are skipped
+  const cp = camera3.position, lim = scene.fog.far;
+  for (const t of world3.tiles) t.m.visible = Math.hypot(t.x - cp.x, t.y - cp.z) < lim + t.r;
+  { const p = pointAt(player.edge, player.s); followSun(p.x, p.y, p.z); }
 
   syncTrains();
   world3.player.g.visible = state !== 'crashed' && cam.view !== 'seat';
@@ -2083,16 +2339,7 @@ function syncScene() {
     world3.hoop.lookAt(world3.hoop.position.clone().add(fr.f));
   }
 
-  // sparks
-  const pos = world3.sparks.geometry.attributes.position, col = world3.sparks.geometry.attributes.color;
-  const sparks = particles.filter(p => !p.ring).slice(0, 80);
-  const c = new THREE.Color();
-  for (let i = 0; i < 80; i++) {
-    const p = sparks[i];
-    if (p) { pos.setXYZ(i, p.x, p.h, p.y); c.set(p.c).convertSRGBToLinear(); col.setXYZ(i, c.r, c.g, c.b); }
-    else pos.setXYZ(i, 0, -9999, 0);
-  }
-  pos.needsUpdate = true; col.needsUpdate = true;
+  syncSparks(world3.sparks);
 }
 
 /* ----- Layout, camera, 2D overlay (minimap + full map) ----- */
@@ -2166,16 +2413,30 @@ function worldTransform() { return fit; }   // the 2D view is only used for the 
 
 // Chase camera that follows the track's own 'up', so it rolls through loops with you
 const camF = new THREE.Vector3(1, 0, 0), camUp = new THREE.Vector3(0, 1, 0);
+// Where the rider is, for the camera: maze pod or Coin Run car
+function riderPose() {
+  if (mode === 'run' && run) {
+    const p = run.p;
+    return { e: p.edge, s: p.s, jh: runJumpH(p), speedF: Math.min(1, p.v / (RUN.base * 4)), bank: p.tilt,
+             upAt: d => pointAt(p.edge, clamp(p.s + d, 0, p.edge.length)).uz };
+  }
+  return { e: player.edge, s: player.s, jh: 0, speedF: player.v / PLAYER.maxSpeed, bank: player.bank,
+           upAt: d => {
+             let e = player.edge, s = player.s + d;
+             if (s > e.length) { const n = track.nodes[e.to]; if (n.outs.length) { s -= e.length; e = nextEdgeFor(player, n); } }
+             return pointAt(e, clamp(s, 0, e.length)).uz;
+           } };
+}
 function updateCamera(dt, snap) {
-  const pt = pointAt(player.edge, player.s), fr = frameAt(pt);
+  const pose = riderPose(), pt = pointAt(pose.e, pose.s), fr = frameAt(pt);
   camF.lerp(fr.f, snap ? 1 : 1 - Math.exp(-dt * 6)).normalize();
   camUp.lerp(fr.up, snap ? 1 : 1 - Math.exp(-dt * 4)).normalize();
-  const speedF = player.v / PLAYER.maxSpeed;
+  const speedF = pose.speedF;
   if (cam.view === 'seat') {
     // From the front seat: eyes just above the car, looking down the track, upside down in loops
     // tilt a little towards the side you've chosen, so you feel the lean from the seat
-    camUp.copy(fr.up).multiplyScalar(Math.cos(player.bank * 0.16)).addScaledVector(fr.right, Math.sin(player.bank * 0.16)).normalize();
-    const eye = new THREE.Vector3(pt.x, pt.z, pt.y).addScaledVector(fr.up, 20).addScaledVector(fr.f, 3);
+    camUp.copy(fr.up).multiplyScalar(Math.cos(pose.bank * 0.16)).addScaledVector(fr.right, Math.sin(pose.bank * 0.16)).normalize();
+    const eye = new THREE.Vector3(pt.x, pt.z, pt.y).addScaledVector(fr.up, 20 + pose.jh).addScaledVector(fr.f, 3);
     cam.pos.copy(eye);
     cam.look.copy(eye).addScaledVector(camF, 100).addScaledVector(fr.up, -14);
     camera3.up.copy(camUp);
@@ -2192,15 +2453,11 @@ function updateCamera(dt, snap) {
   // Tuck in close behind the pod through loops and corkscrews (anywhere the track
   // just behind or ahead of us is far from upright), so the camera stays inside the loop
   let minUp = 1;
-  for (const d of [-40, 0, 40, 80]) {
-    let e = player.edge, s = player.s + d;
-    if (s > e.length) { const n = track.nodes[e.to]; if (n.outs.length) { s -= e.length; e = nextEdgeFor(player, n); } }
-    minUp = Math.min(minUp, pointAt(e, clamp(s, 0, e.length)).uz);
-  }
+  for (const d of [-40, 0, 40, 80]) minUp = Math.min(minUp, pose.upAt(d));
   cam.near += ((minUp < 0.75 ? 1 : 0) - cam.near) * (snap ? 1 : 1 - Math.exp(-dt * 3));
   const back = (78 + 50 * speedF) * (1 - cam.near) + 50 * cam.near;
   const high = (44 + 14 * speedF) * (1 - cam.near) + 20 * cam.near;
-  const target = new THREE.Vector3(pt.x, pt.z, pt.y).addScaledVector(fr.up, 8);
+  const target = new THREE.Vector3(pt.x, pt.z, pt.y).addScaledVector(fr.up, 8 + pose.jh * 0.3);
   const desired = target.clone().addScaledVector(camF, -back).addScaledVector(camUp, high);
   const look = target.clone().addScaledVector(camF, 70).addScaledVector(camUp, 2);
   cam.pos.lerp(desired, snap ? 1 : 1 - Math.exp(-dt * 7));
@@ -2217,7 +2474,7 @@ function updateCamera(dt, snap) {
   camera3.lookAt(cam.look);
 }
 
-function toggleMap() { cam.mode = cam.mode === 'map' ? 'follow' : 'map'; }
+function toggleMap() { if (mode === 'maze') cam.mode = cam.mode === 'map' ? 'follow' : 'map'; }
 // Chase camera behind the car, or seat view from the front row
 function toggleView() {
   cam.view = cam.view === 'seat' ? 'chase' : 'seat';
@@ -2470,8 +2727,9 @@ function showOverlay(title, text, actions, opts = {}) {
   ovTitle.textContent = title;
   ovText.textContent = text;
   ovText.hidden = !text;
-  ovTracks.hidden = !opts.menu;
+  ovTracks.hidden = !opts.menu && !opts.custom;
   if (opts.menu) renderMenu();
+  else if (opts.custom) opts.custom(ovTracks);
   ovActions.replaceChildren(...actions.map((a, i) => {
     const b = document.createElement('button');
     b.className = a.cls || (i === 0 ? 'primary' : 'secondary');
@@ -2482,7 +2740,7 @@ function showOverlay(title, text, actions, opts = {}) {
   ovHint.textContent = opts.hint || '';
   ovHint.hidden = coarse || !opts.hint;
   overlay.hidden = false;
-  (opts.menu ? ovTracks.querySelector('.lvl') : ovActions.firstChild)?.focus({ preventScroll: true });
+  ((opts.menu || opts.custom) && ovTracks.querySelector('.lvl') || ovActions.firstChild)?.focus({ preventScroll: true });
 }
 
 // The level menu: 2D or 3D, traffic on or off, then a level
@@ -2539,7 +2797,7 @@ function renderMenu() {
       try { localStorage.setItem('rollercoasterracer.sky', v); } catch (_) {}
       applySky();
     }),
-    grid, rnd, studio());
+    grid, rnd);
 }
 function studio() {
   const d = document.createElement('div');
@@ -2556,7 +2814,7 @@ function showMenu() {
   state = 'menu';
   countEl.textContent = '';
   cam.mode = 'follow';
-  showOverlay('Choose a level', 'Each level is a maze of one-way loops. Find a way from your start loop to the finish.', [], { menu: true });
+  showOverlay('Choose a level', 'Each level is a maze of one-way loops. Find a way from your start loop to the finish.', [{ label: 'Main menu', run: showTitle, cls: 'secondary' }], { menu: true });
 }
 
 // Building a big maze can take a second, so say so first
@@ -2640,6 +2898,14 @@ function crash(q, now, reason) {
 }
 
 function updateHUD() {
+  if (mode === 'run' && run) {
+    labTime.textContent = 'Score'; labBest.textContent = 'Best';
+    timeEl.textContent = String(run.score);
+    speedEl.textContent = `${Math.round(run.p.v * KMH)} km/h`;
+    bestEl.textContent = runBest === null ? '–' : String(runBest);
+    return;
+  }
+  labTime.textContent = 'Time';
   timeEl.textContent = `${elapsed.toFixed(2)} s`;
   speedEl.textContent = `${Math.round(player.v * KMH)} km/h`;
   bestEl.textContent = best === null ? '–' : `${best.toFixed(2)} s`;
@@ -2647,6 +2913,7 @@ function updateHUD() {
 
 // One fixed simulation step
 function simStep(input, now) {
+  if (mode === 'run') { runSimStep(input, now); return; }
   if (state === 'countdown') {
     countSteps++;
     if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; }
@@ -2664,6 +2931,486 @@ function simStep(input, now) {
     else if (player.finished) { countEl.textContent = ''; finishRide(); }
   } else if (state !== 'crashed') {
     updateLean(player, input, STEP);
+  }
+}
+
+/* =====================================================================
+   MAIN MENU, CUSTOMIZE, COIN RUN (browser side)
+   ===================================================================== */
+let mode = 'maze';                  // 'maze' | 'run'
+let run = null, runWorld = null;
+const runPress = { jump: false };   // jump pressed since the last step
+const RUN_BEST_KEY = 'switchback.run.v1.best';
+let runBest = loadRecord(RUN_BEST_KEY);
+const UNIT_M = 0.185;               // world units to metres (speed 60 u/s shows as 40 km/h)
+
+/* ----- Your coaster and rider (saved on the device) ----- */
+const CAR_COLOURS = ['#0B8F9C', '#2F6FD6', '#8A4FD6', '#E5559B', '#D64545', '#F08A24', '#3FA34D', '#2B2D33', '#F2F2F2'];
+const CLOTHES = ['#3A5FA0', '#D65A3A', '#2F7D4F', '#E8C547', '#8A4FD6', '#E5559B', '#F2F2F2', '#2B2D33'];
+const SIZE_SCALE = { small: 0.8, medium: 1, large: 1.25 };
+const profile = { size: 'medium', color: CAR_COLOURS[0], rider: 'boy', clothes: CLOTHES[0] };
+try { Object.assign(profile, JSON.parse(localStorage.getItem('rollercoasterracer.profile')) || {}); } catch (_) {}
+const saveProfile = () => { try { localStorage.setItem('rollercoasterracer.profile', JSON.stringify(profile)); } catch (_) {} };
+const darker = (hex, k = 0.55) => '#' + new THREE.Color(hex).multiplyScalar(k).getHexString();
+
+// Your car: your colour, your rider in the front row, your size (looks only: the
+// hitbox stays the same so records stay fair). Scaled about the wheels so it stays on the rails.
+function playerCarMesh() {
+  const m = new THREE.Mesh(carGeometry(profile.color, darker(profile.color), profile), MAT.car);
+  const k = SIZE_SCALE[profile.size] || 1;
+  m.scale.setScalar(k); m.position.y = 4.4 * (1 - k);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+// The rider: shirt in your colour, short hair (boy) or long hair with a ponytail (girl)
+function riderParts(x, z, prof) {
+  const skin = 0xf1c7a1, hair = prof.rider === 'girl' ? 0x6b3a1e : 0x3a2516;
+  const parts = [
+    paint(roundBox(3.6, 5.4, 5.2, 1.3, x, 15.6, z), prof.clothes),
+    paint(new THREE.SphereGeometry(2.6, 16, 12).translate(x + 0.2, 19.8, z), skin),
+    paint(new THREE.SphereGeometry(0.42, 8, 6).translate(x + 2.55, 20.2, z - 0.95), 0x1d1d26),
+    paint(new THREE.SphereGeometry(0.42, 8, 6).translate(x + 2.55, 20.2, z + 0.95), 0x1d1d26),
+    paint(new THREE.SphereGeometry(2.8, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(x - 0.2, 20.1, z), hair),
+  ];
+  if (prof.rider === 'girl') {
+    parts.push(paint(roundBox(1.6, 5.2, 5.0, 0.7, x - 2.2, 18.2, z), hair));            // long hair down the back
+    parts.push(paint(new THREE.SphereGeometry(1.3, 10, 8).translate(x - 3.3, 21.6, z), hair));   // ponytail
+  }
+  return parts;
+}
+
+/* ----- Main menu ----- */
+function leaveRun() {
+  if (!runWorld) return;
+  disposeRunWorld();
+  run = null;
+  if (world3) world3.group.visible = true;
+}
+function showTitle() {
+  leaveRun();
+  closeGarage();
+  mode = 'maze';
+  document.body.dataset.mode = mode;
+  state = 'title';
+  if (track) updateTrackName();
+  countEl.textContent = '';
+  cam.mode = 'follow';
+  showOverlay('Roller Coaster Racer', '', [], { custom: el => {
+    const card = (title, text, run) => {
+      const b = document.createElement('button');
+      b.className = 'lvl mode-card';
+      b.innerHTML = '<strong></strong><span></span>';
+      b.children[0].textContent = title; b.children[1].textContent = text;
+      b.addEventListener('click', run);
+      return b;
+    };
+    const grid = document.createElement('div');
+    grid.className = 'modes';
+    grid.append(
+      card('Maze', 'Find your way through one-way loops to the finish. 15 levels and random mazes.', () => { mode = 'maze'; showMenu(); }),
+      card('Coin Run', `An endless ride: grab coins to go faster, jump and lean past obstacles.${runBest ? ` Best: ${runBest}` : ''}`, showRunReady),
+      card('Customize', 'Your coaster: size and colour. Your rider: boy or girl, clothes colour.', showGarage));
+    el.replaceChildren(grid, studio());
+  } });
+}
+
+/* ----- Customize: a live preview of your car on its own small canvas ----- */
+let garage = null;
+function showGarage() {
+  state = 'garage';
+  showOverlay('Customize', '', [{ label: 'Done', run: () => { closeGarage(); showTitle(); } }], { custom: el => {
+    const view = document.createElement('canvas');
+    view.className = 'garage-view';
+    view.setAttribute('aria-label', 'Preview of your coaster and rider');
+    const seg = (label, options, get, set) => {
+      const row = document.createElement('div');
+      row.className = 'seg-row';
+      row.innerHTML = '<span></span><div class="seg" role="group"></div>';
+      row.children[0].textContent = label;
+      for (const [val, text] of options) {
+        const b = document.createElement('button');
+        b.textContent = text;
+        b.setAttribute('aria-pressed', String(get() === val));
+        b.addEventListener('click', () => { set(val); for (const x of row.children[1].children) x.setAttribute('aria-pressed', String(x === b)); changed(); });
+        row.children[1].appendChild(b);
+      }
+      return row;
+    };
+    const swatches = (label, list, key) => {
+      const row = document.createElement('div');
+      row.className = 'seg-row';
+      row.innerHTML = '<span></span><div class="swatches" role="group"></div>';
+      row.children[0].textContent = label;
+      for (const c of list) {
+        const b = document.createElement('button');
+        b.className = 'swatch'; b.style.background = c;
+        b.setAttribute('aria-label', `${label} ${c}`);
+        b.setAttribute('aria-pressed', String(profile[key].toLowerCase() === c.toLowerCase()));
+        b.addEventListener('click', () => { profile[key] = c; for (const x of row.children[1].children) x.setAttribute('aria-pressed', String(x === b)); changed(); });
+        row.children[1].appendChild(b);
+      }
+      return row;
+    };
+    el.replaceChildren(view,
+      seg('Size', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], () => profile.size, v => { profile.size = v; }),
+      swatches('Coaster', CAR_COLOURS, 'color'),
+      seg('Rider', [['boy', 'Boy'], ['girl', 'Girl']], () => profile.rider, v => { profile.rider = v; }),
+      swatches('Clothes', CLOTHES, 'clothes'));
+    openGaragePreview(view);
+  } });
+}
+function changed() {
+  saveProfile();
+  readColors();                                  // your colour is also your dot on the maps
+  if (garage) { garage.holder.remove(garage.car); garage.car.geometry.dispose(); garage.car = playerCarMesh(); garage.holder.add(garage.car); }
+  if (world3) refreshPlayerCar(world3);
+}
+function refreshPlayerCar(w) {
+  const g = w.player.g, old = g.children[0];
+  g.remove(old); old.geometry.dispose();
+  g.add(playerCarMesh());
+}
+function openGaragePreview(canvasEl) {
+  closeGarage();
+  const r = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true });
+  r.outputEncoding = THREE.sRGBEncoding; r.toneMapping = THREE.ACESFilmicToneMapping;
+  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const sc = new THREE.Scene();
+  const key = new THREE.DirectionalLight(0xfff3e0, 2.2); key.position.set(-40, 80, 60);
+  sc.add(new THREE.HemisphereLight(0xdcecff, 0x6f7f5a, 1.1), key);
+  const holder = new THREE.Group();
+  for (const z of [-5, 5]) holder.add(new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 90, 12).rotateZ(Math.PI / 2).translate(0, 3, z), MAT.rail));
+  holder.add(new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 90, 12).rotateZ(Math.PI / 2).translate(0, -4, 0), MAT.rail));
+  const car = playerCarMesh();
+  holder.add(car);
+  sc.add(holder);
+  const camG = new THREE.PerspectiveCamera(30, 2, 1, 1000);
+  camG.position.set(52, 34, 58); camG.lookAt(0, 11, 0);
+  garage = { r, sc, cam: camG, holder, car, angle: 0.6, canvas: canvasEl };
+}
+function closeGarage() {
+  if (!garage) return;
+  garage.car.geometry.dispose();
+  garage.holder.traverse(o => { if (o.geometry && o !== garage.car) o.geometry.dispose(); });
+  garage.r.dispose();
+  garage = null;
+}
+function renderGarage(frame) {
+  const g = garage, w = g.canvas.clientWidth, h = g.canvas.clientHeight;
+  if (!w || !h) return;
+  if (g.canvas.width !== Math.round(w * g.r.getPixelRatio())) { g.r.setSize(w, h, false); g.cam.aspect = w / h; g.cam.updateProjectionMatrix(); }
+  g.angle += frame * (reduceMotion.matches ? 0 : 0.5);
+  g.holder.rotation.y = g.angle;
+  g.r.render(g.sc, g.cam);
+}
+
+/* ----- Coin Run: game flow ----- */
+function showRunReady() {
+  closeGarage();
+  mode = 'run';
+  document.body.dataset.mode = mode;
+  if (world3) world3.group.visible = false;
+  if (!runWorld) buildRunWorld();
+  resetRun();
+  state = 'ready';
+  trackNameEl.textContent = 'Coin Run';
+  const keys = coarse
+    ? 'Hold a Lean button to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. Tap Jump to hop blocks, critters and coins in the air.'
+    : 'Hold ← or → to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. ↑ or Space jumps over blocks, critters and to reach coins in the air.';
+  showOverlay('Coin Run', `Collect coins to go faster: double speed at 1000 points, triple at 2000, ×4 at 4000, and so on. One branch of every split is blocked. ${keys}`,
+    [{ label: 'Start run', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.' });
+}
+function resetRun() {
+  for (const pc of runWorld.pieces.keys()) dropRunPiece(pc);
+  run = newRun(randomSeed());
+  runPress.jump = false;
+  elapsed = 0; particles = []; cam.shake = 0;
+  syncRunWorld();
+  cam.mode = 'follow';
+  updateCamera(0, true);
+}
+function startRun() {
+  if (mode !== 'run') return;
+  resetRun();
+  overlay.hidden = true;
+  state = 'countdown';
+  countSteps = 0;
+  document.activeElement?.blur();
+}
+function runSimStep(input, now) {
+  if (state === 'countdown') {
+    countSteps++;
+    if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; }
+    else countEl.textContent = String(Math.ceil(3 - countSteps * STEP));
+  }
+  if (state !== 'running') { runPress.jump = false; return; }
+  elapsed += STEP;
+  runStep(run, input, STEP);
+  runPress.jump = false;
+  if (run.p.dead) {
+    state = 'crashed'; crashTime = now; countEl.textContent = '';
+    const pt = pointAt(run.p.edge, run.p.s);
+    explode(pt.x, pt.y, pt.z + 12);
+    cam.shake = 1;
+    if (runBest === null || run.score > runBest) { runBest = run.score; try { localStorage.setItem(RUN_BEST_KEY, String(runBest)); } catch (_) {} run.newBest = true; }
+  }
+}
+function showRunOver() {
+  const what = { block: 'a block (jump over those)', critter: 'a critter (jump over those)', beam: 'a beam (lean away from those)',
+                 wall: 'a wall (pick the other branch)', monster: 'a monster (pick the other branch)' }[run.p.dead];
+  const m = Math.round(run.p.dist * UNIT_M);
+  showOverlay('Run over', `You hit ${what}. Score ${run.score} (${run.coins} coins), ${m} m. ` + (run.newBest ? 'That’s a new best!' : `Best: ${runBest}.`),
+    [{ label: 'Run again', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter runs again, T goes to the main menu.' });
+}
+function readRunInput() {
+  const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR;
+  return { lean: (l ? -1 : 0) + (r ? 1 : 0), jump: runPress.jump };
+}
+
+/* ----- Coin Run: 3D world (built per piece as the course streams past) ----- */
+const RUN_SHARED = new Set();
+function runShared(g) { RUN_SHARED.add(g); return g; }
+let RUN_GEO = null;
+function runGeometries() {
+  if (RUN_GEO && RUN_GEO.palette === P) return RUN_GEO;
+  const stripes = (n, w, h, d, y, colours, axis = 'z') => {
+    const parts = [];
+    for (let i = 0; i < n; i++) {
+      const t = -w / 2 + (i + 0.5) * w / n;
+      parts.push(paint(axis === 'z' ? box(d, h, w / n, 0, y, t) : box(w / n, h, d, t, y, 0), colours[i % 2]));
+    }
+    return parts;
+  };
+  const eyes = (x, y, r, gap) => [-1, 1].flatMap(sd => [
+    paint(new THREE.SphereGeometry(r, 12, 10).translate(x, y, sd * gap), 0xffffff),
+    paint(new THREE.SphereGeometry(r * 0.5, 10, 8).translate(x - r * 0.75, y, sd * gap), 0x14141c)]);
+  const beam = side => mergeParts([
+    paint(new THREE.CylinderGeometry(1.6, 1.8, RUN.z + 22, 10).translate(0, (22 - RUN.z) / 2, side * 24), 0x8a8f98),  // post from the ground
+    ...stripes(6, 29, 5, 5, 20, [0xf2c21b, 0x22232a]).map(g => g.translate(0, 0, side * 9.5)),          // bar at head height
+  ]);
+  RUN_GEO = {
+    palette: P,
+    coin: runShared(new THREE.CylinderGeometry(4.2, 4.2, 1.2, 22).rotateZ(Math.PI / 2)),
+    block: runShared(mergeParts([...stripes(6, 18, 8.5, 3, 9.5, [0xd8403a, 0xf4f1ea]),
+      paint(box(2, 10, 2, 0, 6, -9.5), 0x8a8f98), paint(box(2, 10, 2, 0, 6, 9.5), 0x8a8f98)])),
+    critter: runShared(mergeParts([paint(new THREE.SphereGeometry(6, 16, 12).scale(1, 0.85, 1).translate(0, 10, 0), 0x56c25a),
+      ...eyes(-4.4, 12.5, 1.6, 2.2), paint(new THREE.ConeGeometry(1.2, 3, 8).translate(0, 16.5, 0), 0x2f8a3a)])),
+    beamL: runShared(beam(-1)), beamR: runShared(beam(1)),
+    wall: runShared(mergeParts([paint(box(8, 120, 46, 0, 20, 0), 0xb4513a), paint(box(9, 3, 47, 0, 80, 0), 0xe6dccb),
+      ...[0, 1, 2, 3].map(i => paint(box(8.4, 1, 46.4, 0, -20 + i * 26, 0), 0x8f3d2c))])),
+    monster: runShared(mergeParts([paint(new THREE.SphereGeometry(16, 20, 16).scale(1, 1.25, 1).translate(0, 22, 0), 0x7b4fd6),
+      ...eyes(-12.5, 29, 4, 6), ...[-4, 0, 4].map(z => paint(new THREE.ConeGeometry(1.4, 4, 6).rotateZ(Math.PI).translate(-14.5, 17, z), 0xffffff)),
+      paint(new THREE.ConeGeometry(2.4, 9, 8).rotateX(-0.4).translate(0, 42, -8), 0xf2c21b), paint(new THREE.ConeGeometry(2.4, 9, 8).rotateX(0.4).translate(0, 42, 8), 0xf2c21b)])),
+    tie: runShared(tieGeometry()),
+    conifer: runShared(treeGeometry('conifer')), broadleaf: runShared(treeGeometry('broadleaf')),
+  };
+  return RUN_GEO;
+}
+
+function buildRunWorld() {
+  const group = new THREE.Group();
+  scene.add(group);
+  // ground: a big field that follows the camera, coloured from world position so it doesn't swim
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(10000, 10000, 100, 100).rotateX(-Math.PI / 2), MAT.terrain);
+  ground.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(ground.geometry.attributes.position.count * 3), 3));
+  ground.receiveShadow = true;
+  group.add(ground);
+  const hoop = new THREE.Mesh(GEO.hoop, MAT.hoop);
+  hoop.visible = false;
+  group.add(hoop);
+  runWorld = { group, ground, groundAt: null, hoop, pieces: new Map() };
+  runWorld.player = makePlayerCar(group);
+  const sparkGeo = new THREE.BufferGeometry();
+  sparkGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(80 * 3), 3));
+  sparkGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(80 * 3), 3));
+  runWorld.sparks = new THREE.Points(sparkGeo, MAT.spark);
+  runWorld.sparks.frustumCulled = false;
+  group.add(runWorld.sparks);
+}
+function recentreGround(x, y) {
+  const g = runWorld.ground, cx = Math.round(x / 100) * 100, cy = Math.round(y / 100) * 100;
+  g.position.set(cx, 0, cy);
+  runWorld.groundAt = { x: cx, y: cy };
+  const pos = g.geometry.attributes.position, col = g.geometry.attributes.color, c = new THREE.Color();
+  const g1 = lin(P.grassA), g2 = lin(P.grassB), mead = lin(P.meadow);
+  for (let i = 0; i < pos.count; i++) {
+    const wx = pos.getX(i) + cx, wy = pos.getZ(i) + cy;
+    c.copy(g1).lerp(g2, fbm(wx * 0.004, wy * 0.004, 77, 3)).lerp(mead, sstep(0.55, 0.8, fbm(wx * 0.0015, wy * 0.0015, 91, 2)) * 0.7);
+    col.setXYZ(i, c.r, c.g, c.b);
+  }
+  col.needsUpdate = true;
+  g.geometry.computeBoundingSphere();
+}
+function disposeRunWorld() {
+  for (const pc of [...runWorld.pieces.keys()]) dropRunPiece(pc);
+  scene.remove(runWorld.group);
+  runWorld.group.traverse(o => { if (o.geometry && !Object.values(GEO).includes(o.geometry) && !RUN_SHARED.has(o.geometry)) o.geometry.dispose(); });
+  runWorld = null;
+}
+
+function buildRunPiece(pc) {
+  const G = runGeometries(), g = new THREE.Group(), ox = pc.x0;
+  g.position.set(ox, 0, 0);
+  const local = pts => pts.map(p => ({ ...p, x: p.x - ox }));
+  const m4 = new THREE.Matrix4(), o = new THREE.Object3D();
+  const tube = { pos: [], nor: [], idx: [] }, ties = [], pillars = [], glow = [];
+  for (const e of pc.edges) {
+    const lp = local(e.pts);
+    addTube(tube, lp, -5, 3, 1.5, 8); addTube(tube, lp, 5, 3, 1.5, 8); addTube(tube, lp, 0, -4, 2.6, 10);
+    for (let s = 4.5; s < e.length; s += 18) ties.push(pointAt(e, s));
+    for (let s = 25; s < e.length - 10; s += 50) {
+      const p = pointAt(e, s);
+      if (p.uz < 0.85 || p.z - 6.5 < 6) continue;
+      if (e.pts.some(q => q.z < p.z - 12 && Math.hypot(q.x - p.x, q.y - p.y) < 14)) continue;   // track underneath (loops)
+      pillars.push(p);
+    }
+    if (pc.split) {
+      const gl = { pos: [], idx: [] };
+      addStrip(gl, lp, [-7.5, 5.3], [7.5, 5.3]);
+      const m = stripMesh(gl, MAT.glow); m.visible = false; m.renderOrder = 2;
+      g.add(m); glow.push(m);
+    }
+  }
+  const tm = tubeMesh(tube, MAT.rail); tm.castShadow = tm.receiveShadow = true; g.add(tm);
+  const tieM = new THREE.InstancedMesh(G.tie, MAT.tie, ties.length);
+  ties.forEach((p, i) => { const fr = frameAt(p); tieM.setMatrixAt(i, m4.makeBasis(fr.f, fr.up, fr.right).setPosition(p.x - ox, p.z, p.y)); });
+  const pm = new THREE.InstancedMesh(GEO.pillar, MAT.pillar, Math.max(1, pillars.length)), fm = new THREE.InstancedMesh(GEO.footing, MAT.footing, Math.max(1, pillars.length));
+  pillars.forEach((p, i) => {
+    o.position.set(p.x - ox, -2, p.y); o.rotation.set(0, 0, 0); o.scale.set(1.7, p.z - 6.5 + 2, 1.7); o.updateMatrix(); pm.setMatrixAt(i, o.matrix);
+    o.scale.set(1, 1, 1); o.updateMatrix(); fm.setMatrixAt(i, o.matrix);
+  });
+  pm.count = fm.count = pillars.length;
+  // trees on both sides, well clear of the track
+  const rng = mulberry32(pc.id * 9973 + run.seed), L = pc.x1 - pc.x0, n = Math.round(L / 1000 * (rich() ? 170 : 55));
+  const trees = { conifer: [], broadleaf: [] };
+  for (let i = 0; i < n; i++) {
+    const side = rng() < 0.5 ? -1 : 1, y = side * (170 + rng() ** 1.6 * 1900), k = rng() < 0.55 ? 'conifer' : 'broadleaf', sc = 0.75 + rng() * 0.7;
+    o.position.set(rng() * L, -1, y); o.rotation.set(0, rng() * 6.283, 0); o.scale.setScalar(sc); o.updateMatrix();
+    trees[k].push(o.matrix.clone());
+  }
+  const treeMeshes = ['conifer', 'broadleaf'].map(k => {
+    const tmz = new THREE.InstancedMesh(G[k], MAT.tree, Math.max(1, trees[k].length));
+    trees[k].forEach((mm, i) => { tmz.setMatrixAt(i, mm); const v = 0.85 + ((i * 37) % 23) / 80; tmz.setColorAt(i, new THREE.Color(v, v, v * 0.95)); });
+    tmz.count = trees[k].length;
+    return tmz;
+  });
+  for (const m of [tieM, pm, fm, ...treeMeshes]) { m.frustumCulled = false; m.castShadow = true; g.add(m); }
+  // coins and obstacles, in the track's own frame
+  const items = [];
+  pc.edges.forEach(e => {
+    for (const it of e.items) {
+      const pt = pointAt(e, it.s), fr = frameAt(pt);
+      const geo = it.kind === 'coin' ? G.coin : it.kind === 'beam' ? (it.side < 0 ? G.beamL : G.beamR) : G[it.kind];
+      const mesh = new THREE.Mesh(geo, it.kind === 'coin' ? MAT.coin : MAT.car);
+      mesh.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, fr.up, fr.right));
+      mesh.position.set(pt.x - ox, pt.z, pt.y).addScaledVector(fr.right, it.l || 0).addScaledVector(fr.up, it.h || 0);
+      mesh.castShadow = it.kind !== 'coin';
+      mesh.userData.base = mesh.position.clone();
+      mesh.userData.up = fr.up.clone();
+      mesh.visible = !it.taken;
+      it.mesh = mesh;
+      g.add(mesh); items.push(it);
+    }
+  });
+  scene.add(g);
+  runWorld.pieces.set(pc, { g, items, glow });
+}
+function dropRunPiece(pc) {
+  const w = runWorld.pieces.get(pc);
+  if (!w) return;
+  scene.remove(w.g);
+  w.g.traverse(o => {
+    if (o.geometry && !Object.values(GEO).includes(o.geometry) && !RUN_SHARED.has(o.geometry)) o.geometry.dispose();
+    if (o.isInstancedMesh && o.dispose) o.dispose();
+  });
+  runWorld.pieces.delete(pc);
+}
+// New pieces in, old pieces out, coins taken
+function syncRunWorld() {
+  for (const pc of run.added.splice(0)) buildRunPiece(pc);
+  for (const pc of run.removed.splice(0)) dropRunPiece(pc);
+  for (const it of run.events.splice(0)) {
+    if (it.mesh) it.mesh.visible = false;
+    const pos = it.mesh ? it.mesh.getWorldPosition(new THREE.Vector3()) : null;
+    if (pos) for (let i = 0; i < 6; i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(30, 90), life = rand(0.3, 0.6);
+      particles.push({ x: pos.x, y: pos.z, h: pos.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vh: rand(40, 120), life, max: life, c: '#ffd23f' });
+    }
+  }
+}
+// The next split on the route, and how far away it is
+function runNextSplit() {
+  const p = run.p;
+  let i = run.pieces.indexOf(p.piece), d = p.edge.length - p.s;
+  for (let k = i + 1; k < run.pieces.length; k++) {
+    const pc = run.pieces[k];
+    if (pc.split) return { pc, d };
+    d += pc.edges[0].length;
+  }
+  return null;
+}
+
+function syncRunScene() {
+  syncSky();
+  syncRunWorld();
+  const p = run.p, pt = pointAt(p.edge, p.s), fr = frameAt(pt), jh = runJumpH(p);
+  if (!runWorld.groundAt || Math.hypot(camera3.position.x - runWorld.groundAt.x, camera3.position.z - runWorld.groundAt.y) > 1500) recentreGround(camera3.position.x, camera3.position.z);
+  followSun(pt.x, pt.y, pt.z);
+  // your car: leans with you, rises when you jump
+  const car = runWorld.player;
+  car.g.visible = state !== 'crashed' && cam.view !== 'seat';
+  car.shadow.visible = false;
+  car.g.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f, fr.up, fr.right));
+  car.g.position.set(pt.x, pt.z, pt.y);
+  car.g.translateY(8); car.g.rotateX(p.tilt * 0.5); car.g.translateY(-8);
+  car.g.position.addScaledVector(fr.up, jh);
+  // spinning coins, bobbing creatures (only near the rider)
+  const t = performance.now() / 1000;
+  for (const [pc, w] of runWorld.pieces) {
+    if (pc.x1 < p.x - 200 || pc.x0 > p.x + 2600) continue;
+    for (const it of w.items) {
+      if (!it.mesh.visible) continue;
+      if (it.kind === 'coin') it.mesh.rotateY(0.05);
+      else if (it.kind === 'critter' || it.kind === 'monster') it.mesh.position.copy(it.mesh.userData.base).addScaledVector(it.mesh.userData.up, Math.abs(Math.sin(t * 3 + it.s)) * (it.kind === 'critter' ? 3 : 4));
+    }
+  }
+  // the next split: cyan hoop and glowing branch you'll take
+  const sp = state !== 'crashed' ? runNextSplit() : null;
+  for (const w of runWorld.pieces.values()) for (const m of w.glow) m.visible = false;
+  runWorld.hoop.visible = !!sp && sp.d < 2400;
+  if (runWorld.hoop.visible) {
+    const w = runWorld.pieces.get(sp.pc);
+    if (w) w.glow[run.choice < 0 ? 0 : 1].visible = true;
+    const e = sp.pc.edges[run.choice < 0 ? 0 : 1], q = pointAt(e, 0), qf = frameAt(q);
+    runWorld.hoop.position.set(q.x, q.z, q.y).addScaledVector(qf.up, 12);
+    runWorld.hoop.up.copy(qf.up);
+    runWorld.hoop.lookAt(runWorld.hoop.position.clone().add(qf.f));
+  }
+  syncSparks(runWorld.sparks);
+}
+
+/* ----- Coin Run: HUD ----- */
+function drawRunHud() {
+  if (!run) return;
+  const m = runMult(run.score), next = 1000 * 2 ** (m - 1), prev = m === 1 ? 0 : 1000 * 2 ** (m - 2);
+  ctx.font = '600 15px Fredoka, system-ui, sans-serif';
+  const label = `● ${run.coins}   Speed ×${m}`, w = Math.max(150, ctx.measureText(label).width + 28), x = 12, y = 54;
+  roundRect(x, y, w, 44, 12);
+  ctx.globalAlpha = 0.92; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.strokeStyle = C.edge; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = C.text || '#20263A'; ctx.textAlign = 'left';
+  ctx.fillText(label, x + 14, y + 20);
+  if (m < RUN.maxMult) {                                // progress to the next speed-up
+    roundRect(x + 14, y + 29, w - 28, 6, 3); ctx.fillStyle = C.edge; ctx.fill();
+    roundRect(x + 14, y + 29, (w - 28) * clamp((run.score - prev) / (next - prev), 0, 1), 6, 3); ctx.fillStyle = '#ffc531'; ctx.fill();
+  }
+  const sp = state === 'running' || state === 'countdown' ? runNextSplit() : null;
+  if (sp && sp.d < 2400) {
+    const text = run.choice < 0 ? '◀  Left branch at the split' : 'Right branch at the split  ▶';
+    const bw = ctx.measureText(text).width + 28, bh = 32, bx = (W - bw) / 2, by = H - bh - 14;
+    roundRect(bx, by, bw, bh, bh / 2); ctx.fillStyle = PATH_COL; ctx.fill();
+    ctx.fillStyle = '#082331'; ctx.textAlign = 'center';
+    ctx.fillText(text, W / 2, by + 21);
   }
 }
 
@@ -2696,7 +3443,8 @@ function loop(now) {
   if (n >= 24) acc = 0;
   if (state === 'running' && now > goUntil && countEl.textContent === 'Go!') countEl.textContent = '';
 
-  if (state === 'crashed' && overlay.hidden && now - crashTime > 1200) {
+  if (mode === 'run' && state === 'crashed' && overlay.hidden && now - crashTime > 1200) showRunOver();
+  if (mode === 'maze' && state === 'crashed' && overlay.hidden && now - crashTime > 1200) {
     const t = elapsed.toFixed(2);
     const why = {
       inverted: `You were too slow upside down and fell off after ${t} s. Carry more speed into loops and corkscrews.`,
@@ -2711,8 +3459,17 @@ function loop(now) {
   cam.shake = Math.max(0, cam.shake - frame * 2);
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (cam.mode === 'map') {
+  if (garage) renderGarage(frame);
+  if (cam.mode === 'map' && mode === 'maze') {
     drawMap(now);
+  } else if (mode === 'run' && run) {
+    updateCamera(frame, false);
+    syncScene();
+    renderer.render(scene, camera3);
+    adaptResolution(now);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (state !== 'ready' || overlay.hidden) drawRunHud();
   } else {
     updateCamera(frame, false);
     syncScene();
@@ -2730,10 +3487,15 @@ function loop(now) {
 
 // Android back gesture: close the map, else return to the level list.
 // Returns false when there's nothing left to go back to (the app may then close).
+// Main menu -> leave the app; customize -> main menu; maze level list -> main menu;
+// a maze ride -> level list; Coin Run -> main menu.
 window.racerBack = () => {
   if (cam.mode === 'map') { cam.mode = 'follow'; return true; }
-  if (state === 'menu') return false;
-  if (state !== 'building') showMenu();
+  if (state === 'title') return false;
+  if (state === 'building') return true;
+  if (state === 'garage') { closeGarage(); showTitle(); return true; }
+  if (mode === 'run' || state === 'menu') { showTitle(); return true; }
+  showMenu();
   return true;
 };
 
@@ -2759,7 +3521,7 @@ window.racerBack = () => {
       syncViewBtn();
       mazeLevel = 1;
       loadTrack(fixedSeed(1, maze3D));
-      showMenu();
+      showTitle();
       requestAnimationFrame(loop);
       ready = true;
       maybeHide();

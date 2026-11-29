@@ -9,6 +9,31 @@ wrapper that shows that file offline.
 
 ## Game rules (design decisions, keep these unless told otherwise)
 
+- **Two modes, chosen from the main menu** (`showTitle`, shown after the splash):
+  **Maze** (everything below unless marked Coin Run) and **Coin Run** (endless).
+  The menu also has **Customize** (`showGarage`): coaster size Small/Medium/Large
+  (looks only; hitboxes never change so records stay fair), coaster colour, rider
+  Boy/Girl and clothes colour, saved as `rollercoasterracer.profile` and used in both
+  modes (`playerCarMesh`, `riderParts`; your colour is also your dot on the maps). The
+  preview is a small separate WebGL renderer (`openGaragePreview`), closed on leaving.
+- **Coin Run** (core: `RUN`, `genRunPiece`, `runStep`; browser: `showRunReady`,
+  `buildRunPiece`, `syncRunScene`, `drawRunHud`): an endless track along +x built in
+  pieces ~`RUN.ahead` units ahead and dropped `RUN.behind` units behind (meshes per
+  piece, built/disposed as pieces come and go; piece-local coordinates so floats stay
+  precise). Pieces: plain (coins, blocks and critters to jump, beams to lean away
+  from), split (two branches that rejoin; one always has a wall or monster), show
+  (loop, corkscrew, camelback, horizontal loop; coins only). Coins on the track, to the
+  side (lean) or in the air (jump), 10 points each. Speed = `RUN.base` (⅓ of maze top
+  speed) × `runMult(score)`: x1 below 1000, x2 at 1000, x3 at 2000, x4 at 4000, x5 at
+  8000 … (cap `RUN.maxMult`). Controls: hold ← → (or the Lean buttons) to lean; the
+  last lean picks the branch at the next split (cyan hoop/path + label); ↑/Space or
+  the Jump button (Brake becomes Jump) jumps for `RUN.jumpT` with `RUN.jumpCool`
+  cooldown. One hit ends the run; best score in `switchback.run.v1.best`.
+  **Fairness:** obstacles are spaced for the speed the rider could reach by then
+  (`runFill`: 1.6 s apart, 2.5 s between two jumps, none in the run-up to a split);
+  `node tools/test-coin-run.js` must pass (a perfect bot survives 10-minute runs).
+  Seeded and fixed-step like the maze. Powers and more monsters come later.
+
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
 - **Neighbouring loops can be joined:** east/west and north/south by lane-change
@@ -107,6 +132,7 @@ wrapper that shows that file offline.
   (https://darthpsykoz.github.io/roller-coaster-racer/) on every change to the game on main.
 - `README.md`: build and install instructions.
 - `tools/pick-fixed-seeds.js`: Node script that checks/picks the fixed 3D level seeds.
+- `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule).
 
 ## Code map (inside index.html)
 
@@ -150,7 +176,8 @@ The core half runs in Node without a browser: extract the script, cut it at
 - simulate traffic: zero AI-to-AI contacts (check every car, not just front cars),
   AI never leaves its loop, trains keep top speed unless yielding to the player;
 - run the same scripted ride twice: identical end state (determinism);
-- scripted rides with traffic: AI must never run into the player from behind.
+- scripted rides with traffic: AI must never run into the player from behind;
+- Coin Run: `node tools/test-coin-run.js` (bot survives, runs replay identically).
 
 ## Building the app
 
