@@ -1652,8 +1652,9 @@ for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListen
 
 /* ----- Input -----
    The throttle is always on; hold ↓ (or Brake) to slow down.
-   Lean is a toggle: tap ← or → to lean for the next switch, tap again or ↑ to
-   straighten. It straightens by itself once you've passed a switch. */
+   Lean, as in Coin Run: ← or → sets the side you'll take at the next switch and
+   pressing it again keeps it (no toggle); the other arrow changes side, ↑ straightens.
+   It straightens by itself once you've passed a switch. */
 const keys = new Set();
 const touch = { brake: false, leanL: false, leanR: false };
 let lean = 0;
@@ -1678,8 +1679,8 @@ window.addEventListener('keydown', e => {
     else if (key === 'v') toggleView();
     return;
   }
-  if (key === 'arrowleft' || key === 'a') setLean(lean === -1 ? 0 : -1);
-  else if (key === 'arrowright' || key === 'd') setLean(lean === 1 ? 0 : 1);
+  if (key === 'arrowleft' || key === 'a') setLean(-1);
+  else if (key === 'arrowright' || key === 'd') setLean(1);
   else if (key === 'arrowup' || key === 'w') setLean(0);
   else if (key === 'r') startRide();
   else if (key === 't') showMenu();
@@ -1701,7 +1702,7 @@ for (const [btn, k, dir] of [[leanL, 'leanL', -1], [leanR, 'leanR', 1]]) {
   btn.addEventListener('pointerdown', e => {
     e.preventDefault();
     if (mode === 'run') { touch[k] = true; try { btn.setPointerCapture(e.pointerId); } catch (_) {} }
-    else setLean(lean === dir ? 0 : dir);
+    else setLean(dir);                                // pressing a side again keeps it
   });
   const off = () => { touch[k] = false; };
   btn.addEventListener('pointerup', off); btn.addEventListener('pointercancel', off); btn.addEventListener('lostpointercapture', off);
