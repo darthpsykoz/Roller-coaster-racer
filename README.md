@@ -1,0 +1,65 @@
+# Roller Coaster Racer for Android
+
+The Roller Coaster Racer maze game as an Android app. The whole game is a single
+web page bundled inside the app (`app/src/main/assets/index.html`, with three.js
+built in), shown full screen in a WebView. It runs fully offline and keeps best
+times on the device.
+
+- Package: `com.rollercoasterracer.game`
+- Runs on Android 8.0 (API 26) and newer
+- Targets Android 16 (API 36), as Google Play requires for new apps since 31 August 2026
+
+## Build on GitHub (nothing to install)
+
+Upload this project to a GitHub repository. The workflow in
+`.github/workflows/build-apk.yml` builds the app automatically; open the **Actions**
+tab, click the latest **Build APK** run, and download **roller-coaster-racer-apk**
+from the Artifacts section. It's a zip containing `app-debug.apk`.
+
+## Build and run with Android Studio
+
+1. Open Android Studio, choose **Open**, and select this folder.
+2. Let Gradle sync (first time it downloads Gradle 8.13 and the Android plugin).
+3. Plug in a phone with USB debugging on (or start an emulator) and press **Run**.
+
+## Build from the command line
+
+Needs JDK 17 or newer and the Android SDK (set `ANDROID_HOME`, or create
+`local.properties` containing `sdk.dir=/path/to/Android/sdk`).
+
+    ./gradlew assembleDebug          # Windows: gradlew.bat assembleDebug
+
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Install it with
+
+    adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+or copy it to the phone and open it (allow installs from that source when asked).
+
+## Publishing on Google Play
+
+1. In Android Studio: **Build > Generate Signed App Bundle or APK > Android App Bundle**,
+   and create an upload key when asked. Keep the key file safe; you need it for every update.
+2. Upload the `.aab` in the Play Console.
+3. Raise `versionCode` (and `versionName`) in `app/build.gradle.kts` for every update.
+
+## Controls on a phone
+
+- The pod speeds up on its own. Hold **Brake** to slow down.
+- Tap **◀ Lean** or **Lean ▶** to take the left or right branch at the next switch
+  (the gold hoop shows which switch, the glowing track shows where you'll go). Tap again
+  to straighten; it straightens by itself after each switch.
+- Tap the minimap for the full map. The back gesture closes the map, then returns to the
+  level list, and only leaves the app from the level list.
+
+## Updating the game
+
+The app shows whatever is in `app/src/main/assets/index.html`. To ship a new version of
+the game, replace that file with the new standalone HTML (the one with three.js inlined)
+and rebuild. Nothing else needs to change.
+
+## Notes
+
+- No internet permission is requested. The page's Google Fonts link simply fails offline
+  and the game falls back to the phone's system font.
+- Light and dark mode follow the phone's setting.
+- The screen stays on while the app is open.
