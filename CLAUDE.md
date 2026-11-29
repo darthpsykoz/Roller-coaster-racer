@@ -17,22 +17,33 @@ wrapper that shows that file offline.
   modes (`playerCarMesh`, `riderParts`; your colour is also your dot on the maps). The
   preview is a small separate WebGL renderer (`openGaragePreview`), closed on leaving.
 - **Coin Run** (core: `RUN`, `genRunPiece`, `runStep`; browser: `showRunReady`,
-  `buildRunPiece`, `syncRunScene`, `drawRunHud`): an endless track along +x built in
-  pieces ~`RUN.ahead` units ahead and dropped `RUN.behind` units behind (meshes per
-  piece, built/disposed as pieces come and go; piece-local coordinates so floats stay
-  precise). Pieces: plain (coins, blocks and critters to jump, beams to lean away
-  from), split (two branches that rejoin; one always has a wall or monster), show
-  (loop, corkscrew, camelback, horizontal loop; coins only). Coins on the track, to the
-  side (lean) or in the air (jump), 10 points each. Speed = `RUN.base` (⅓ of maze top
-  speed) × `runMult(score)`: x1 below 1000, x2 at 1000, x3 at 2000, x4 at 4000, x5 at
-  8000 … (cap `RUN.maxMult`). Controls: hold ← → (or the Lean buttons) to lean; the
-  last lean picks the branch at the next split (cyan hoop/path + label); ↑/Space or
-  the Jump button (Brake becomes Jump) jumps for `RUN.jumpT` with `RUN.jumpCool`
-  cooldown. One hit ends the run; best score in `switchback.run.v1.best`.
-  **Fairness:** obstacles are spaced for the speed the rider could reach by then
-  (`runFill`: 1.6 s apart, 2.5 s between two jumps, none in the run-up to a split);
-  `node tools/test-coin-run.js` must pass (a perfect bot survives 10-minute runs).
-  Seeded and fixed-step like the maze. Powers and more monsters come later.
+  `buildRunPiece`, `syncRunScene`, `drawRunHud`): an endless course built in pieces
+  ~`RUN.ahead` units of track ahead and dropped `RUN.behind` behind. It always moves
+  forward (+x) but wanders: each piece is made in its own frame (`runLocal`: u forward,
+  v right, heading function, hills) and turned/moved onto the course end (`runEdge`);
+  zig-zags, banked turns, and a heading kept within `RUN.maxTurn` (~45°) of +x so the
+  course never crosses itself. Pieces: plain (coins, blocks and critters to jump, beams
+  to lean away from, gift boxes), split (two branches that rejoin; one always has a
+  wall or monster), show (big vertical loops R 110-170 with coins all the way round and
+  sometimes a block/critter at the top, corkscrews, big camelbacks, horizontal loops).
+  Meshes are per piece in piece-local coordinates; scenery stays off the course via the
+  `runWorld.occ` grid (`runNearTrack`). Coins 10 points; speed = `RUN.base` (⅓ of maze
+  top speed) × `runMult(score)`: x1 below 1000, x2 at 1000, x3 at 2000, x4 at 4000 …
+  **Gifts** (`runGift`, contents fixed when the course is built so runs replay):
+  puncher (smash blocks, beams and walls, not critters/monsters, `RUN.power` s), shooter
+  (auto-shoots critters and monsters ahead on your route), jackpot (+`RUN.jackpot`
+  coins; the course after a jackpot gift is spaced for that speed via `run.bonus`),
+  fairy (Jump becomes fly at `RUN.flyH` until it ends; flying clears blocks, critters
+  and beams, not walls/monsters). A normal jump never clears beams.
+  Controls: hold ← → (or the Lean buttons) to lean; the last lean picks the branch at
+  the next split (cyan hoop/path + label); ↑/Space or the Jump button (Brake becomes
+  Jump, or Fly with the fairy) jumps for `RUN.jumpT` with `RUN.jumpCool` cooldown. One
+  hit ends the run; best score in `switchback.run.v1.best`.
+  **Fairness:** obstacles are spaced along the course (`run.lastObsS`) for the speed the
+  rider could reach by then (1.6 s apart, 2.5 s between two jumps, none in the run-up to
+  a split); `node tools/test-coin-run.js` must pass (a perfect bot survives 10-minute
+  runs; course joins, rejoining branches, heading limit; each power). Seeded and
+  fixed-step like the maze.
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).

@@ -509,8 +509,8 @@ function loopEdgePts(cell, a, b, nodes, feats) {
 }
 
 // Vertical loop at index k, drifting sideways (towards the inside) so it clears itself
-function spliceVLoop(pts, k, side) {
-  const R = FEAT.vloopR, Wd = FEAT.vloopW, P = pts[k];
+function spliceVLoop(pts, k, side, R = FEAT.vloopR, Wd = FEAT.vloopW) {
+  const P = pts[k];
   const th = V.norm(V.sub(pts[k + 1], pts[k - 1])), up = V.norm(V.sub(UP, V.mul(th, th.z)));
   const lat = V.mul(V.norm(V.cross(th, up)), side);
   const N = Math.ceil(2 * Math.PI * R / 2.5), loop = [];
@@ -1179,156 +1179,246 @@ let seed = 1;
 
 /* =====================================================================
    COIN RUN (endless mode)
-   An endless coaster heading +x. The course is built piece by piece ahead of
-   the rider and dropped behind: plain track (coins, low blocks and critters to
-   jump, side beams to lean away from), splits (two branches that rejoin; one is
-   always blocked by a wall or a monster) and show pieces (loops, corkscrews,
-   camelbacks; coins only). Speed comes from the score: base below 1000 points,
-   then x2 at 1000, x3 at 2000, x4 at 4000, x5 at 8000, ... Seeded, so a run is
-   reproducible from its seed and inputs. Obstacles are spaced for the speed the
-   rider could have by then, so there's always time to react.
+   An endless coaster that always moves forward (+x) but wanders: zig-zags,
+   banked turns that leave it heading up to ~45° left or right, hills. It is
+   built piece by piece ahead of the rider and dropped behind. Pieces: plain
+   (coins, blocks and critters to jump, beams to lean away from, gift boxes),
+   splits (two branches that rejoin; one always has a wall or a monster) and
+   show pieces (big loops with coins and sometimes an obstacle at the top,
+   corkscrews, camelbacks, horizontal loops). Each piece is drawn in its own
+   frame (u forward, v to the right) and then turned and moved onto the end of
+   the course. Speed comes from the score: base below 1000 points, then x2 at
+   1000, x3 at 2000, x4 at 4000, x5 at 8000, ... Gifts hold a power picked when
+   the course is built: puncher (smash blocks, beams and walls, 15 s), shooter
+   (auto-shoots critters and monsters, 15 s), jackpot (+500 coins), fairy (jump
+   becomes fly until it ends, 15 s). Seeded and fixed-step, so a run replays
+   exactly from its seed and inputs. Obstacles are spaced along the course for
+   the speed the rider could have by then, so there's always time to react.
    ===================================================================== */
 const RUN = {
   base: PLAYER.maxSpeed / 3,     // 90 units/s, a third of the maze top speed
   accel: 70,                     // how quickly speed follows the multiplier
-  z: 40,                         // track height above the ground
-  ahead: 3600, behind: 800,      // course kept in front of / behind the rider
+  z: 40,                         // track height above the ground at piece joins
+  ahead: 3600, behind: 900,      // course kept in front of / behind the rider (along the track)
   branch: 46,                    // sideways offset of split branches
+  maxTurn: 0.8,                  // the course heads at most this far (radians) off +x
   jumpT: 1.0, jumpH: 26, jumpCool: 1.0,
+  flyH: 34, power: 15,           // fairy flight height; how long a power lasts (s)
   leanLat: 9,                    // how far the rider's body reaches when leaning
   coin: 10,                      // points per coin
+  jackpot: 500,                  // coins in a jackpot
   maxMult: 8,
 };
+const RUN_POWERS = [['puncher', 0.3], ['shooter', 0.3], ['jackpot', 0.15], ['fairy', 0.25]];
 // 0-999 points: x1; 1000: x2; 2000: x3; 4000: x4; 8000: x5 ...
 const runMult = score => score < 1000 ? 1 : Math.min(RUN.maxMult, 2 + Math.floor(Math.log2(score / 1000) + 1e-9));
 const runJumpH = p => { if (p.jump < 0) return 0; const u = p.jump / RUN.jumpT; return 4 * RUN.jumpH * u * (1 - u); };
+const runHeight = p => Math.max(runJumpH(p), p.lift);     // jump arc or fairy flight
 
-// Points every 3 units along +x from x0, sideways offset yFn(dx), height RUN.z + zFn(dx)
-function runLine(x0, L, yFn, zFn) {
-  const pts = [], at = x => ({ x: x0 + x, y: yFn ? yFn(x) : 0, z: RUN.z + (zFn ? zFn(x) : 0), so: x });
-  for (let x = 0; x < L; x += 3) pts.push(at(x));
-  pts.push(at(L));
+// A piece's own frame: integrate heading phi(s) for L units (u forward, v right), height RUN.z + zf(s)
+function runLocal(L, phi, zf, vf) {
+  const pts = [];
+  let u = 0, v = 0;
+  for (let s = 0; ; s += 3) {
+    const ss = Math.min(s, L);
+    pts.push({ x: u, y: vf ? vf(u) : v, z: RUN.z + (zf ? zf(ss) : 0), so: ss });
+    if (ss >= L) break;
+    const st = Math.min(3, L - ss), a = phi ? phi(ss + st / 2) : 0;
+    u += Math.cos(a) * st; v += Math.sin(a) * st;
+  }
   return pts;
 }
-function runEdge(pts, cork) {
+// Turn the piece's points to the course heading, move them to the course end, add frames
+function runEdge(run, pts, cork) {
   pts = resample(pts, 3);
   if (cork) for (const p of pts) if (p.so >= cork[0] && p.so <= cork[1]) p.roll = 2 * Math.PI * smooth01(((p.so - cork[0]) / (cork[1] - cork[0]) - 0.25) / 0.5);
+  const c = Math.cos(run.hd), sn = Math.sin(run.hd);
+  for (const p of pts) { const u = p.x, v = p.y; p.x = run.px + u * c - v * sn; p.y = run.py + u * sn + v * c; }
   computeFrames(pts, null);
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, pts[i].z - pts[i - 1].z));
   return { pts, cum, length: cum[cum.length - 1], items: [], ptr: 0 };
 }
-// Distance along an edge where its original x offset `so` is reached
+// Distance along an edge where its original (unlooped) distance `so` is reached
 function runSAt(e, so) { const i = e.pts.findIndex(p => p.so >= so); return e.cum[i < 0 ? e.pts.length - 1 : i]; }
-
 function runCoins(e, s, k, l, h, gap = 16) { for (let i = 0; i < k; i++) e.items.push({ kind: 'coin', s: s + i * gap, l, h }); }
+function runGift(run, e, s) {
+  let r = run.rng(), power = RUN_POWERS[RUN_POWERS.length - 1][0];
+  for (const [name, w] of RUN_POWERS) { if (r < w) { power = name; break; } r -= w; }
+  e.items.push({ kind: 'gift', s, l: 0, h: 12, power });
+  run.lastGiftS = e.s0 + s;
+  if (power === 'jackpot') run.bonus += RUN.jackpot * RUN.coin;   // the course after it is spaced for the speed a jackpot gives
+}
 
-// Coins and obstacles along a plain stretch [a, b] of an edge
+// An obstacle at distance s on edge e, keeping the spacing rule; returns false if it doesn't fit
+function runObstacle(run, e, s, kind, vs, side) {
+  const jump = kind !== 'beam', at = e.s0 + s;
+  if (at - run.lastObsS < vs * (jump && run.lastObsJump ? 2.5 : 1.6)) return false;
+  e.items.push(side ? { kind, s, side } : { kind, s });
+  run.lastObsS = at; run.lastObsJump = jump;
+  return true;
+}
+
+// Coins, obstacles and the odd gift along a plain stretch [a, b] of an edge
 function runFill(run, e, a, b, vs, obstacles) {
-  const rng = run.rng, x0 = e.pts[0].x;
+  const rng = run.rng;
   let s = a;
   while (s < b) {
-    if (obstacles && rng() < 0.45) {
+    const r0 = rng();
+    if (obstacles && r0 < 0.42) {
       const r = rng(), kind = r < 0.38 ? 'block' : r < 0.72 ? 'beam' : 'critter', jump = kind !== 'beam';
-      // room to react (and, for two jumps in a row, to land and cool down)
-      const need = vs * (jump && run.lastObsJump ? 2.5 : 1.6);
-      s = Math.max(s, run.lastObsX + need - x0);
+      s = Math.max(s, run.lastObsS + vs * (jump && run.lastObsJump ? 2.5 : 1.6) - e.s0);
       if (s > b) break;
-      if (kind === 'beam') {
-        const side = rng() < 0.5 ? -1 : 1;
-        e.items.push({ kind, s, side });
-        if (rng() < 0.6) runCoins(e, s - 48, 7, -side * 10, 14);   // reward leaning the right way
-      } else {
-        e.items.push({ kind, s });
-        if (rng() < 0.75) {                                       // an arc of coins over it
-          const v = RUN.base * runMult(run.score), span = v * RUN.jumpT;
-          for (let d = -2; d <= 2; d++) {
-            const u = 0.5 + d * 14 / span;
-            if (u > 0.05 && u < 0.95) e.items.push({ kind: 'coin', s: s + d * 14, l: 0, h: 4 * RUN.jumpH * u * (1 - u) + 12 });
-          }
-        }
+      const side = kind === 'beam' ? (rng() < 0.5 ? -1 : 1) : 0;
+      runObstacle(run, e, s, kind, vs, side);
+      if (kind === 'beam') { if (rng() < 0.6) runCoins(e, s - 48, 7, -side * 10, 14); }     // reward leaning the right way
+      else if (rng() < 0.75) {                                                               // an arc of coins over it
+        const span = RUN.base * runMult(run.score) * RUN.jumpT;
+        for (let d = -2; d <= 2; d++) { const u = 0.5 + d * 14 / span; if (u > 0.05 && u < 0.95) e.items.push({ kind: 'coin', s: s + d * 14, l: 0, h: 4 * RUN.jumpH * u * (1 - u) + 12 }); }
       }
-      run.lastObsX = x0 + s; run.lastObsJump = jump;
       s += 60 + rng() * 60;
+    } else if (r0 < 0.47 && e.s0 + s - run.lastGiftS > 1500 && e.s0 + s - run.lastObsS > 50) {
+      runGift(run, e, s);
+      s += 70;
     } else {
       const k = 5 + Math.floor(rng() * 5), r = rng();
-      if (r < 0.5) runCoins(e, s, k, 0, 10);                       // on the track
-      else if (r < 0.88) runCoins(e, s, k, r < 0.69 ? -10 : 10, 14); // lean to reach
-      else runCoins(e, s, 3, 0, 34, 14);                           // up in the air: jump
+      if (r < 0.5) runCoins(e, s, k, 0, 10);                         // on the track
+      else if (r < 0.88) runCoins(e, s, k, r < 0.69 ? -10 : 10, 14);  // lean to reach
+      else runCoins(e, s, 3, 0, 34, 14);                             // up in the air: jump
       s += k * 16 + 30 + rng() * 60;
     }
   }
 }
 
 function genRunPiece(run) {
-  const rng = run.rng, x0 = run.genX, n = run.count++;
-  const vs = RUN.base * Math.min(RUN.maxMult, runMult(run.score) + 1);   // plan for the next speed-up too
+  const rng = run.rng, n = run.count++, S0 = run.genS;
+  const vs = RUN.base * Math.min(RUN.maxMult, runMult(run.score + run.bonus) + 1);   // plan for the next speed-up (and any jackpot) too
   let type = n === 0 ? 'intro' : n === 1 ? 'plain' : null;
   if (!type) {
     const r = rng();
-    type = r < 0.3 && run.last !== 'split' ? 'split' : r < 0.5 && run.last !== 'show' ? 'show' : 'plain';
+    type = r < 0.27 && run.last !== 'split' ? 'split' : r < 0.52 && run.last !== 'show' ? 'show' : 'plain';
   }
   run.last = type;
-  const piece = { id: n, type, x0, edges: [], split: type === 'split' };
+  const piece = { id: n, type, s0: S0, edges: [], split: type === 'split' };
   const lead = Math.max(80, vs * 1.3);     // obstacle-free run-up before the end (time to pick a branch)
+  let dHd = 0, L;
+  const edge = pts => { const e = runEdge(run, pts); e.s0 = S0; piece.edges.push(e); return e; };
   if (type === 'intro' || type === 'plain') {
-    const L = Math.round(clamp(vs * 4.5, 700, 2600) * (0.8 + 0.4 * rng()));
-    const e = runEdge(runLine(x0, L));
+    L = type === 'intro' ? 700 : Math.round(clamp(vs * 4.5, 800, 2600) * (0.8 + 0.4 * rng()));
+    // the shape: straight, zig-zag, or a banked turn to a new heading; sometimes hills
+    let phi = null, zf = null;
+    const shape = type === 'intro' ? 0 : rng();
+    if (shape > 0.25 && shape < 0.62) {
+      const k = 1 + Math.floor(rng() * 2), room = Math.max(0.2, RUN.maxTurn + 0.25 - Math.abs(run.hd));
+      const A = Math.min(0.25 + 0.3 * rng(), room) * (rng() < 0.5 ? -1 : 1);
+      phi = s => A * Math.sin(2 * Math.PI * k * s / L);
+    } else if (shape >= 0.62) {
+      dHd = (rng() * 2 - 1) * RUN.maxTurn - run.hd;
+      phi = s => dHd * smooth01(s / L);
+    }
+    if (type !== 'intro' && rng() < 0.45) { const H = 30 + 55 * rng(), m = 1 + Math.floor(rng() * 2); zf = s => H * Math.sin(Math.PI * m * s / L) ** 2; }
+    const e = edge(runLocal(L, phi, zf));
     if (type === 'intro') { runCoins(e, 160, 6, 0, 10); runCoins(e, 360, 6, 10, 14); runCoins(e, 540, 6, -10, 14); }
     else runFill(run, e, 80, L - lead, vs, true);
-    piece.edges.push(e); piece.x1 = x0 + L;
   } else if (type === 'split') {
-    const D = 200, P = Math.round(clamp(vs * 2.4, 450, 1700) * (0.85 + 0.3 * rng())), L = 2 * D + P;
-    const shape = x => x < D ? smooth01(x / D) : x > L - D ? smooth01((L - x) / D) : 1;
-    for (const side of [-1, 1]) { const e = runEdge(runLine(x0, L, x => side * RUN.branch * shape(x))); e.side = side; piece.edges.push(e); }
+    const D = 200, P = Math.round(clamp(vs * 2.4, 450, 1700) * (0.85 + 0.3 * rng()));
+    L = 2 * D + P;
+    const shape = u => u < D ? smooth01(u / D) : u > L - D ? smooth01((L - u) / D) : 1;
+    for (const side of [-1, 1]) edge(runLocal(L, null, null, u => side * RUN.branch * shape(u))).side = side;
     const bad = rng() < 0.5 ? 0 : 1, good = 1 - bad, hazard = rng() < 0.5 ? 'wall' : 'monster';
     const eb = piece.edges[bad], eg = piece.edges[good], mid = runSAt(eb, D + P / 2);
     if (rng() < 0.6) runCoins(eb, runSAt(eb, D + 20), 6, 0, 10);          // tempting coins before the hazard
     eb.items.push({ kind: hazard, s: mid });
-    runCoins(eg, runSAt(eg, D + 10), Math.max(6, Math.floor((P - 40) / 16 * 0.7)), 0, 10);
-    run.lastObsX = x0 + D + P / 2; run.lastObsJump = false;
-    piece.x1 = x0 + L;
+    runCoins(eg, runSAt(eg, D + 10), Math.max(6, Math.floor((P - 40) / 16 * 0.6)), 0, 10);
+    if (rng() < 0.35 && S0 + D + P - run.lastGiftS > 1200) runGift(run, eg, runSAt(eg, D + P - 40));
+    run.lastObsS = S0 + D + P / 2; run.lastObsJump = false;
   } else {
-    const L = Math.round(760 + rng() * 300), feat = ['vloop', 'vloop', 'cork', 'camel', 'hloop'][Math.floor(rng() * 5)];
-    let pts = runLine(x0, L, null, feat === 'camel' ? x => (x > 160 && x < L - 160 ? 75 * Math.sin(Math.PI * 2 * (x - 160) / (L - 320)) ** 2 : 0) : null);
-    if (feat === 'vloop' || feat === 'hloop') {
-      const k = pts.findIndex(p => p.so >= L * 0.4), side = rng() < 0.5 ? -1 : 1;
-      pts = feat === 'vloop' ? spliceVLoop(pts, k, side) : spliceHLoop(pts, k, side);
+    const feat = ['bigloop', 'bigloop', 'bigloop', 'cork', 'camel', 'hloop'][Math.floor(rng() * 6)];
+    L = Math.round(900 + rng() * 300);
+    let pts, cork = null, R = 0, loopSo = null;
+    if (feat === 'camel') {
+      const H = 90 + 45 * rng();
+      pts = runLocal(L, null, x => (x > 180 && x < L - 180 ? H * Math.sin(Math.PI * 2 * (x - 180) / (L - 360)) ** 2 : 0));
+    } else pts = runLocal(L);
+    if (feat === 'bigloop' || feat === 'hloop') {
+      const k = pts.findIndex(p => p.so >= L * 0.42), side = rng() < 0.5 ? -1 : 1;
+      R = 110 + 60 * rng(); loopSo = pts[k].so;      // every point of the loop keeps this distance
+      pts = feat === 'bigloop' ? spliceVLoop(pts, k, side, R, 42) : spliceHLoop(pts, k, side);
     }
-    const e = runEdge(pts, feat === 'cork' ? [L / 2 - 140, L / 2 + 140] : null);
+    if (feat === 'cork') cork = [L / 2 - 160, L / 2 + 160];
+    const e = runEdge(run, pts, cork); e.s0 = S0; piece.edges.push(e);
     e.feature = feat;
     runCoins(e, 40, 5, 0, 10);
-    runCoins(e, runSAt(e, L - 130), 5, 0, 10);
-    piece.edges.push(e); piece.x1 = x0 + L;
+    if (feat === 'bigloop') {
+      // coins all the way round the loop, sometimes something to jump at the top (upside down)
+      const idx = e.pts.map((p, i) => Math.abs(p.so - loopSo) < 1e-6 ? i : -1).filter(i => i >= 0);
+      const sA = e.cum[idx[0]], sB = e.cum[idx[idx.length - 1]];
+      for (let s = sA + 20; s < sB - 10; s += 22) e.items.push({ kind: 'coin', s, l: 0, h: 10 });
+      if (rng() < 0.5) runObstacle(run, e, (sA + sB) / 2, rng() < 0.5 ? 'block' : 'critter', vs);
+    } else runCoins(e, runSAt(e, L * 0.35), 12, 0, 10, 22);         // along the feature
+    runCoins(e, runSAt(e, L - 150), 5, 0, 10);
   }
   for (const e of piece.edges) e.items.sort((a, b) => a.s - b.s);
-  run.genX = piece.x1;
+  const end = piece.edges[0].pts[piece.edges[0].pts.length - 1];
+  run.px = end.x; run.py = end.y; run.hd += dHd;
+  piece.len = piece.edges[0].length;
+  piece.s1 = S0 + piece.len;
+  run.genS = piece.s1;
   run.pieces.push(piece);
   run.added.push(piece);
 }
 
 function newRun(seed) {
-  const run = { seed, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genX: 0, count: 0, last: null,
-                score: 0, coins: 0, time: 0, lastObsX: -1e9, lastObsJump: false, choice: 1, events: [] };
-  run.p = { piece: null, edge: null, s: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, dead: null, x: 0, dist: 0 };
-  while (run.genX < RUN.ahead) genRunPiece(run);
+  const run = { seed, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
+                px: 0, py: 0, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, choice: 1, events: [] };
+  run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0,
+            powers: { puncher: 0, shooter: 0, fairy: 0 } };
+  while (run.genS < RUN.ahead) genRunPiece(run);
   run.p.piece = run.pieces[0];
   run.p.edge = run.pieces[0].edges[0];
   return run;
 }
 
+function runGrant(run, power) {
+  if (power === 'jackpot') { run.coins += RUN.jackpot; run.score += RUN.jackpot * RUN.coin; }
+  else run.p.powers[power] = RUN.power;
+}
+
 // Things the rider passes between distance a and b on edge e
 function runItems(run, e, a, b) {
-  const p = run.p, jh = runJumpH(p), lat = p.tilt * RUN.leanLat;
+  const p = run.p, jh = runHeight(p), lat = p.tilt * RUN.leanLat;
   for (; e.ptr < e.items.length && e.items[e.ptr].s <= b; e.ptr++) {
     const it = e.items[e.ptr];
-    if (it.s <= a) continue;
-    if (it.kind === 'coin') {
-      if (Math.abs(it.l - lat) < 6.5 && it.h >= jh - 2 && it.h <= jh + 28) { it.taken = true; run.score += RUN.coin; run.coins++; run.events.push(it); }
-    } else if (it.kind === 'block' ? jh < 13 : it.kind === 'critter' ? jh < 11 : it.kind === 'beam' ? lat * it.side > -3.5 : true) {
-      p.dead = it.kind; p.v = 0; it.hit = true;
-      return;
+    if (it.s <= a || it.taken || it.gone) continue;
+    if (it.kind === 'coin' || it.kind === 'gift') {
+      if (Math.abs(it.l - lat) < (it.kind === 'gift' ? 8 : 6.5) && it.h >= jh - 2 && it.h <= jh + 28) {
+        it.taken = true;
+        if (it.kind === 'coin') { run.score += RUN.coin; run.coins++; }
+        else runGrant(run, it.power);
+        run.events.push({ type: it.kind, it });
+      }
+      continue;
     }
+    const hit = it.kind === 'block' ? jh < 13 : it.kind === 'critter' ? jh < 11 : it.kind === 'beam' ? lat * it.side > -3.5 && jh < 30 : true;
+    if (!hit) continue;
+    if (p.powers.puncher > 0 && (it.kind === 'block' || it.kind === 'beam' || it.kind === 'wall')) {   // smash it
+      it.gone = true; run.events.push({ type: 'smash', it }); continue;
+    }
+    p.dead = it.kind; p.v = 0; it.hit = true;
+    return;
+  }
+}
+
+// Calls fn(item, distance ahead) for things ahead on the route, up to maxD
+function runAhead(run, maxD, fn) {
+  const p = run.p;
+  let i = run.pieces.indexOf(p.piece), e = p.edge, off = -p.s;
+  while (off < maxD) {
+    for (let k = e.ptr; k < e.items.length; k++) { const d = off + e.items[k].s; if (d > maxD) break; if (d > 0 && fn(e.items[k], d) === false) return; }
+    off += e.length;
+    const next = run.pieces[++i];
+    if (!next) return;
+    e = next.split ? next.edges[run.choice < 0 ? 0 : 1] : next.edges[0];
   }
 }
 
@@ -1341,9 +1431,21 @@ function runStep(run, input, dt) {
   p.v = p.v < target ? Math.min(target, p.v + RUN.accel * dt) : Math.max(target, p.v - RUN.accel * 3 * dt);
   p.tilt += (input.lean - p.tilt) * Math.min(1, dt * 10);
   if (input.lean) run.choice = input.lean;            // the last lean picks the branch at the next split
+  for (const k in p.powers) p.powers[k] = Math.max(0, p.powers[k] - dt);
+  // fairy: jump becomes fly; you stay up until the fairy leaves
+  if (p.powers.fairy > 0 && input.jump) p.flying = true;
+  if (p.powers.fairy <= 0) p.flying = false;
+  p.lift = p.flying ? Math.min(RUN.flyH, p.lift + 70 * dt) : Math.max(0, p.lift - 45 * dt);
   if (p.jump >= 0) { p.jump += dt; if (p.jump >= RUN.jumpT) { p.jump = -1; p.cool = RUN.jumpCool; } }
   else if (p.cool > 0) p.cool = Math.max(0, p.cool - dt);
-  if (input.jump && p.jump < 0 && p.cool <= 0) p.jump = 0;
+  if (input.jump && !p.flying && p.jump < 0 && p.cool <= 0) p.jump = 0;
+  // shooter: picks off critters and monsters ahead on your route
+  p.shotCd = Math.max(0, p.shotCd - dt);
+  if (p.powers.shooter > 0 && p.shotCd <= 0) {
+    runAhead(run, 260, (it, d) => {
+      if ((it.kind === 'critter' || it.kind === 'monster') && !it.gone) { it.gone = true; run.events.push({ type: 'shot', it, d }); p.shotCd = 0.3; return false; }
+    });
+  }
   let a = p.s, b = p.s + p.v * dt;
   p.dist += p.v * dt;
   for (;;) {
@@ -1356,9 +1458,9 @@ function runStep(run, input, dt) {
     p.edge = next.split ? next.edges[run.choice < 0 ? 0 : 1] : next.edges[0];
   }
   p.s = b;
-  p.x = pointAt(p.edge, p.s).x;
-  while (run.genX < p.x + RUN.ahead) genRunPiece(run);
-  while (run.pieces.length > 2 && run.pieces[0].x1 < p.x - RUN.behind && run.pieces[0] !== p.piece) run.removed.push(run.pieces.shift());
+  p.cs = p.piece.s0 + p.s * p.piece.len / p.edge.length;   // distance along the course
+  while (run.genS < p.cs + RUN.ahead) genRunPiece(run);
+  while (run.pieces.length > 2 && run.pieces[0].s1 < p.cs - RUN.behind && run.pieces[0] !== p.piece) run.removed.push(run.pieces.shift());
 }
 
 /* ======================= DOM, RENDERING, GAME ======================= */
@@ -1440,7 +1542,7 @@ function syncPad() {
   const l = mode === 'run' ? touch.leanL : lean === -1, r = mode === 'run' ? touch.leanR : lean === 1;
   leanL.classList.toggle('on', l); leanL.setAttribute('aria-pressed', String(l));
   leanR.classList.toggle('on', r); leanR.setAttribute('aria-pressed', String(r));
-  const label = mode === 'run' ? 'Jump' : 'Brake';
+  const label = mode === 'run' ? (run && run.p.powers.fairy > 0 ? 'Fly' : 'Jump') : 'Brake';
   if (brakeBtn.textContent !== label) brakeBtn.textContent = label;
   if (mode === 'run' && !runPress.jump && !touch.brake) brakeBtn.classList.remove('on');
 }
@@ -2217,8 +2319,8 @@ function buildWorld3() {
   // Your car and sparks
   world3.player = makePlayerCar(group);
   const sparkGeo = new THREE.BufferGeometry();
-  sparkGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(80 * 3), 3));
-  sparkGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(80 * 3), 3));
+  sparkGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(SPARKS * 3), 3));
+  sparkGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(SPARKS * 3), 3));
   world3.sparks = new THREE.Points(sparkGeo, MAT.spark);
   world3.sparks.frustumCulled = false;
   group.add(world3.sparks);
@@ -2299,10 +2401,11 @@ function followSun(x, y, z) {
   sun.position.copy(sun.target.position).addScaledVector(sunDir, 1500);
   sun.target.updateMatrixWorld();
 }
+const SPARKS = 220;
 function syncSparks(points) {
   const pos = points.geometry.attributes.position, col = points.geometry.attributes.color;
-  const sparks = particles.slice(0, 80), c = new THREE.Color();
-  for (let i = 0; i < 80; i++) {
+  const sparks = particles.slice(-SPARKS), c = new THREE.Color();
+  for (let i = 0; i < SPARKS; i++) {
     const p = sparks[i];
     if (p) { pos.setXYZ(i, p.x, p.h, p.y); c.set(p.c).convertSRGBToLinear(); col.setXYZ(i, c.r, c.g, c.b); }
     else pos.setXYZ(i, 0, -9999, 0);
@@ -2417,7 +2520,7 @@ const camF = new THREE.Vector3(1, 0, 0), camUp = new THREE.Vector3(0, 1, 0);
 function riderPose() {
   if (mode === 'run' && run) {
     const p = run.p;
-    return { e: p.edge, s: p.s, jh: runJumpH(p), speedF: Math.min(1, p.v / (RUN.base * 4)), bank: p.tilt,
+    return { e: p.edge, s: p.s, jh: runHeight(p), speedF: Math.min(1, p.v / (RUN.base * 4)), bank: p.tilt,
              upAt: d => pointAt(p.edge, clamp(p.s + d, 0, p.edge.length)).uz };
   }
   return { e: player.edge, s: player.s, jh: 0, speedF: player.v / PLAYER.maxSpeed, bank: player.bank,
@@ -3117,7 +3220,7 @@ function showRunReady() {
   const keys = coarse
     ? 'Hold a Lean button to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. Tap Jump to hop blocks, critters and coins in the air.'
     : 'Hold ← or → to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. ↑ or Space jumps over blocks, critters and to reach coins in the air.';
-  showOverlay('Coin Run', `Collect coins to go faster: double speed at 1000 points, triple at 2000, ×4 at 4000, and so on. One branch of every split is blocked. ${keys}`,
+  showOverlay('Coin Run', `Collect coins to go faster: double speed at 1000 points, triple at 2000, ×4 at 4000, and so on. One branch of every split is blocked. Gift boxes hold a power: Puncher (smash obstacles), Shooter (shoots monsters), Jackpot (+500 coins) or Fairy (fly). ${keys}`,
     [{ label: 'Start run', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.' });
 }
 function resetRun() {
@@ -3201,6 +3304,15 @@ function runGeometries() {
     monster: runShared(mergeParts([paint(new THREE.SphereGeometry(16, 20, 16).scale(1, 1.25, 1).translate(0, 22, 0), 0x7b4fd6),
       ...eyes(-12.5, 29, 4, 6), ...[-4, 0, 4].map(z => paint(new THREE.ConeGeometry(1.4, 4, 6).rotateZ(Math.PI).translate(-14.5, 17, z), 0xffffff)),
       paint(new THREE.ConeGeometry(2.4, 9, 8).rotateX(-0.4).translate(0, 42, -8), 0xf2c21b), paint(new THREE.ConeGeometry(2.4, 9, 8).rotateX(0.4).translate(0, 42, 8), 0xf2c21b)])),
+    gift: runShared(mergeParts([paint(roundBox(10, 10, 10, 1.6, 0, 0, 0), 0xd94fb0),
+      paint(box(10.6, 10.6, 2.2, 0, 0, 0), 0xffd23f), paint(box(2.2, 10.6, 10.6, 0, 0, 0), 0xffd23f),
+      paint(new THREE.TorusGeometry(2.2, 0.8, 8, 16).translate(-2.2, 6.4, 0), 0xffd23f), paint(new THREE.TorusGeometry(2.2, 0.8, 8, 16).translate(2.2, 6.4, 0), 0xffd23f)])),
+    glove: runShared(mergeParts([paint(new THREE.SphereGeometry(4.2, 16, 12).scale(1.15, 1, 1).translate(20, 11, 0), 0xd8302f),
+      paint(new THREE.SphereGeometry(1.8, 10, 8).translate(21, 13.5, -3.6), 0xd8302f),
+      paint(new THREE.CylinderGeometry(2.6, 2.6, 4, 12).rotateZ(Math.PI / 2).translate(15.5, 11, 0), 0xf4f1ea),
+      paint(new THREE.CylinderGeometry(0.8, 0.8, 6, 8).rotateZ(Math.PI / 2).translate(12, 11, 0), 0x8a8f98)])),
+    cannon: runShared(mergeParts([paint(new THREE.CylinderGeometry(1.6, 2, 10, 12).rotateZ(Math.PI / 2).translate(8, 21, 0), 0x3a3f4a),
+      paint(new THREE.SphereGeometry(2.6, 12, 10).translate(3, 20.5, 0), 0x4f5562), paint(new THREE.TorusGeometry(1.7, 0.5, 8, 14).rotateY(Math.PI / 2).translate(13, 21, 0), 0x19d3ff)])),
     tie: runShared(tieGeometry()),
     conifer: runShared(treeGeometry('conifer')), broadleaf: runShared(treeGeometry('broadleaf')),
   };
@@ -3220,9 +3332,22 @@ function buildRunWorld() {
   group.add(hoop);
   runWorld = { group, ground, groundAt: null, hoop, pieces: new Map() };
   runWorld.player = makePlayerCar(group);
+  // power gear on your car: boxing glove (puncher), cannon (shooter), a fairy circling you
+  const G = runGeometries(), gear = {
+    puncher: new THREE.Mesh(G.glove, MAT.car), shooter: new THREE.Mesh(G.cannon, MAT.car),
+    fairy: new THREE.Group(),
+  };
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffb3f0, toneMapped: false });
+  const wingMat = new THREE.MeshBasicMaterial({ color: 0xbfefff, transparent: true, opacity: 0.75, side: THREE.DoubleSide, toneMapped: false });
+  gear.fairy.add(new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 10), glowMat));
+  for (const sd of [-1, 1]) { const w = new THREE.Mesh(new THREE.CircleGeometry(2.6, 12).scale(1, 0.55, 1), wingMat); w.position.set(-0.6, 0.8, sd * 2); w.rotation.set(0, sd * 0.9, 0); gear.fairy.add(w); }
+  for (const k in gear) { gear[k].visible = false; runWorld.player.g.add(gear[k]); }
+  runWorld.gear = gear;
+  runWorld.toast = null;
+  runWorld.occ = new Set();
   const sparkGeo = new THREE.BufferGeometry();
-  sparkGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(80 * 3), 3));
-  sparkGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(80 * 3), 3));
+  sparkGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(SPARKS * 3), 3));
+  sparkGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(SPARKS * 3), 3));
   runWorld.sparks = new THREE.Points(sparkGeo, MAT.spark);
   runWorld.sparks.frustumCulled = false;
   group.add(runWorld.sparks);
@@ -3249,9 +3374,9 @@ function disposeRunWorld() {
 }
 
 function buildRunPiece(pc) {
-  const G = runGeometries(), g = new THREE.Group(), ox = pc.x0;
-  g.position.set(ox, 0, 0);
-  const local = pts => pts.map(p => ({ ...p, x: p.x - ox }));
+  const G = runGeometries(), g = new THREE.Group(), ox = pc.edges[0].pts[0].x, oy = pc.edges[0].pts[0].y;
+  g.position.set(ox, 0, oy);
+  const local = pts => pts.map(p => ({ ...p, x: p.x - ox, y: p.y - oy }));
   const m4 = new THREE.Matrix4(), o = new THREE.Object3D();
   const tube = { pos: [], nor: [], idx: [] }, ties = [], pillars = [], glow = [];
   for (const e of pc.edges) {
@@ -3273,19 +3398,21 @@ function buildRunPiece(pc) {
   }
   const tm = tubeMesh(tube, MAT.rail); tm.castShadow = tm.receiveShadow = true; g.add(tm);
   const tieM = new THREE.InstancedMesh(G.tie, MAT.tie, ties.length);
-  ties.forEach((p, i) => { const fr = frameAt(p); tieM.setMatrixAt(i, m4.makeBasis(fr.f, fr.up, fr.right).setPosition(p.x - ox, p.z, p.y)); });
+  ties.forEach((p, i) => { const fr = frameAt(p); tieM.setMatrixAt(i, m4.makeBasis(fr.f, fr.up, fr.right).setPosition(p.x - ox, p.z, p.y - oy)); });
   const pm = new THREE.InstancedMesh(GEO.pillar, MAT.pillar, Math.max(1, pillars.length)), fm = new THREE.InstancedMesh(GEO.footing, MAT.footing, Math.max(1, pillars.length));
   pillars.forEach((p, i) => {
-    o.position.set(p.x - ox, -2, p.y); o.rotation.set(0, 0, 0); o.scale.set(1.7, p.z - 6.5 + 2, 1.7); o.updateMatrix(); pm.setMatrixAt(i, o.matrix);
+    o.position.set(p.x - ox, -2, p.y - oy); o.rotation.set(0, 0, 0); o.scale.set(1.7, p.z - 6.5 + 2, 1.7); o.updateMatrix(); pm.setMatrixAt(i, o.matrix);
     o.scale.set(1, 1, 1); o.updateMatrix(); fm.setMatrixAt(i, o.matrix);
   });
   pm.count = fm.count = pillars.length;
-  // trees on both sides, well clear of the track
-  const rng = mulberry32(pc.id * 9973 + run.seed), L = pc.x1 - pc.x0, n = Math.round(L / 1000 * (rich() ? 170 : 55));
+  // trees beside the track, kept clear of every stretch of the course built so far
+  const rng = mulberry32(pc.id * 9973 + run.seed), e0 = pc.edges[0], n = Math.round(e0.length / 1000 * (rich() ? 190 : 60));
   const trees = { conifer: [], broadleaf: [] };
   for (let i = 0; i < n; i++) {
-    const side = rng() < 0.5 ? -1 : 1, y = side * (170 + rng() ** 1.6 * 1900), k = rng() < 0.55 ? 'conifer' : 'broadleaf', sc = 0.75 + rng() * 0.7;
-    o.position.set(rng() * L, -1, y); o.rotation.set(0, rng() * 6.283, 0); o.scale.setScalar(sc); o.updateMatrix();
+    const pt = pointAt(e0, rng() * e0.length), side = rng() < 0.5 ? -1 : 1, d = side * (150 + rng() ** 1.5 * 850);
+    const x = pt.x - pt.ty * d, y = pt.y + pt.tx * d, k = rng() < 0.55 ? 'conifer' : 'broadleaf', sc = 0.75 + rng() * 0.7;
+    if (runNearTrack(x, y, 110)) continue;
+    o.position.set(x - ox, -1, y - oy); o.rotation.set(0, rng() * 6.283, 0); o.scale.setScalar(sc); o.updateMatrix();
     trees[k].push(o.matrix.clone());
   }
   const treeMeshes = ['conifer', 'broadleaf'].map(k => {
@@ -3300,14 +3427,14 @@ function buildRunPiece(pc) {
   pc.edges.forEach(e => {
     for (const it of e.items) {
       const pt = pointAt(e, it.s), fr = frameAt(pt);
-      const geo = it.kind === 'coin' ? G.coin : it.kind === 'beam' ? (it.side < 0 ? G.beamL : G.beamR) : G[it.kind];
+      const geo = it.kind === 'gift' ? G.gift : it.kind === 'coin' ? G.coin : it.kind === 'beam' ? (it.side < 0 ? G.beamL : G.beamR) : G[it.kind];
       const mesh = new THREE.Mesh(geo, it.kind === 'coin' ? MAT.coin : MAT.car);
       mesh.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, fr.up, fr.right));
-      mesh.position.set(pt.x - ox, pt.z, pt.y).addScaledVector(fr.right, it.l || 0).addScaledVector(fr.up, it.h || 0);
+      mesh.position.set(pt.x - ox, pt.z, pt.y - oy).addScaledVector(fr.right, it.l || 0).addScaledVector(fr.up, it.h || 0);
       mesh.castShadow = it.kind !== 'coin';
       mesh.userData.base = mesh.position.clone();
       mesh.userData.up = fr.up.clone();
-      mesh.visible = !it.taken;
+      mesh.visible = !it.taken && !it.gone;
       it.mesh = mesh;
       g.add(mesh); items.push(it);
     }
@@ -3325,16 +3452,46 @@ function dropRunPiece(pc) {
   });
   runWorld.pieces.delete(pc);
 }
-// New pieces in, old pieces out, coins taken
+// Where the course runs (50-unit cells), so scenery stays off it
+const OCC = 50;
+function runMarkTrack(pc) { for (const e of pc.edges) for (let i = 0; i < e.pts.length; i += 4) runWorld.occ.add(Math.floor(e.pts[i].x / OCC) + ',' + Math.floor(e.pts[i].y / OCC)); }
+function runNearTrack(x, y, r) {
+  for (let cx = Math.floor((x - r) / OCC); cx <= Math.floor((x + r) / OCC); cx++)
+    for (let cy = Math.floor((y - r) / OCC); cy <= Math.floor((y + r) / OCC); cy++) if (runWorld.occ.has(cx + ',' + cy)) return true;
+  return false;
+}
+function burst(pos, n, colours, speed = 90) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, sp = rand(speed * 0.3, speed), life = rand(0.35, 0.8);
+    particles.push({ x: pos.x, y: pos.z, h: pos.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vh: rand(40, 150), life, max: life, c: colours[i % colours.length] });
+  }
+}
+const POWER_TEXT = {
+  puncher: 'Puncher! Smash blocks, beams and walls for 15 s',
+  shooter: 'Shooter! Critters and monsters get shot for 15 s',
+  jackpot: 'Jackpot! +500 coins',
+  fairy: 'Fairy! Press Jump to fly for 15 s',
+};
+// New pieces in, old pieces out, coins and gifts taken, things smashed or shot
 function syncRunWorld() {
-  for (const pc of run.added.splice(0)) buildRunPiece(pc);
+  const added = run.added.splice(0);
+  for (const pc of added) runMarkTrack(pc);          // mark all new track first, then place scenery
+  for (const pc of added) buildRunPiece(pc);
   for (const pc of run.removed.splice(0)) dropRunPiece(pc);
-  for (const it of run.events.splice(0)) {
+  for (const ev of run.events.splice(0)) {
+    const it = ev.it, pos = it.mesh ? it.mesh.getWorldPosition(new THREE.Vector3()) : null;
     if (it.mesh) it.mesh.visible = false;
-    const pos = it.mesh ? it.mesh.getWorldPosition(new THREE.Vector3()) : null;
-    if (pos) for (let i = 0; i < 6; i++) {
-      const a = Math.random() * Math.PI * 2, sp = rand(30, 90), life = rand(0.3, 0.6);
-      particles.push({ x: pos.x, y: pos.z, h: pos.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vh: rand(40, 120), life, max: life, c: '#ffd23f' });
+    if (!pos) continue;
+    if (ev.type === 'coin') burst(pos, 6, ['#ffd23f'], 70);
+    else if (ev.type === 'gift') { burst(pos, 24, ['#ff6fd8', '#ffd23f', '#19d3ff'], 120); runWorld.toast = { text: POWER_TEXT[it.power], until: performance.now() + 2600 }; }
+    else if (ev.type === 'smash') { burst(pos, 26, it.kind === 'wall' ? ['#b4513a', '#e6dccb', '#8f3d2c'] : ['#d8403a', '#f4f1ea', '#f2c21b'], 160); cam.shake = Math.max(cam.shake, 0.35); }
+    else if (ev.type === 'shot') {
+      const from = runWorld.player.g.localToWorld(new THREE.Vector3(14, 21, 0));
+      for (let i = 1; i <= 14; i++) {            // a tracer from the cannon to the target
+        const t = i / 15, life = 0.18 + t * 0.12;
+        particles.push({ x: from.x + (pos.x - from.x) * t, y: from.z + (pos.z - from.z) * t, h: from.y + (pos.y - from.y) * t, vx: 0, vy: 0, vh: 0, life, max: life, c: '#19d3ff' });
+      }
+      burst(pos, 22, ['#7b4fd6', '#56c25a', '#ffffff'], 130);
     }
   }
 }
@@ -3353,7 +3510,7 @@ function runNextSplit() {
 function syncRunScene() {
   syncSky();
   syncRunWorld();
-  const p = run.p, pt = pointAt(p.edge, p.s), fr = frameAt(pt), jh = runJumpH(p);
+  const p = run.p, pt = pointAt(p.edge, p.s), fr = frameAt(pt), jh = runHeight(p), t = performance.now() / 1000;
   if (!runWorld.groundAt || Math.hypot(camera3.position.x - runWorld.groundAt.x, camera3.position.z - runWorld.groundAt.y) > 1500) recentreGround(camera3.position.x, camera3.position.z);
   followSun(pt.x, pt.y, pt.z);
   // your car: leans with you, rises when you jump
@@ -3364,13 +3521,25 @@ function syncRunScene() {
   car.g.position.set(pt.x, pt.z, pt.y);
   car.g.translateY(8); car.g.rotateX(p.tilt * 0.5); car.g.translateY(-8);
   car.g.position.addScaledVector(fr.up, jh);
+  // power gear and the fairy's dust
+  const gear = runWorld.gear, pw = p.powers;
+  gear.puncher.visible = pw.puncher > 0; gear.shooter.visible = pw.shooter > 0; gear.fairy.visible = pw.fairy > 0;
+  if (pw.fairy > 0) {
+    const a = t * 3.2;
+    gear.fairy.position.set(-2 + Math.cos(a) * 11, 26 + Math.sin(t * 5) * 2, Math.sin(a) * 11);
+    gear.fairy.rotation.y = -a;
+    if (state === 'running' && Math.random() < 0.7) {
+      const w = gear.fairy.getWorldPosition(new THREE.Vector3()), life = rand(0.5, 1.1);
+      particles.push({ x: w.x, y: w.z, h: w.y, vx: rand(-15, 15), vy: rand(-15, 15), vh: rand(-20, 10), life, max: life, c: Math.random() < 0.5 ? '#ffb3f0' : '#fff3a0' });
+    }
+  }
   // spinning coins, bobbing creatures (only near the rider)
-  const t = performance.now() / 1000;
   for (const [pc, w] of runWorld.pieces) {
-    if (pc.x1 < p.x - 200 || pc.x0 > p.x + 2600) continue;
+    if (pc.s1 < p.cs - 200 || pc.s0 > p.cs + 2600) continue;
     for (const it of w.items) {
       if (!it.mesh.visible) continue;
       if (it.kind === 'coin') it.mesh.rotateY(0.05);
+      else if (it.kind === 'gift') { it.mesh.rotateY(0.03); it.mesh.position.copy(it.mesh.userData.base).addScaledVector(it.mesh.userData.up, 2 * Math.sin(t * 2.5 + it.s)); }
       else if (it.kind === 'critter' || it.kind === 'monster') it.mesh.position.copy(it.mesh.userData.base).addScaledVector(it.mesh.userData.up, Math.abs(Math.sin(t * 3 + it.s)) * (it.kind === 'critter' ? 3 : 4));
     }
   }
@@ -3404,6 +3573,27 @@ function drawRunHud() {
     roundRect(x + 14, y + 29, w - 28, 6, 3); ctx.fillStyle = C.edge; ctx.fill();
     roundRect(x + 14, y + 29, (w - 28) * clamp((run.score - prev) / (next - prev), 0, 1), 6, 3); ctx.fillStyle = '#ffc531'; ctx.fill();
   }
+  // active powers with the time they have left
+  let py = y + 52;
+  for (const [k, label, col] of [['puncher', '🥊 Puncher', '#e5484d'], ['shooter', '🎯 Shooter', '#19d3ff'], ['fairy', '🧚 Fairy: Jump flies', '#ff8fe0']]) {
+    const left = run.p.powers[k];
+    if (left <= 0) continue;
+    roundRect(x, py, w, 36, 12); ctx.globalAlpha = 0.92; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = C.text || '#20263A'; ctx.textAlign = 'left'; ctx.font = '600 13px Fredoka, system-ui, sans-serif';
+    ctx.fillText(label, x + 12, py + 16);
+    roundRect(x + 12, py + 23, (w - 24) * Math.min(1, left / RUN.power), 5, 2.5); ctx.fillStyle = col; ctx.fill();
+    py += 42;
+  }
+  // what the gift held
+  const toast = runWorld.toast;
+  if (toast && performance.now() < toast.until) {
+    ctx.font = '600 16px Fredoka, system-ui, sans-serif';
+    const tw = ctx.measureText(toast.text).width + 32;
+    roundRect((W - tw) / 2, 64, tw, 38, 19); ctx.fillStyle = '#ffd23f'; ctx.fill();
+    ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'center'; ctx.fillText(toast.text, W / 2, 89);
+  }
+  ctx.font = '600 15px Fredoka, system-ui, sans-serif';
   const sp = state === 'running' || state === 'countdown' ? runNextSplit() : null;
   if (sp && sp.d < 2400) {
     const text = run.choice < 0 ? '◀  Left branch at the split' : 'Right branch at the split  ▶';
