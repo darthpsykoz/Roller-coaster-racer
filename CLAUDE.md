@@ -56,12 +56,13 @@ wrapper that shows that file offline.
   only ever lowers; trees/boulders sink with it or hide next to track), so the track is
   never underground), space (stars, moon,
   ringed planet, asteroids, no ground or pillars; the track climbs and dives anywhere
-  between 220 and 1600, meteors fall), Sky City (`city`, test branch: skyscrapers with a
+  between 220 and 1600, meteors fall), Sky City (`city`: skyscrapers with a
   window texture in world units, `MAT.tower`, `cityGeometry`, lit windows at night; plain
   pieces between 40 and 650; show pieces `tower` = straight up a skyscraper wall, over the
   roof, straight down the far side (`runTowerClimb`) and `helix` = 1-2 turns round a round
   tower, climbing or descending (`runHelix`); the towers the track uses are core data
-  (`piece.towers`, `runInTower`) and no track may pass through one (tested); skyline
+  (`piece.towers`, `runInTower`) and no track may pass through one (tested); they are
+  see-through glass (`MAT.towerSee`) so what's beyond them is never hidden; skyline
   towers are removed if later track runs into them; girders fall).
   **Track is see-through in Coin Run** (`MAT.runRail/runTie/runPillar`, opacity 0.1-0.22,
   no shadows) so it never hides coins or dangers; the maze keeps the solid track.
@@ -70,7 +71,7 @@ wrapper that shows that file offline.
   critter chitter, monster growl), panned to its side (beam bar side, split branch side). The course height `run.pz` carries from piece to
   piece (`runLocal` base); other zones ease it back to `RUN.z`. **Start** (Coin Run
   screen, `rollercoasterracer.runstart`): Classic = plains, cave, sea, volcano, then a
-  random zone (from all six) every `RUN.zoneCoins`; or start in a chosen zone, then
+  random zone (from all seven) every `RUN.zoneCoins`; or start in a chosen zone, then
   random. Best score per start (`runBestKey`). Zones advance one step at a time and last at
   least 3 pieces, so a jackpot can't skip one. When a zone is due, track that is still
   far ahead (beyond max(900, 2.5 s)) is rebuilt from the saved generator state

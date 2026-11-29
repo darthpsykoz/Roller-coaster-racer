@@ -1988,6 +1988,7 @@ const MAT = {
     return new THREE.MeshStandardMaterial({ vertexColors: true, map: mk(false), emissiveMap: mk(true), emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.32, metalness: 0.3 });
   })(),
   girder: new THREE.MeshStandardMaterial({ color: 0xd8562a, roughness: 0.5, metalness: 0.3 }),
+  towerSee: null,   // set just below: MAT.tower, see-through
   // Coin Run track: barely there, so it never hides what's coming (colours follow rail/tie/pillar)
   runRail: new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false }),
   runTie: new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.15, transparent: true, opacity: 0.14, depthWrite: false }),
@@ -2001,6 +2002,8 @@ const MAT = {
       return new THREE.CanvasTexture(c);
     })() }),
 };
+MAT.towerSee = MAT.tower.clone();
+Object.assign(MAT.towerSee, { transparent: true, opacity: 0.22, depthWrite: false });
 const GEO = {
   shadow: new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2),
   pillar: new THREE.CylinderGeometry(1, 1, 1, 7).translate(0, 0.5, 0),
@@ -3785,7 +3788,7 @@ function applyZoneEnv(dt, snap) {
   MAT.rail.envMapIntensity = P.env * 0.6 * cur.refl;
   runWorld.groundMat.color.copy(cur.ground);
   for (const [a, b] of [['runRail', 'rail'], ['runTie', 'tie'], ['runPillar', 'pillar']]) { MAT[a].color.copy(MAT[b].color); MAT[a].envMapIntensity = MAT[b].envMapIntensity; }
-  MAT.tower.emissiveIntensity = cur.city || 0; MAT.tower.envMapIntensity = P.env * 0.9 * cur.refl;
+  MAT.tower.emissiveIntensity = MAT.towerSee.emissiveIntensity = cur.city || 0; MAT.tower.envMapIntensity = MAT.towerSee.envMapIntensity = P.env * 0.9 * cur.refl;
   runWorld.water.visible = cur.water > 0.01; runWorld.waterMat.opacity = 0.88 * cur.water;
   runWorld.head.intensity = 2.6 * cur.head;
   // space: stars, a moon ahead and a ringed planet, no ground
@@ -3900,11 +3903,17 @@ function zoneScenery(pc, G, g, ox, oy) {
     const city = { pc, blocks, mesh: null, ox, oy };
     city.rebuild = () => {
       if (city.mesh) { g.remove(city.mesh); city.mesh.geometry.dispose(); }
-      city.mesh = new THREE.Mesh(cityGeometry(city.blocks.filter(b => !b.gone), ox, oy), MAT.tower);
+      city.mesh = new THREE.Mesh(cityGeometry(city.blocks.filter(b => !b.gone && !b.fixed), ox, oy), MAT.tower);
       city.mesh.castShadow = city.mesh.receiveShadow = true;
       g.add(city.mesh);
     };
     city.rebuild();
+    // the towers you climb and spiral round are glass you can see through, so what's on
+    // the track beyond them is never hidden
+    if (blocks.some(b => b.fixed)) {
+      const see = new THREE.Mesh(cityGeometry(blocks.filter(b => b.fixed), ox, oy), MAT.towerSee);
+      see.renderOrder = 2; g.add(see);
+    }
     runWorld.terrains.push(city);
   } else if (pc.zone === 'space') {
     // asteroids drifting all around the track, above and below
