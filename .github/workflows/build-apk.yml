@@ -13,6 +13,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Find the project
+        id: find
+        run: |
+          # Use the first complete copy of the project; if there's none (for example
+          # only loose files were uploaded), unpack the uploaded zip and look again
+          complete() { [ -f "$1/settings.gradle.kts" ] && [ -f "$1/app/build.gradle.kts" ] && [ -f "$1/gradle/wrapper/gradle-wrapper.jar" ]; }
+          pick() { for g in $(find "$1" -name gradlew -type f -not -path './.git/*'); do d=$(dirname "$g"); if complete "$d"; then echo "$g"; return; fi; done; }
+          gw=$(pick .)
+          if [ -z "$gw" ]; then
+            z=$(find . -maxdepth 3 -name '*.zip' -type f -not -path './.git/*' | head -n 1)
+            if [ -n "$z" ]; then
+              echo "Unpacking $z"
+              rm -rf _project && mkdir -p _project && unzip -q -o "$z" -d _project
+              gw=$(pick ./_project)
+            fi
+          fi
+          if [ -z "$gw" ]; then
+            echo "::error::Could not find the project. Upload roller-coaster-racer-android.zip to the repository (Add file > Upload files)."
+            exit 1
+          fi
+          dir=$(dirname "$gw")
+          for f in settings.gradle.kts build.gradle.kts app/build.gradle.kts gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties app/src/main/assets/index.html; do
+            if [ ! -f "$dir/$f" ]; then echo "::error::Missing file: $f (it should be in $dir). Please upload it."; missing=1; fi
+          done
+          [ -z "$missing" ] || exit 1
+          echo "Project found in: $dir"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -23,12 +51,14 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Build the APK
+        working-directory: ${{ steps.find.outputs.dir }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
           name: roller-coaster-racer-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.find.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
