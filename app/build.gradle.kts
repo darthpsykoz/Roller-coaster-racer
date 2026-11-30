@@ -23,10 +23,13 @@ android {
         create("upload") {
             val store = System.getenv("UPLOAD_STORE_FILE")
             if (store != null) {
+                // the key file is PKCS12, where the key's password is always the store password
+                // (trimmed: a space copied along with a secret is an easy mistake)
+                val pw = System.getenv("UPLOAD_STORE_PASSWORD")?.trim()
                 storeFile = file(store)
-                storePassword = System.getenv("UPLOAD_STORE_PASSWORD")
-                keyAlias = System.getenv("UPLOAD_KEY_ALIAS")
-                keyPassword = System.getenv("UPLOAD_KEY_PASSWORD")
+                storePassword = pw
+                keyAlias = System.getenv("UPLOAD_KEY_ALIAS")?.trim()
+                keyPassword = pw
             }
         }
     }

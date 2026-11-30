@@ -86,7 +86,7 @@ jobs:
           UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
           UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
         run: |
-          echo "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-key.jks"
+          echo "$UPLOAD_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/upload-key.jks"
           export UPLOAD_STORE_FILE="$RUNNER_TEMP/upload-key.jks"
           ./gradlew bundleRelease --no-daemon --stacktrace
           rm -f "$RUNNER_TEMP/upload-key.jks"
