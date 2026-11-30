@@ -91,6 +91,24 @@ wrapper that shows that file offline.
   without braking and are dodged by braking at x1/x3/x6). Seeded and
   fixed-step like the maze.
 
+- **Monster Hunt** (third mode on the main menu, test branch `hunt`; core: `HUNT`, `HUNT_FOES`,
+  `HUNT_BOSS`, `newHunt`, `huntStep`; browser: `showHuntReady`, `syncHunt`, `huntAim`, `drawHuntHud`):
+  a Coin Run course (`newRun(seed, zone, { level })`, `run.hunt`) with no coins, obstacles or
+  splits, at a steady `HUNT.speed` × `RUN.base`, while monsters come at you: walkers down the
+  track, flyers that keep up with you and close in, weaving. Your gun (`HUNT.gunH` above the
+  track) fires on its own every `HUNT.fire` s along `input.aim` (from the browser: the camera
+  ray through the mouse/finger, or straight at a monster/thrown thing near it: aim help, 50 px
+  mouse / 80 px touch). 7 levels = the zones in order plains, cave, sea, volcano, mountains,
+  city, space (`HUNT.levels`); the track bends more (`HUNT.curve`) and has more show pieces
+  (`HUNT.show`) with the level; monsters get tougher and faster. After `HUNT.quota(level)` =
+  10 + 5 × level kills the zone's boss comes in from far ahead and stays `HUNT.bossGap` ahead,
+  swaying and throwing things (rock, web, water, fireball, snowball, missile, plasma; more at a
+  time later) that you can shoot down. 5 hearts (`HUNT.hearts`); a monster or throw reaching you
+  costs one. Bosses: dinosaur, spider queen, kraken, lava dragon, bigfoot, mega robot, alien
+  mothership. Progress/best times in `rollercoasterracer.hunt`; `HUNT_ALL_OPEN` (testing)
+  opens every level. Monsters glow in the cave. `node tools/test-hunt.js` must pass (perfect
+  aim clears every level, never shooting loses, determinism).
+
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
 - **Neighbouring loops can be joined:** east/west and north/south by lane-change
@@ -200,6 +218,7 @@ wrapper that shows that file offline.
   other branch at `/preview/<branch>/`; reruns after every APK build.
 - `README.md`: build and install instructions.
 - `tools/pick-fixed-seeds.js`: Node script that checks/picks the fixed 3D level seeds.
+- `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
 - `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule, no
   track through towers). The bot never presses Jump while flying (that lands you).
 
