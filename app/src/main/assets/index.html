@@ -1433,10 +1433,11 @@ function genRunPiece(run) {
   let type = n === 0 ? 'intro' : n === 1 ? 'plain' : null;
   if (!type) {
     const r = rng();
-    if (run.hunt) type = r < HUNT.show[run.hunt.level - 1] && run.last !== 'show' ? 'show' : 'plain';   // Monster Hunt: no splits
+    if (run.hunt) type = !run.hunt.arena && r < HUNT.show[run.hunt.level - 1] && run.last !== 'show' ? 'show' : 'plain';   // Monster Hunt: no splits
     else type = r < 0.27 && run.last !== 'split' ? 'split' : r < 0.52 && run.last !== 'show' ? 'show' : 'plain';
   }
-  const bend = run.hunt ? HUNT.curve[run.hunt.level - 1] : 1;     // Monster Hunt: gentle track in early levels
+  const bend = run.hunt ? (run.hunt.arena ? 0.1 : HUNT.curve[run.hunt.level - 1]) : 1;     // Monster Hunt: gentle track in early levels and for boss fights
+  const arena = run.hunt && run.hunt.arena;                       // boss fight: level track, so the boss stays in view
   run.lastBefore = run.last;
   run.last = type;
   const zone = runZone(run);
@@ -1464,7 +1465,12 @@ function genRunPiece(run) {
     // height: mountains climb and descend, space goes anywhere (no ground), other zones ease
     // back down to the normal height; hills now and then
     let dz = 0, wave = 0, wk = 1;
-    if (zone === 'space' && type !== 'intro') {
+    if (run.hunt) {
+      // Monster Hunt: the zone's height, reached gently, and low hills (none in a boss fight)
+      dz = clamp(zone === 'space' ? 400 : zone === 'city' ? 250 : zone === 'mountains' ? 300 : RUN.z, 40, 1600) - run.pz;
+      dz = Math.sign(dz) * Math.min(Math.abs(dz), 0.12 * L);
+      if (!arena && type !== 'intro' && rng() < 0.5) { wave = (15 + 5 * run.hunt.level) * (rng() < 0.5 ? -1 : 1); wk = 1; }
+    } else if (zone === 'space' && type !== 'intro') {
       dz = run.pz < 220 ? 220 - run.pz + rng() * 300 : (rng() * 2 - 1) * Math.min(0.5 * L, 650);
       dz = clamp(run.pz + dz, 220, 1600) - run.pz;
       if (rng() < 0.65) { wave = (50 + 100 * rng()) * (rng() < 0.5 ? -1 : 1); wk = 1 + Math.floor(rng() * 2); }
@@ -1550,7 +1556,7 @@ function genRunPiece(run) {
 
 function newRun(seed, startZone = 'classic', hunt = null) {
   const run = { seed, startZone, hunt: hunt && { level: hunt.level, zone: startZone, hearts: HUNT.hearts, hurt: 0, kills: 0, quota: HUNT.quota(hunt.level), foes: [], shots: [], bullets: [],
-                boss: null, won: false, time: 0, spawnT: 2.5, fireT: 0, nextId: 1, events: [], rng: mulberry32(seed * 6151 + 29) }, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
+                boss: null, arena: false, won: false, time: 0, spawnT: 2.5, fireT: 0, nextId: 1, events: [], rng: mulberry32(seed * 6151 + 29) }, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
                 px: 0, py: 0, pz: RUN.z, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, secs: 0, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
   run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0,
             powers: { puncher: 0, shooter: 0, fairy: 0 }, brakeT: 0, brakeCool: 0 };
@@ -1695,8 +1701,8 @@ const HUNT = {
   hearts: 5, hurtT: 0.6,                    // hits you can take; no further hits for this long after one
   fire: 0.11, bulletV: 2400, bulletLife: 0.45,
   quota: level => 10 + 5 * level,           // kills before the boss comes
-  curve: [0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 1],     // how much the track bends, by level
-  show: [0, 0.05, 0.12, 0.18, 0.24, 0.3, 0.35],     // chance of loops and other big shapes, by level
+  curve: [0.08, 0.1, 0.12, 0.15, 0.17, 0.2, 0.22],  // how much the track bends, by level: always gentle, so nothing hides behind it
+  show: [0, 0, 0, 0, 0, 0, 0],                       // no loops or corkscrews (they hide monsters)
   gunH: 20,                                 // the gun is this high above the track
   big: 2, bossBig: 1.6,                     // monsters and bosses are drawn (and hit) this much bigger than their models
   bossGap: 330,                             // the boss keeps this far ahead of you
@@ -1712,15 +1718,32 @@ const HUNT_FOES = {
   city:      [{ name: 'robot', move: 'walk', hp: 4, v: 60, r: 11 }, { name: 'drone', move: 'fly', hp: 3, v: 100, r: 9, wob: 0.7 }],
   space:     [{ name: 'crawler', move: 'walk', hp: 5, v: 70, r: 11 }, { name: 'ufo', move: 'fly', hp: 4, v: 115, r: 11, wob: 0.9 }],
 };
-// Bosses: hp, size, what they throw, how often, how fast it flies
+// Bosses. Their body is armour (shots bounce off: 'clank'); only the weak point hurts, and it
+// only opens when you do the right thing. throws: [kind, weight]; every: seconds between throws;
+// v: throw speed; bodyK: body hit radius × r; weak: weak point offset (×r: f towards you, u up).
+//   dino        shoot the rock while it's still near its head: dazed, its eye opens for 3 s
+//   spiderqueen shoot webs (3 open its belly); egg sacs: leave them, shot ones hatch spiderlings
+//   kraken      its head opens while it winds up a throw; water: shoot; ink: leave (shot = blinded)
+//   dragon      mouth opens before it breathes fire: enough hits in it stop the breath (else it burns you);
+//               fireballs: shoot; lava bombs: leave (shot = they split into fireballs at you)
+//   bigfoot     shoot the ice overhang above it: it falls and opens its chest; hitting Bigfoot angers it
+//   mech        shoot the crane cable: the load drops and cracks it open; hitting the armour = missile
+//               barrage; missiles: shoot; flares: leave (shot = barrage)
+//   mothership  shoot its 3 shield pods in the order shown (wrong one: shields back + counter-attack),
+//               then the core opens; plasma: shoot; mines: leave (shot = they burst into plasma at you)
 const HUNT_BOSS = {
-  plains:    { name: 'dino', hp: 40, r: 48, throws: 'rock', every: 2.6, v: 150 },
-  cave:      { name: 'spiderqueen', hp: 55, r: 50, throws: 'web', every: 2.4, v: 160 },
-  sea:       { name: 'kraken', hp: 70, r: 55, throws: 'water', every: 2.2, v: 170 },
-  volcano:   { name: 'dragon', hp: 85, r: 55, throws: 'fireball', every: 2.0, v: 185 },
-  mountains: { name: 'bigfoot', hp: 100, r: 58, throws: 'snowball', every: 1.9, v: 195 },
-  city:      { name: 'mech', hp: 120, r: 58, throws: 'missile', every: 1.8, v: 210 },
-  space:     { name: 'mothership', hp: 150, r: 65, throws: 'plasma', every: 1.6, v: 225 },
+  plains:    { name: 'dino', hp: 40, r: 48, throws: [['rock', 1]], every: 3.0, v: 150, bodyK: 0.8, weak: { f: 0.7, u: 0.62 }, weakR: 9 },
+  cave:      { name: 'spiderqueen', hp: 50, r: 50, throws: [['web', 0.6], ['egg', 0.4]], every: 2.1, v: 165, bodyK: 0.8, weak: { f: 0.85, u: -0.15 }, weakR: 11 },
+  sea:       { name: 'kraken', hp: 60, r: 55, throws: [['water', 0.6], ['ink', 0.4]], every: 2.4, v: 175, bodyK: 0.75, weak: { f: 0.55, u: 0.78 }, weakR: 11, wind: 1.6 },
+  volcano:   { name: 'dragon', hp: 70, r: 55, throws: [['fireball', 0.6], ['lavabomb', 0.4]], every: 1.8, v: 190, bodyK: 0.75, weak: { f: 0.88, u: 0.3 }, weakR: 10, breath: 7 },
+  mountains: { name: 'bigfoot', hp: 80, r: 58, throws: [['snowball', 1]], every: 2.0, v: 195, bodyK: 0.8, weak: { f: 0.9, u: 0.1 }, weakR: 12, ice: true },
+  city:      { name: 'mech', hp: 90, r: 58, throws: [['missile', 0.6], ['flare', 0.4]], every: 1.9, v: 210, bodyK: 0.65, weak: { f: 0.72, u: 0.15 }, weakR: 11, crane: true },
+  space:     { name: 'mothership', hp: 100, r: 65, throws: [['plasma', 0.6], ['mine', 0.4]], every: 1.7, v: 225, bodyK: 0.55, weak: { f: 0.45, u: -0.4 }, weakR: 13, pods: true },
+};
+// What the bosses throw: shoot it (good), or leave it alone: those fly past you, and shooting one backfires
+const HUNT_THROWN = {
+  rock: {}, web: {}, water: {}, fireball: {}, snowball: {}, missile: {}, plasma: {},
+  egg: { bad: 'spiders' }, ink: { bad: 'ink' }, lavabomb: { bad: 'split', into: 'fireball' }, flare: { bad: 'barrage' }, mine: { bad: 'split', into: 'plasma' },
 };
 
 function newHunt(seed, level) {
@@ -1754,12 +1777,12 @@ function huntSpawn(run) {
   m.maxHp = m.hp;
   if (m.move === 'walk') { m.cs = p.cs + 850 + rng() * 300; m.lat = (rng() * 2 - 1) * 4; }   // far enough ahead to take ~4 s to reach you
   else {
-    // from in front or to the sides (wider with the level), some height above you
-    const maxA = Math.min(2.2, 0.9 + 0.2 * L), a = (rng() * 2 - 1) * maxA, d = 380 + rng() * 160;
+    // ahead of you, inside what the camera sees (even on a portrait phone), a little above the track
+    const a = (rng() * 2 - 1) * 0.22, d = 400 + rng() * 160;
     const fx = g.hx, fy = g.hy;
     m.x = g.x + (fx * Math.cos(a) - fy * Math.sin(a)) * d;
     m.y = g.y + (fy * Math.cos(a) + fx * Math.sin(a)) * d;
-    m.z = g.z + (H.zone === 'space' ? (rng() * 2 - 1) * 180 : 50 + rng() * 170);
+    m.z = g.z + 30 + rng() * 80;
     if (H.zone !== 'space') m.z = Math.max(m.z, 25);
   }
   H.foes.push(m);
@@ -1776,6 +1799,17 @@ function segHit(a, b, c, r) {
   const t = clamp(((c.x - a.x) * dx + (c.y - a.y) * dy + (c.z - a.z) * dz) / L2, 0, 1);
   return Math.hypot(a.x + dx * t - c.x, a.y + dy * t - c.y, a.z + dz * t - c.z) < r;
 }
+// Throw away the course beyond distance `cut` and build it again from the generator state
+// saved at that piece (used for zone changes in Coin Run and boss arenas in Monster Hunt)
+function runRebuildAhead(run, cut) {
+  const p = run.p, k = run.pieces.findIndex(pc => pc.s0 > cut);
+  if (k <= run.pieces.indexOf(p.piece)) return;
+  const st = run.pieces[k].start;
+  Object.assign(run, { px: st.px, py: st.py, pz: st.pz, hd: st.hd, lastObsS: st.lastObsS, lastObsJump: st.lastObsJump, lastDropS: st.lastDropS,
+                       lastGiftS: st.lastGiftS, bonus: st.bonus, last: st.last, genS: run.pieces[k].s0 });
+  run.removed.push(...run.pieces.splice(k));
+  while (run.genS < p.cs + RUN.ahead) genRunPiece(run);
+}
 function huntStep(run, input, dt) {
   const H = run.hunt, p = run.p, L = H.level;
   if (p.dead || H.won) return;
@@ -1791,8 +1825,17 @@ function huntStep(run, input, dt) {
   }
   if (!H.boss && H.kills >= H.quota) {
     const b = HUNT_BOSS[H.zone];
-    H.boss = { boss: true, name: b.name, hp: Math.round(b.hp * (1 + 0.1 * (L - 1))), r: b.r * HUNT.bossBig, cs: p.cs + 1400, lat: 0, t: 0, throwT: 3 };
-    H.boss.maxHp = H.boss.hp;
+    const B = H.boss = { boss: true, name: b.name, hp: Math.round(b.hp * (1 + 0.1 * (L - 1))), r: b.r * HUNT.bossBig, cs: p.cs + 1400, lat: 0, t: 0, throwT: 3,
+      weakT: 0, wind: 0, anger: 0, barrageCd: 0, webs: 0, breathT: 4, breathWind: 0, mouthHits: 0, weakPart: { kind: 'weak', hp: 1e9 } };
+    B.maxHp = B.hp;
+    H.arena = true;
+    runRebuildAhead(run, p.cs + 500);
+    if (b.ice) B.ice = { kind: 'ice', hp: 10, maxHp: 10, r: 22 };
+    if (b.crane) B.cable = { kind: 'cable', hp: 8, maxHp: 8, r: 16 };
+    if (b.pods) {                                             // three pods, shot in a shuffled order 1-2-3
+      const order = [1, 2, 3]; for (let i = 2; i > 0; i--) { const j = Math.floor(H.rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      B.pods = order.map(o => ({ kind: 'pod', order: o, hp: 4, maxHp: 4, r: 15 })); B.nextPod = 1;
+    }
     H.events.push({ type: 'boss' });
   }
   for (const m of H.foes) {
@@ -1805,38 +1848,22 @@ function huntStep(run, input, dt) {
       const d = Math.hypot(g.x - m.x, g.y - m.y, g.z - m.z);
       let ax = g.x - m.x, ay = g.y - m.y, az = g.z - m.z;
       const n = Math.hypot(ax, ay, az) || 1; ax /= n; ay /= n; az /= n;
-      const w = m.wob * Math.sin(m.t * 2.6 + m.id), sx = -ay, sy = ax;      // sideways weave
+      const w = 0.5 * m.wob * Math.sin(m.t * 2.6 + m.id), sx = -ay, sy = ax;      // a gentle sideways weave
       m.x += pv.x * dt + (ax + sx * w) * m.v * dt; m.y += pv.y * dt + (ay + sy * w) * m.v * dt;
       m.z += pv.z * dt + (az + 0.4 * w * Math.cos(m.t * 2)) * m.v * dt;
       if (H.zone !== 'space') m.z = Math.max(m.z, 12);
       if (d < m.r + 10) { m.dead = 'reached'; huntHurt(run); }
     }
   }
-  // the boss: comes in from far ahead, then keeps its distance, swaying, throwing things at you
+  // the boss: comes in from far ahead, keeps its distance, swaying, throwing things at you
   const B = H.boss;
-  if (B) {
-    B.t += dt;
-    B.cs = Math.max(p.cs + HUNT.bossGap, B.cs - 200 * dt);   // you catch up with it, then it keeps its distance
-    B.lat = Math.sin(B.t * 0.7) * 70;
-    B.throwT -= dt;
-    if (B.throwT <= 0 && B.cs - p.cs < 700) {
-      const bd = HUNT_BOSS[H.zone], from = huntPos(run, B), n = 1 + Math.floor(L / 3);
-      for (let i = 0; i < n; i++) {
-        const d = Math.hypot(g.x - from.x, g.y - from.y, g.z - from.z), v = bd.v * (1 + 0.04 * (L - 1)), tt = d / (v + p.v);
-        let dx = g.x + pv.x * tt - from.x, dy = g.y + pv.y * tt - from.y, dz = g.z + pv.z * tt - from.z;
-        const nn = Math.hypot(dx, dy, dz) || 1, spread = (i - (n - 1) / 2) * 0.12;
-        dx /= nn; dy /= nn; dz /= nn;
-        H.shots.push({ id: H.nextId++, kind: bd.throws, x: from.x, y: from.y, z: from.z, vx: (dx - dy * spread) * v, vy: (dy + dx * spread) * v, vz: dz * v, r: 11, hp: 1, t: 0 });
-      }
-      B.throwT = bd.every * (1 - 0.04 * (L - 1)) * (0.8 + 0.4 * H.rng());
-      H.events.push({ type: 'throw' });
-    }
-  }
+  if (B) huntBoss(run, g, pv, dt);
   for (const s of H.shots) {
     s.t += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
     if (Math.hypot(g.x - s.x, g.y - s.y, g.z - s.z) < s.r + 10) { s.dead = 'reached'; huntHurt(run); }
     else if (s.t > 8) s.dead = 'gone';
   }
+  H.ink = Math.max(0, (H.ink || 0) - dt);
   // your gun: fires on its own along your aim
   H.fireT -= dt;
   if (input.aim && H.fireT <= 0) {
@@ -1845,19 +1872,24 @@ function huntStep(run, input, dt) {
     H.fireT = HUNT.fire;
     H.events.push({ type: 'fire' });
   }
-  const targets = [...H.foes.filter(m => !m.dead).map(m => ({ m, c: huntPos(run, m) })), ...H.shots.filter(s => !s.dead).map(m => ({ m, c: m })), ...(B ? [{ m: B, c: huntPos(run, B) }] : [])];
+  // what a shot can hit: monsters, thrown things, the boss's parts (before its armour), its armour
+  const targets = [...H.foes.filter(m => !m.dead).map(m => ({ m, c: huntPos(run, m), r: m.r + 2 })), ...H.shots.filter(x => !x.dead).map(x => ({ m: x, c: x, r: x.r + 2 }))];
+  if (B) for (const pt of huntBossParts(run)) targets.push({ m: pt, c: pt.c, r: pt.r, part: true });
+  if (B) targets.push({ m: B, c: huntPos(run, B), r: B.r * HUNT_BOSS[H.zone].bodyK, body: true });
   for (const b of H.bullets) {
     const a = { x: b.x, y: b.y, z: b.z };
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.t += dt;
-    for (const { m, c } of targets) {
-      if (m.dead || m.hp <= 0 || !segHit(a, b, c, m.r + 2)) continue;
-      m.hp--; b.dead = true;
-      if (m.hp <= 0) {
-        m.dead = 'shot';
-        if (m === B) { H.won = true; H.events.push({ type: 'bossdown', at: c }); }
-        else if (H.shots.includes(m)) H.events.push({ type: 'pop', at: c, kind: m.kind });
-        else { H.kills++; H.events.push({ type: 'kill', at: c, name: m.name }); }
-      } else H.events.push({ type: 'hit', at: c, boss: m === B });
+    for (const tg of targets) {
+      const m = tg.m;
+      if (m.dead || (m.hp !== undefined && m.hp <= 0) || !segHit(a, b, tg.c, tg.r)) continue;
+      b.dead = true;
+      if (tg.body) { huntBodyHit(run, tg.c); break; }
+      if (tg.part) { huntPartHit(run, m, tg.c); break; }
+      m.hp--;
+      if (m.hp > 0) { H.events.push({ type: 'hit', at: tg.c }); break; }
+      m.dead = 'shot';
+      if (H.shots.includes(m)) huntShotDown(run, m);
+      else { H.kills++; H.events.push({ type: 'kill', at: tg.c, name: m.name }); }
       break;
     }
     if (b.t > HUNT.bulletLife) b.dead = true;
@@ -1865,6 +1897,123 @@ function huntStep(run, input, dt) {
   H.bullets = H.bullets.filter(b => !b.dead);
   H.foes = H.foes.filter(m => !m.dead);
   H.shots = H.shots.filter(s => !s.dead);
+}
+
+// The boss's frame: f towards you (level), u up, r to its right
+function huntBossFrame(run) {
+  const B = run.hunt.boss, c = huntPos(run, B), g = huntGun(run);
+  let fx = g.x - c.x, fy = g.y - c.y; const n = Math.hypot(fx, fy) || 1; fx /= n; fy /= n;
+  return { c, f: { x: fx, y: fy, z: 0 }, r: { x: fy, y: -fx, z: 0 } };
+}
+const huntAt = (F, k) => ({ x: F.c.x + F.f.x * k.f + F.r.x * (k.r || 0), y: F.c.y + F.f.y * k.f + F.r.y * (k.r || 0), z: F.c.z + (k.u || 0) });
+// The parts of the boss you can shoot right now (each { kind, c, r, hp })
+function huntBossParts(run) {
+  const H = run.hunt, B = H.boss, bd = HUNT_BOSS[H.zone], F = huntBossFrame(run), R = B.r, out = [];
+  const weakOpen = B.weakT > 0 || B.wind > 0 || B.breathWind > 0;
+  if (weakOpen) { B.weakPart.c = huntAt(F, { f: bd.weak.f * R, u: bd.weak.u * R }); B.weakPart.r = bd.weakR * HUNT.bossBig; out.push(B.weakPart); }
+  if (B.ice && !B.ice.down) { B.ice.c = huntAt(F, { f: 0.2 * R, u: 1.45 * R }); out.push(B.ice); }
+  if (B.cable && !B.cable.down) { B.cable.c = huntAt(F, { f: 0.1 * R, r: 1.25 * R, u: 1.05 * R }); out.push(B.cable); }
+  if (B.pods) B.pods.forEach((p, i) => {
+    if (p.down) return;
+    const a = B.t * 0.6 + i * 2.094;
+    p.c = huntAt(F, { f: 0.3 * R, r: Math.cos(a) * 1.5 * R, u: Math.sin(a) * 0.9 * R + 0.2 * R });
+    out.push(p);
+  });
+  return out;
+}
+function huntThrow(run, kind, from, g, pv, speed, miss) {
+  const H = run.hunt, d = Math.hypot(g.x - from.x, g.y - from.y, g.z - from.z), tt = d / (speed + run.p.v);
+  let tx = g.x + pv.x * tt, ty = g.y + pv.y * tt, tz = g.z + pv.z * tt;
+  if (miss) { const n = Math.hypot(pv.x, pv.y) || 1; tx += pv.y / n * miss; ty -= pv.x / n * miss; tz += 25; }   // aimed to fly past you
+  let dx = tx - from.x, dy = ty - from.y, dz = tz - from.z; const nn = Math.hypot(dx, dy, dz) || 1;
+  H.shots.push({ id: H.nextId++, kind, bad: (HUNT_THROWN[kind] || {}).bad || null, x: from.x, y: from.y, z: from.z, vx: dx / nn * speed, vy: dy / nn * speed, vz: dz / nn * speed, r: 11, hp: 1, t: 0 });
+}
+function huntBoss(run, g, pv, dt) {
+  const H = run.hunt, B = H.boss, p = run.p, L = H.level, bd = HUNT_BOSS[H.zone], rng = H.rng;
+  B.t += dt;
+  B.cs = Math.max(p.cs + HUNT.bossGap, B.cs - 200 * dt);   // you catch up with it, then it keeps its distance
+  B.lat = Math.sin(B.t * 0.7) * 70;
+  B.weakT = Math.max(0, B.weakT - dt); B.anger = Math.max(0, B.anger - dt); B.barrageCd = Math.max(0, B.barrageCd - dt);
+  const near = B.cs - p.cs < 800, from = () => { const c = huntPos(run, B); return { x: c.x, y: c.y, z: c.z + B.r * 0.5 }; };
+  const speed = bd.v * (1 + 0.03 * (L - 1));
+  // structures come back a while after they've been used
+  for (const s of [B.ice, B.cable, ...(B.pods || [])]) if (s && s.down && (s.back -= dt) <= 0) { s.down = false; s.hp = s.maxHp; }
+  if (B.pods && B.pods.every(x => x.down) && B.weakT <= 0) { for (const x of B.pods) { x.down = false; x.hp = x.maxHp; } B.nextPod = 1; }
+  // the dragon's fire breath: its mouth opens; hit it enough before it breathes, or it burns you
+  if (bd.breath && near) {
+    if (B.breathWind > 0) {
+      B.breathWind -= dt;
+      if (B.breathWind <= 0) {
+        if (B.mouthHits >= 6) { B.weakT = 2; H.events.push({ type: 'choke' }); }
+        else { H.events.push({ type: 'breath' }); H.hurt = 0; huntHurt(run); }
+        B.breathT = bd.breath;
+      }
+    } else if ((B.breathT -= dt) <= 0) { B.breathWind = 2.2; B.mouthHits = 0; H.events.push({ type: 'open' }); }
+  }
+  // throwing (the kraken winds up first, with its head open)
+  if (B.wind > 0) {
+    B.wind -= dt;
+    if (B.wind <= 0) huntBossThrow(run, g, pv, speed, from());
+  } else if (near && B.breathWind <= 0 && (B.throwT -= dt) <= 0) {
+    if (bd.wind) { B.wind = bd.wind; H.events.push({ type: 'open' }); }
+    else huntBossThrow(run, g, pv, speed, from());
+    B.throwT = bd.every * (1 - 0.03 * (L - 1)) * (B.anger > 0 ? 0.45 : 1) * (0.85 + 0.3 * rng());
+  }
+}
+function huntBossThrow(run, g, pv, speed, from) {
+  const H = run.hunt, bd = HUNT_BOSS[H.zone], rng = H.rng;
+  let r = rng(), kind = bd.throws[bd.throws.length - 1][0];
+  for (const [k, w] of bd.throws) { if (r < w) { kind = k; break; } r -= w; }
+  const bad = (HUNT_THROWN[kind] || {}).bad;
+  huntThrow(run, kind, from, g, pv, speed, bad ? (rng() < 0.5 ? -1 : 1) * (70 + 30 * rng()) : 0);
+  if (H.level >= 5 && !bad && rng() < 0.35) huntThrow(run, kind, { ...from, z: from.z + 30 }, g, pv, speed * 0.9, 0);
+  H.events.push({ type: 'throw', kind });
+}
+function huntBarrage(run, n, kind = 'missile') {
+  const H = run.hunt, B = H.boss, g = huntGun(run), p = run.p, pv = { x: g.tx * p.v, y: g.ty * p.v, z: g.tz * p.v }, c = huntPos(run, B);
+  for (let i = 0; i < n; i++) huntThrow(run, kind, { x: c.x, y: c.y, z: c.z + B.r * (0.3 + 0.25 * i) }, g, pv, HUNT_BOSS[H.zone].v * (0.9 + 0.1 * i), 0);
+}
+// A thrown thing you shot down (bad ones backfire)
+function huntShotDown(run, s) {
+  const H = run.hunt, B = H.boss, bd = HUNT_THROWN[s.kind] || {};
+  H.events.push({ type: 'pop', at: { x: s.x, y: s.y, z: s.z }, kind: s.kind, bad: !!bd.bad });
+  if (s.kind === 'rock' && B && s.t < 1.2) { B.weakT = 3; H.events.push({ type: 'stun', at: { x: s.x, y: s.y, z: s.z } }); }     // near its head: dazed
+  if (s.kind === 'web' && B && ++B.webs >= 3) { B.webs = 0; B.weakT = 3.5; H.events.push({ type: 'stun' }); }
+  if (bd.bad === 'spiders') for (let i = 0; i < 3; i++) H.foes.push({ id: H.nextId++, name: 'spider', move: 'fly', hp: 1, maxHp: 1, r: 7 * HUNT.big, v: 120, wob: 0.6, t: i, extra: true, x: s.x + (i - 1) * 15, y: s.y, z: s.z });
+  if (bd.bad === 'ink') H.ink = 2.2;
+  if (bd.bad === 'split') { const g = huntGun(run), p = run.p, pv = { x: g.tx * p.v, y: g.ty * p.v, z: g.tz * p.v };
+    for (let i = 0; i < 3; i++) huntThrow(run, bd.into, { x: s.x + (i - 1) * 20, y: s.y, z: s.z + (i - 1) * 10 }, g, pv, 160, 0); }
+  if (bd.bad === 'barrage') huntBarrage(run, 3);
+  if (bd.bad) H.events.push({ type: 'backfire', kind: s.kind });
+}
+// You hit the armour: nothing, or it makes things worse
+function huntBodyHit(run, c) {
+  const H = run.hunt, B = H.boss;
+  H.events.push({ type: 'clank', at: c });
+  if (H.zone === 'mountains' && B.anger <= 0) { B.anger = 5; H.events.push({ type: 'angry' }); }
+  if (H.zone === 'city' && B.barrageCd <= 0) { B.barrageCd = 3; huntBarrage(run, 3); H.events.push({ type: 'angry' }); }
+}
+function huntPartHit(run, pt, c) {
+  const H = run.hunt, B = H.boss;
+  if (pt.kind === 'weak') {
+    B.hp--; if (B.breathWind > 0) B.mouthHits++;
+    H.events.push({ type: 'hit', at: c, boss: true });
+    if (B.hp <= 0) { H.won = true; H.events.push({ type: 'bossdown', at: huntPos(run, B) }); }
+    return;
+  }
+  if (pt.kind === 'pod' && pt.order !== B.nextPod) {            // wrong order: shields back up, and it hits back
+    for (const x of B.pods) { x.down = false; x.hp = x.maxHp; }
+    B.nextPod = 1; huntBarrage(run, 4, 'plasma');
+    H.events.push({ type: 'wrong', at: c });
+    return;
+  }
+  pt.hp--;
+  H.events.push({ type: 'hit', at: c });
+  if (pt.hp > 0) return;
+  pt.down = true; pt.back = pt.kind === 'pod' ? 1e9 : pt.kind === 'ice' ? 7 : 8;
+  H.events.push({ type: 'part', kind: pt.kind, at: c });
+  if (pt.kind === 'pod') { B.nextPod++; if (B.pods.every(x => x.down)) { B.weakT = 6; H.events.push({ type: 'stun' }); } }
+  else { B.weakT = pt.kind === 'ice' ? 4 : 4.5; H.events.push({ type: 'stun' }); }
 }
 
 /* ======================= DOM, RENDERING, GAME ======================= */
@@ -1951,6 +2100,7 @@ const SFX = (() => {
     rise: t => hiss(t, 'bandpass', 300, 1400, RUN.dropFall, 0.14, 1.2, 0.6),           // a wave rising
     rumble: t => { hiss(t, 'lowpass', 260, 520, RUN.dropFall, 0.3, 0.8, 0.3); tone(t, 'sine', 55, 70, RUN.dropFall, 0.15, { attack: 0.3, trem: 9 }); },   // a boulder rolling
     boom: t => { tone(t, 'sine', 90, 30, 0.7, 0.5); hiss(t, 'lowpass', 900, 120, 0.8, 0.35, 0.7); },
+    clank: t => { tone(t, 'square', 1900, 1700, 0.08, 0.05, { lp: 5000 }); tone(t, 'square', 2850, 2600, 0.06, 0.03, { lp: 6000 }); },   // a shot bouncing off armour
     pew: t => tone(t, 'square', 1250, 520, 0.07, 0.035, { lp: 3500 }),                        // your gun
     pop: t => { tone(t, 'sine', 620, 1240, 0.12, 0.2); hiss(t, 'bandpass', 2600, 900, 0.18, 0.12, 1.5); },   // a monster goes
     hurt: t => { tone(t, 'sawtooth', 220, 90, 0.35, 0.22, { lp: 1200 }); hiss(t, 'lowpass', 1500, 200, 0.3, 0.2); },
@@ -4737,25 +4887,47 @@ function huntGeometries() {
     snowball: runShared(paint(new THREE.SphereGeometry(7, 14, 10), 0xffffff)),
     missile: g([Cy(2.2, 2.2, 14, 0, 0, 0, 0xd8dde3, Math.PI / 2), Co(2.2, 5, 0, 0, 9.5, 0xd8302f, Math.PI / 2), B(8, 0.6, 3, 0, 0, -6, 0xd8302f), S(2, 0, 0, -8, 0xffb13d)]),
     plasma: g([S(7, 0, 0, 0, 0x7dff8a), S(4, 0, 0, 0, 0xeaffea)]),
+    // the ones to leave alone: odd shapes and colours of their own
+    egg: g([S(7, 0, 0, 0, 0xd9e8b0, 0.85, 1.15, 0.85), ...[[2, 3, 5], [-3, -1, 5.5], [1, -4, 5], [-2, 4, 4.5]].map(([x, y, z]) => S(1.3, x, y, z, 0x8a9a5a))]),
+    ink: g([S(7, 0, 0, 0, 0x14101e), S(2.5, 2, 3, 5, 0x3a2f52)]),
+    lavabomb: g([paint(new THREE.IcosahedronGeometry(7.5, 0), 0x2a1f1a), ...[[0, 0, 7], [5, 3, 4], [-5, -2, 4]].map(([x, y, z]) => S(1.8, x, y, z, 0xff5a1a))]),
+    flare: g([S(5, 0, 0, 0, 0xff3bd2), S(8, 0, 0, 0, 0xff9be8, 1, 0.15, 1)]),
+    mine: g([S(6, 0, 0, 0, 0xb02f28), ...[[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(([x, y, z]) => Co(1.8, 6, x * 7, y * 7, z * 7, 0x2a2f3a, x ? 0 : y ? 0 : Math.PI / 2, x ? -Math.PI / 2 * x : y < 0 ? Math.PI : 0))]),
+    // boss parts
+    weak: runShared(new THREE.SphereGeometry(1, 20, 14)),
+    ice: g([B(70, 10, 40, 0, 0, 0, 0xdff4ff), ...[-28, -14, 0, 14, 28].map((x, i) => Co(5 + (i % 2) * 2, 26 + (i % 3) * 8, x, -18 - (i % 3) * 4, (i % 2) * 8 - 4, 0xbfe9ff, Math.PI))]),
+    crane: g([B(6, 360, 6, -70, -160, 0, 0xf2c21b), B(130, 6, 6, -10, 22, 0, 0xf2c21b), Cy(0.8, 0.8, 22, 0, 10, 0, 0x2a2f3a), B(30, 12, 30, 0, -8, 0, 0x6d7680), B(26, 3, 26, 0, -1, 0, 0xd8302f)]),
+    pod: g([S(13, 0, 0, 0, 0x7fe0ff), S(15, 0, 0, 0, 0x3a6a8a, 1, 0.25, 1)]),
   };
   return HUNT_GEO;
 }
 // Glowing things (fireballs, plasma, firebirds) aren't shaded
-const HUNT_GLOW = new Set(['fireball', 'plasma', 'firebird']);
+const HUNT_GLOW = new Set(['fireball', 'plasma', 'firebird', 'flare', 'pod', 'weak']);
 const HUNT_BOLT = new THREE.MeshBasicMaterial({ color: 0xfff27a, toneMapped: false });
+MAT.weak = new THREE.MeshBasicMaterial({ color: 0xff3b5c, toneMapped: false, transparent: true, opacity: 0.9 });
+// What to do against each boss, shown when it arrives
+const HUNT_HINT = {
+  dino: 'Giant Dinosaur! Shoot its rock while it’s still near its head',
+  spiderqueen: 'Spider Queen! Shoot the webs, leave the egg sacs',
+  kraken: 'Kraken! Hit its head while it winds up; shoot water, leave ink',
+  dragon: 'Lava Dragon! Hit its open mouth before it breathes; leave lava bombs',
+  bigfoot: 'Bigfoot! Don’t hit it: drop the ice above it',
+  mech: 'Mega Robot! Shoot the crane cable; leave the flares',
+  mothership: 'Mothership! Shoot its shield pods in order 1, 2, 3; leave the mines',
+};
 const aimPx = { x: null, y: null };         // where you point (CSS pixels); the middle until you move
 function huntWorld() {
   if (runWorld.hunt) return runWorld.hunt;
   const bolts = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 1.4, 30), HUNT_BOLT, 64);
   bolts.frustumCulled = false; bolts.count = 0;
   runWorld.group.add(bolts);
-  return (runWorld.hunt = { meshes: new Map(), bolts, lock: null, flash: 0, lastPew: 0 });
+  return (runWorld.hunt = { meshes: new Map(), bolts, lock: null, flash: 0, lastPew: 0, hinted: {} });
 }
 function huntClear() {
   const hw = runWorld && runWorld.hunt;
   if (!hw) return;
   for (const m of hw.meshes.values()) runWorld.group.remove(m);
-  hw.meshes.clear(); hw.bolts.count = 0; hw.lock = null; hw.flash = 0;
+  hw.meshes.clear(); hw.bolts.count = 0; hw.lock = null; hw.flash = 0; hw.hinted = {};
 }
 const v3 = (q, out = new THREE.Vector3()) => out.set(q.x, q.z, q.y);    // map → three.js
 // Aim: the camera ray through your pointer, or straight at a monster near it (aim help)
@@ -4772,9 +4944,9 @@ function huntAim() {
     const sx = (tv.x + 1) / 2 * W, sy = (1 - tv.y) / 2 * H, d = Math.hypot(sx - px, sy - py) - rad;
     if (d < bd) { bd = d; best = c; }
   };
-  for (const s of Hs.shots) consider(s, s, 6);
+  for (const s of Hs.shots) if (!s.bad) consider(s, s, 6);
   for (const m of Hs.foes) consider(m, huntPos(run, m), 6);
-  if (Hs.boss) consider(Hs.boss, huntPos(run, Hs.boss), 40);
+  if (Hs.boss) for (const pt of huntBossParts(run)) consider(pt, pt.c, pt.kind === 'weak' ? 18 : 10);
   hw.lock = best;
   if (best) return { dx: best.x - g.x, dy: best.y - g.y, dz: best.z - g.z };
   raycaster.setFromCamera({ x: px / W * 2 - 1, y: 1 - py / H * 2 }, camera3);
@@ -4809,6 +4981,15 @@ function syncHunt() {
     const m = place(`boss:${H.boss.name}`, G[H.boss.name], huntPos(run, H.boss), HUNT.bossBig * (1 + 0.04 * Math.sin(t * 2)));
     m.rotateZ(Math.sin(t * 1.3) * 0.08);
   }
+  if (H.boss) {
+    const parts = huntBossParts(run), Bp = H.boss;
+    for (const pt of parts) {
+      if (pt.kind === 'weak') { const m = place('weak:weak', G.weak, pt.c, pt.r * (1 + 0.15 * Math.sin(t * 12))); m.material = MAT.weak; }
+      else if (pt.kind === 'pod') { const m = place(`pod${pt.order}:pod`, G.pod, pt.c, 1.4); m.rotation.y = t * 2; }
+      else if (pt.kind === 'ice') place('ice:ice', G.ice, pt.c, 1.6);
+      else if (pt.kind === 'cable') place('crane:crane', G.crane, pt.c, 1.6);
+    }
+  }
   for (const s of H.shots) {
     const m = place(`s${s.id}:${s.kind}`, G[s.kind], s, 1.6);
     if (s.kind === 'missile') m.lookAt(m.position.clone().add(new THREE.Vector3(s.vx, s.vz, s.vy)));
@@ -4830,8 +5011,17 @@ function syncHunt() {
     else if (ev.type === 'kill') { burst(v3(ev.at), 26, ['#fff27a', '#ff8a1a', '#ffffff', '#7fe0ff'], 120); SFX.play('pop'); }
     else if (ev.type === 'pop') { burst(v3(ev.at), 14, ev.kind === 'water' ? ['#bfe9ff', '#2f8fc4'] : ev.kind === 'plasma' ? ['#7dff8a', '#eaffea'] : ['#ffffff', '#ffb13d'], 90); SFX.play('smash'); }
     else if (ev.type === 'hurt') { hw.flash = now; cam.shake = Math.max(cam.shake, 0.7); SFX.play('hurt'); }
-    else if (ev.type === 'boss') { runWorld.toast = { text: `Here comes the ${HUNT_NAME[H.boss.name]}!`, until: now + 3500 }; SFX.play('monster'); }
-    else if (ev.type === 'throw') SFX.play('whoosh');
+    else if (ev.type === 'boss') { runWorld.toast = { text: HUNT_HINT[H.boss.name], until: now + 6000 }; SFX.play('monster'); }
+    else if (ev.type === 'throw') SFX.play(HUNT_THROWN[ev.kind] && HUNT_THROWN[ev.kind].bad ? 'warnBeam' : 'whoosh');
+    else if (ev.type === 'clank') { burst(v3(ev.at), 4, ['#c8ccd2', '#ffffff'], 50); if (now - (hw.lastClank || 0) > 120) { SFX.play('clank'); hw.lastClank = now; } }
+    else if (ev.type === 'stun') { SFX.play('gift'); if (!hw.hinted.stun) { hw.hinted.stun = true; runWorld.toast = { text: 'Its weak spot is open: shoot the glowing spot!', until: now + 2500 }; } }
+    else if (ev.type === 'open') SFX.play('warnDrop');
+    else if (ev.type === 'part') { burst(v3(ev.at), 30, ev.kind === 'ice' ? ['#ffffff', '#bfe9ff'] : ev.kind === 'pod' ? ['#7fe0ff', '#ffffff'] : ['#ffd23f', '#6d7680'], 140); SFX.play(ev.kind === 'pod' ? 'pop' : 'boom'); }
+    else if (ev.type === 'wrong') { runWorld.toast = { text: 'Wrong order! The shields are back', until: now + 2500 }; SFX.play('warnWall'); cam.shake = Math.max(cam.shake, 0.4); }
+    else if (ev.type === 'angry') { runWorld.toast = { text: H.zone === 'city' ? 'Its armour fires back! Hit the crane cable' : 'Bigfoot is angry! Hit the ice instead', until: now + 2500 }; SFX.play('monster'); }
+    else if (ev.type === 'backfire') { runWorld.toast = { text: { egg: 'Leave the egg sacs!', ink: 'Leave the ink bombs!', lavabomb: 'Leave the lava bombs!', flare: 'Leave the flares!', mine: 'Leave the mines!' }[ev.kind] || 'Leave those alone!', until: now + 2200 }; SFX.play('warnWall'); }
+    else if (ev.type === 'breath') { const c = huntPos(run, H.boss); for (let i = 0; i < 3; i++) burst(v3({ x: (c.x + gun.x) / 2, y: (c.y + gun.y) / 2, z: (c.z + gun.z) / 2 }), 40, ['#ff5a1a', '#ffd23f', '#ff8a1a'], 260); }
+    else if (ev.type === 'choke') { runWorld.toast = { text: 'You stopped its fire!', until: now + 1800 }; SFX.play('smash'); }
     else if (ev.type === 'bossdown') { for (let i = 0; i < 4; i++) burst(v3(ev.at), 40, ['#ffd23f', '#ff5d6c', '#7fe0ff', '#ffffff'], 220); explode(ev.at.x, ev.at.y, ev.at.z); cam.shake = 1; }
   }
 }
@@ -4854,7 +5044,7 @@ function drawHuntHud() {
   roundRect(x + 12, y + 52, (w - 24) * Math.min(1, H.kills / H.quota), 6, 3); ctx.fillStyle = '#ffc531'; ctx.fill();
   // the boss's health
   if (H.boss) {
-    const bw = Math.min(360, W - 240), bx = (W - bw) / 2, by = 58;
+    const narrow = W < 600, bw = narrow ? W - 32 : Math.min(360, W - 240), bx = (W - bw) / 2, by = narrow ? 140 : 58;   // phones: under the hearts
     ctx.font = '600 14px Fredoka, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
     ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 3; ctx.strokeText(HUNT_NAME[H.boss.name], W / 2, by); ctx.fillText(HUNT_NAME[H.boss.name], W / 2, by);
     roundRect(bx, by + 8, bw, 12, 6); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill();
@@ -4874,6 +5064,27 @@ function drawHuntHud() {
     ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-8, -8); ctx.lineTo(-8, 8); ctx.closePath();
     ctx.fillStyle = m.move ? 'rgba(255,90,90,0.9)' : 'rgba(255,210,80,0.9)'; ctx.fill(); ctx.restore();
   }
+  // the throws to leave alone get a no-shoot sign; shield pods show their number
+  for (const s of H.shots) {
+    if (!s.bad) continue;
+    v3(s, tv).project(camera3); if (tv.z > 1) continue;
+    const sx = (tv.x + 1) / 2 * W, sy = (1 - tv.y) / 2 * H_px();
+    ctx.strokeStyle = '#ff3b30'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx, sy, 17, 0, 6.283); ctx.moveTo(sx - 12, sy - 12); ctx.lineTo(sx + 12, sy + 12); ctx.stroke();
+  }
+  if (H.boss && H.boss.pods) for (const pt of huntBossParts(run)) {
+    if (pt.kind !== 'pod') continue;
+    v3(pt.c, tv).project(camera3); if (tv.z > 1) continue;
+    const sx = (tv.x + 1) / 2 * W, sy = (1 - tv.y) / 2 * H_px() - 30, next = pt.order === H.boss.nextPod;
+    ctx.font = '700 20px Bungee, Fredoka, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.strokeText(String(pt.order), sx, sy);
+    ctx.fillStyle = next ? '#ffd23f' : '#ffffff'; ctx.fillText(String(pt.order), sx, sy);
+  }
+  if (H.ink > 0) {                                          // shot an ink bomb: blinded for a moment
+    const a = Math.min(1, H.ink / 0.6) * 0.92;
+    ctx.fillStyle = `rgba(14,10,24,${a})`; ctx.fillRect(0, 0, W, H_px());
+    ctx.fillStyle = `rgba(40,30,70,${a})`;
+    for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.arc((i * 137) % W, ((i * 89) % 200) + 60, 30 + (i % 3) * 18, 0, 6.283); ctx.fill(); }
+  }
   // the crosshair (gold when the aim help has locked onto something)
   if (state === 'running' || state === 'countdown') {
     const px = aimPx.x ?? W / 2, py = aimPx.y ?? H_aimDefault(), col = hw.lock ? '#ffd23f' : '#7fe0ff';
@@ -4883,11 +5094,18 @@ function drawHuntHud() {
     ctx.stroke();
   }
   const toast = runWorld.toast;
-  if (toast && now < toast.until) {
+  if (toast && now < toast.until) {                         // hints: two lines if they don't fit
     ctx.font = '600 16px Fredoka, system-ui, sans-serif';
-    const tw = ctx.measureText(toast.text).width + 32;
-    roundRect((W - tw) / 2, 92, tw, 38, 19); ctx.fillStyle = '#ffd23f'; ctx.fill();
-    ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'center'; ctx.fillText(toast.text, W / 2, 117);
+    let lines = [toast.text];
+    if (ctx.measureText(toast.text).width + 32 > W - 16) {
+      const words = toast.text.split(' '), half = Math.ceil(words.length / 2);
+      lines = [words.slice(0, half).join(' '), words.slice(half).join(' ')];
+      ctx.font = '600 14px Fredoka, system-ui, sans-serif';
+    }
+    const tw = Math.min(W - 16, Math.max(...lines.map(l => ctx.measureText(l).width)) + 32), th = 20 + lines.length * 19, ty = W < 600 ? 170 : 92;
+    roundRect((W - tw) / 2, ty, tw, th, 16); ctx.fillStyle = '#ffd23f'; ctx.fill();
+    ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'center';
+    lines.forEach((l, i) => ctx.fillText(l, W / 2, ty + 24 + i * 19));
   }
 }
 const H_px = () => H;

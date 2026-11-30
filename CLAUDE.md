@@ -98,16 +98,29 @@ wrapper that shows that file offline.
   track, flyers that keep up with you and close in, weaving. Your gun (`HUNT.gunH` above the
   track) fires on its own every `HUNT.fire` s along `input.aim` (from the browser: the camera
   ray through the mouse/finger, or straight at a monster/thrown thing near it: aim help, 50 px
-  mouse / 80 px touch). 7 levels = the zones in order plains, cave, sea, volcano, mountains,
-  city, space (`HUNT.levels`); the track bends more (`HUNT.curve`) and has more show pieces
-  (`HUNT.show`) with the level; monsters get tougher and faster. After `HUNT.quota(level)` =
-  10 + 5 × level kills the zone's boss comes in from far ahead and stays `HUNT.bossGap` ahead,
-  swaying and throwing things (rock, web, water, fireball, snowball, missile, plasma; more at a
-  time later) that you can shoot down. 5 hearts (`HUNT.hearts`); a monster or throw reaching you
-  costs one. Bosses: dinosaur, spider queen, kraken, lava dragon, bigfoot, mega robot, alien
-  mothership. Progress/best times in `rollercoasterracer.hunt`; `HUNT_ALL_OPEN` (testing)
+  mouse / 80 px touch; never at 'leave it' throws or boss armour). 7 levels = the zones in order
+  plains, cave, sea, volcano, mountains, city, space (`HUNT.levels`). **Nothing may hide:** the
+  track only bends gently (`HUNT.curve`, small), no loops/corkscrews (`HUNT.show` all 0), gentle
+  hills to the zone's height; flyers spawn ahead within ±0.22 rad of your heading and a little
+  above (on screen even on a portrait phone, checked in the browser) and weave gently.
+  Monsters get tougher and faster with the level. After `HUNT.quota(level)` = 10 + 5 × level
+  kills the boss comes in from far ahead and stays `HUNT.bossGap` ahead, swaying; the track
+  ahead is rebuilt flat (`runRebuildAhead`, `hunt.arena`) so it stays in view. 5 hearts
+  (`HUNT.hearts`); a monster or throw reaching you costs one.
+  **Bosses** (`HUNT_BOSS`, `huntBoss`, `huntBossParts`, `HUNT_THROWN`): armour body (shots
+  'clank'), weak point only open after the right move; throws to shoot and throws to leave
+  alone (marked with a no-shoot sign; they fly past you; shooting one backfires):
+  dinosaur (shoot its rock while near its head, s.t < 1.2 → eye open 3 s), spider queen (3 webs
+  shot → belly open; egg sacs hatch spiderlings if shot), kraken (head open while it winds up;
+  ink blinds you if shot), lava dragon (mouth opens before fire breath: 6 hits stop it, else it
+  burns you; lava bombs split into fireballs if shot), bigfoot (shoot the ice overhang → chest
+  open; hitting Bigfoot makes it throw twice as fast), mega robot (shoot the crane cable → core
+  open; hitting armour = missile barrage; flares backfire), alien mothership (3 shield pods in the
+  shown order 1-2-3 → core open; wrong order = shields back + counter-attack; mines backfire).
+  A hint for each boss shows when it arrives (`HUNT_HINT`). Progress/best times in `rollercoasterracer.hunt`; `HUNT_ALL_OPEN` (testing)
   opens every level. Monsters glow in the cave. `node tools/test-hunt.js` must pass (perfect
-  aim clears every level, never shooting loses, determinism).
+  play clears every level using each boss's mechanic, armour hits never do damage, never shooting
+  loses, determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
