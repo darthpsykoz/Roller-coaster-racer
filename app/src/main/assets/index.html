@@ -130,6 +130,7 @@
   .run-best { font-size: 14px; color: var(--muted); margin: 2px 0 0; }
   .studio { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 6px; font-size: 13px; color: var(--muted); }
   .studio img { width: 44px; height: 44px; border-radius: 9px; }
+  .privacy-link { display: block; text-align: center; margin-top: 4px; font-size: 12px; color: var(--muted); }
   .hint[hidden], .actions:empty { display: none; }
 
   .view-btn {
@@ -3256,6 +3257,7 @@ function renderMenu() {
     }),
     grid, rnd);
 }
+const PRIVACY_URL = 'https://darthpsykoz.github.io/Roller-coaster-racer/privacy.html';
 function studio() {
   const d = document.createElement('div');
   d.className = 'studio';
@@ -3264,7 +3266,12 @@ function studio() {
   const t = document.createElement('span');
   t.textContent = 'A Vin or Lose Games game';
   d.append(img, t);
-  return d;
+  // Google Play wants the privacy policy linked inside the app too (the Android app opens it in the browser)
+  const pp = document.createElement('a');
+  pp.className = 'privacy-link'; pp.href = PRIVACY_URL; pp.target = '_blank'; pp.rel = 'noopener'; pp.textContent = 'Privacy policy';
+  const wrap = document.createElement('div');
+  wrap.append(d, pp);
+  return wrap;
 }
 
 function showMenu() {
@@ -3475,7 +3482,7 @@ function showTitle() {
     grid.className = 'modes';
     grid.append(
       card('Maze', 'Find your way through one-way loops to the finish. 15 levels and random mazes.', () => { mode = 'maze'; showMenu(); }),
-      card('Coin Run', `An endless ride through plains, caves, sea, volcano, mountains and space: grab coins to go faster, jump, lean and brake past obstacles.${loadRecord(RUN_BEST_KEY) ? ` Best: ${loadRecord(RUN_BEST_KEY)}` : ''}`, showRunReady),
+      card('Coin Run', `An endless ride through plains, caves, sea, volcano, mountains, space and a sky city: grab coins to go faster, jump, lean and brake past obstacles.${loadRecord(RUN_BEST_KEY) ? ` Best: ${loadRecord(RUN_BEST_KEY)}` : ''}`, showRunReady),
       card('Customize', 'Your coaster: size and colour. Your rider: boy or girl, clothes colour.', showGarage));
     const sound = document.createElement('div');
     sound.className = 'seg-row';

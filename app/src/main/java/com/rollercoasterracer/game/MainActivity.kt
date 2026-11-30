@@ -1,6 +1,8 @@
 package com.rollercoasterracer.game
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -51,6 +53,14 @@ class MainActivity : ComponentActivity() {
             webViewClient = object : WebViewClientCompat() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     assetLoader.shouldInterceptRequest(request.url)
+
+                // Links to the web (the privacy policy) open in the phone's browser;
+                // the app itself has no internet access
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (request.url.host == "appassets.androidplatform.net") return false
+                    openInBrowser(request.url.toString())
+                    return true
+                }
             }
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
@@ -80,6 +90,14 @@ class MainActivity : ComponentActivity() {
             webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
         } else {
             webView.restoreState(savedInstanceState)
+        }
+    }
+
+    private fun openInBrowser(url: String) {
+        if (!url.startsWith("https://")) return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
         }
     }
 

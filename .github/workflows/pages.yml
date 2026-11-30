@@ -12,6 +12,7 @@ on:
     branches: [main]
     paths:
       - 'app/src/main/assets/**'
+      - 'web/**'
       - '.github/workflows/pages.yml'
   workflow_run:
     workflows: [Build APK]
@@ -40,6 +41,7 @@ jobs:
         run: |
           mkdir -p _site
           cp app/src/main/assets/index.html _site/index.html
+          cp web/privacy.html _site/privacy.html          # privacy policy (linked from Google Play and the game)
           touch _site/.nojekyll
           # a preview of the game on every other branch
           git fetch --quiet --depth=1 origin '+refs/heads/*:refs/remotes/origin/*'
