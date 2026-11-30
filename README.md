@@ -47,10 +47,19 @@ or copy it to the phone and open it (allow installs from that source when asked)
 
 ## Publishing on Google Play
 
-1. In Android Studio: **Build > Generate Signed App Bundle or APK > Android App Bundle**,
-   and create an upload key when asked. Keep the key file safe; you need it for every update.
-2. Upload the `.aab` in the Play Console.
-3. Raise `versionCode` (and `versionName`) in `app/build.gradle.kts` for every update.
+Google Play takes a signed **app bundle** (`.aab`), which the GitHub build makes once the
+upload key is in the repository secrets:
+
+1. **Settings > Secrets and variables > Actions > New repository secret**, four times:
+   `UPLOAD_KEYSTORE_BASE64` (the key file `upload-key.jks`, base64-encoded),
+   `UPLOAD_STORE_PASSWORD`, `UPLOAD_KEY_ALIAS` and `UPLOAD_KEY_PASSWORD`.
+2. Push a change (or **Actions > Build APK > Run workflow**). The run's Artifacts then
+   include **roller-coaster-racer-play-bundle**, a zip containing `app-release.aab`.
+3. Upload `app-release.aab` in the Play Console (keep **Play App Signing** on).
+
+Keep `upload-key.jks` and its password safe and private: every update must be signed with
+the same upload key. The version code is the build's run number, so each build can be
+uploaded as a newer version.
 
 ## Game modes
 

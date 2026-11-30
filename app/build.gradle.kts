@@ -11,13 +11,30 @@ android {
         applicationId = "com.rollercoasterracer.game"
         minSdk = 26          // Android 8.0 and newer
         targetSdk = 36       // required for new apps on Google Play since 31 Aug 2026
-        versionCode = 1
-        versionName = "1.0"
+        // Google Play needs a higher versionCode for every upload: the GitHub build passes
+        // its run number (VERSION_CODE); local builds use 1
+        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionName = "1.0." + (System.getenv("VERSION_CODE") ?: "0")
+    }
+
+    // Release signing with the Google Play upload key. The GitHub build gets the key from
+    // the repository secrets (see README); without them the release build stays unsigned.
+    signingConfigs {
+        create("upload") {
+            val store = System.getenv("UPLOAD_STORE_FILE")
+            if (store != null) {
+                storeFile = file(store)
+                storePassword = System.getenv("UPLOAD_STORE_PASSWORD")
+                keyAlias = System.getenv("UPLOAD_KEY_ALIAS")
+                keyPassword = System.getenv("UPLOAD_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (System.getenv("UPLOAD_STORE_FILE") != null) signingConfig = signingConfigs.getByName("upload")
         }
     }
     buildFeatures {

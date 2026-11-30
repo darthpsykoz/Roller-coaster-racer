@@ -1,6 +1,8 @@
 # Builds the Android app on GitHub's servers whenever you upload changes
 # (or when you press "Run workflow" on the Actions tab).
-# The finished APK appears under the run's "Artifacts" section.
+# The finished APK appears under the run's "Artifacts" section. Once the Google Play
+# upload key is in the repository secrets (see README), each build also makes a signed
+# app bundle (.aab) to upload to Google Play, as the "roller-coaster-racer-play-bundle" artifact.
 name: Build APK
 
 on:
@@ -10,6 +12,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      VERSION_CODE: ${{ github.run_number }}          # goes up by one with every build
+      HAS_UPLOAD_KEY: ${{ secrets.UPLOAD_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -71,3 +76,30 @@ jobs:
           name: roller-coaster-racer-apk
           path: ${{ steps.find.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Build the app bundle for Google Play
+        if: env.HAS_UPLOAD_KEY == 'true'
+        working-directory: ${{ steps.find.outputs.dir }}
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_STORE_PASSWORD: ${{ secrets.UPLOAD_STORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+        run: |
+          echo "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-key.jks"
+          export UPLOAD_STORE_FILE="$RUNNER_TEMP/upload-key.jks"
+          ./gradlew bundleRelease --no-daemon --stacktrace
+          rm -f "$RUNNER_TEMP/upload-key.jks"
+          echo "Version code $VERSION_CODE"
+
+      - name: Upload the app bundle
+        if: env.HAS_UPLOAD_KEY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: roller-coaster-racer-play-bundle
+          path: ${{ steps.find.outputs.dir }}/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      - name: No Google Play bundle yet
+        if: env.HAS_UPLOAD_KEY != 'true'
+        run: echo "::notice::No upload key in the repository secrets, so no Google Play app bundle was built (see README)."
