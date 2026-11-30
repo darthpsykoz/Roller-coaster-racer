@@ -94,7 +94,7 @@ wrapper that shows that file offline.
 - **Monster Hunt** (third mode on the main menu, test branch `hunt`; core: `HUNT`, `HUNT_FOES`,
   `HUNT_BOSS`, `newHunt`, `huntStep`; browser: `showHuntReady`, `syncHunt`, `huntAim`, `drawHuntHud`):
   a Coin Run course (`newRun(seed, zone, { level })`, `run.hunt`) with no coins, obstacles or
-  splits, at a steady `HUNT.speed` × `RUN.base`, while monsters come at you: walkers down the
+  splits, at a steady `HUNT.speed` (2) × `RUN.base`, twice Coin Run's starting speed, while monsters come at you: walkers down the
   track, flyers that keep up with you and close in, weaving. Your gun (`HUNT.gunH` above the
   track) fires on its own every `HUNT.fire` s along `input.aim` (from the browser: the camera
   ray through the mouse/finger, or straight at a monster/thrown thing near it: aim help, 50 px

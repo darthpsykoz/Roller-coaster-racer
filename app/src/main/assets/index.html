@@ -1691,7 +1691,7 @@ function runStep(run, input, dt) {
    ===================================================================== */
 const HUNT = {
   levels: ['plains', 'cave', 'sea', 'volcano', 'mountains', 'city', 'space'],
-  speed: 0.75,                              // × RUN.base: a steady ride, time to aim
+  speed: 2,                                 // × RUN.base: a steady ride at twice Coin Run's starting speed
   hearts: 5, hurtT: 0.6,                    // hits you can take; no further hits for this long after one
   fire: 0.11, bulletV: 2400, bulletLife: 0.45,
   quota: level => 10 + 5 * level,           // kills before the boss comes
@@ -1752,7 +1752,7 @@ function huntSpawn(run) {
   const def = HUNT_FOES[H.zone][rng() < 0.55 ? 0 : 1], k = 1 + 0.12 * (L - 1);
   const m = { id: H.nextId++, name: def.name, move: def.move, hp: Math.round(def.hp * k), r: def.r * HUNT.big, v: def.v * (1 + 0.05 * (L - 1)), wob: def.wob || 0, t: rng() * 6 };
   m.maxHp = m.hp;
-  if (m.move === 'walk') { m.cs = p.cs + 400 + rng() * 200; m.lat = (rng() * 2 - 1) * 4; }
+  if (m.move === 'walk') { m.cs = p.cs + 850 + rng() * 300; m.lat = (rng() * 2 - 1) * 4; }   // far enough ahead to take ~4 s to reach you
   else {
     // from in front or to the sides (wider with the level), some height above you
     const maxA = Math.min(2.2, 0.9 + 0.2 * L), a = (rng() * 2 - 1) * maxA, d = 380 + rng() * 160;
@@ -1791,7 +1791,7 @@ function huntStep(run, input, dt) {
   }
   if (!H.boss && H.kills >= H.quota) {
     const b = HUNT_BOSS[H.zone];
-    H.boss = { boss: true, name: b.name, hp: Math.round(b.hp * (1 + 0.1 * (L - 1))), r: b.r * HUNT.bossBig, cs: p.cs + 900, lat: 0, t: 0, throwT: 3 };
+    H.boss = { boss: true, name: b.name, hp: Math.round(b.hp * (1 + 0.1 * (L - 1))), r: b.r * HUNT.bossBig, cs: p.cs + 1400, lat: 0, t: 0, throwT: 3 };
     H.boss.maxHp = H.boss.hp;
     H.events.push({ type: 'boss' });
   }
@@ -1816,7 +1816,7 @@ function huntStep(run, input, dt) {
   const B = H.boss;
   if (B) {
     B.t += dt;
-    B.cs = Math.max(p.cs + HUNT.bossGap, B.cs - (p.v + 120) * dt);
+    B.cs = Math.max(p.cs + HUNT.bossGap, B.cs - 200 * dt);   // you catch up with it, then it keeps its distance
     B.lat = Math.sin(B.t * 0.7) * 70;
     B.throwT -= dt;
     if (B.throwT <= 0 && B.cs - p.cs < 700) {
