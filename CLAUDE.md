@@ -112,8 +112,9 @@ wrapper that shows that file offline.
   instead if none of it is; `lat0`, on the ground/sea beside the track, climbing onto it as they
   close in) and some dodge shots by jumping (`dodger`: min(0.5, 0.1 × (level − 1))).
   Later levels may need upgrades (planned) rather than be beatable with perfect aim alone.
-  Monsters get tougher with the zone (health: plains 1, cave 2-3, sea 3-4, volcano 4-5,
-  mountains 4-7, city 4-6, space 4-5) and a little faster with the level.
+  Monsters get tougher with the zone, health set per zone in `HUNT_FOES` (walker/flyer: plains 1/1,
+  cave 3/2, sea 3/2, volcano 4/3, mountains 4/3, city 5/3, space 5/4; `hpGrow` 0, an earlier
+  shrinking multiplier made Space the easiest) and a little faster with the level.
   **Balance** (all in `HUNT`, tuned with `tools/hunt-reaction.js`, a 300 ms reaction-time
   player): `spawnAvg` per level, `pair` (two at once), `maxAlive`, `foeSpeed`, `speedGrow`,
   `bossHpGrow`, boss `volley` (extra throws at once: the damage a faster gun can't stop, which
@@ -139,7 +140,8 @@ wrapper that shows that file offline.
   open; the ice hangs from a ledge beside its head; hitting Bigfoot makes it throw twice as fast), mega robot (shoot the crane cable → core
   open; hitting armour = missile barrage; flares backfire), alien mothership (3 shield pods in the
   shown order 1-2-3 → core open; wrong order = shields back + counter-attack; mines backfire).
-  A hint for each boss shows when it arrives (`HUNT_HINT`).
+  A hint for each boss shows when it arrives (`HUNT_HINT`). Throws are aimed at where you'll be
+  on the track (`runCourseAt` ahead), so they still find you on a weaving track.
   **Jump and brake** (Space/↑ and ↓; phone Jump and Brake buttons, lean buttons hidden; the gun
   rises with your jump): track hazards by course distance (`huntHazards`, `hunt.hazards`):
   `gap` = broken track (burning: charred stubs, molten rail ends and drips, a molten pool, flames
@@ -158,7 +160,15 @@ wrapper that shows that file offline.
   heals to full); losing all hearts ends the campaign; saved as `huntSave.camp` = { level, gun,
   life, hearts }, furthest level `campBest`) and **Practice** (any level, Gun/Life 0-6 set by hand,
   for testing). `newHunt(seed, level, { gun, life, hearts })`. Version label `HUNT_VERSION` on
-  that screen (bump it with each change so testers can tell which build they have). Progress/best times in `rollercoasterracer.hunt`; `HUNT_ALL_OPEN` (testing)
+  that screen (bump it with each change so testers can tell which build they have).
+  **Hard mode** (Difficulty Normal/Hard on the Monster Hunt screen, `huntSave.hard`, `up.hard`,
+  `hunt.hard`, `HUNT.hard`): jumps and drops 3.5× as often (level 1 too; hazards 2.2 s of riding
+  apart, two drops at least 3.4 s apart so the brake is back), boss fights keep the weaving track
+  (no level stretch), the gun fires half as often at every upgrade level. Normal and Hard keep
+  separate campaigns, furthest level and best times (`huntCamp`/`huntSetCamp`, `huntBest`,
+  `huntCampBest`); a HARD tag shows next to the hearts. `HARD=1 node tools/hunt-reaction.js 0.15`
+  measures it: a perfect 150 ms player finishes the Hard campaign taking Gun upgrades (5/5), at
+  200 ms only 1 in 5; alternating Gun/Life 2/5 at 150 ms, 0/5 at 200 ms. Progress/best times in `rollercoasterracer.hunt`; `HUNT_ALL_OPEN` (testing)
   opens every level. Monsters glow in the cave. `node tools/test-hunt.js` must pass (perfect
   play clears every level using each boss's mechanic, armour hits never do damage, never shooting
   loses, determinism).
@@ -274,6 +284,7 @@ wrapper that shows that file offline.
 - `tools/pick-fixed-seeds.js`: Node script that checks/picks the fixed 3D level seeds.
 - `tools/hunt-reaction.js [seconds]`: Monster Hunt balance report with a human-like player (decisions
   reach its aim 0.3 s late; portrait phone view): each level without upgrades, and whole campaigns.
+  `HARD=1` for Hard mode, `TRIES=n`, `TUNE='{...}'` to try `HUNT` values without editing the game.
 - `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
 - `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule, no
   track through towers). The bot never presses Jump while flying (that lands you).

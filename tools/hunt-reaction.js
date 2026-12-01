@@ -11,6 +11,7 @@ src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* =============
 const G = new Function(src + 'return { newHunt, runStep, huntGun, huntPos, huntBossParts, huntMaxHearts, HUNT, RUN };')();
 const { HUNT, RUN } = G, STEP = 1 / 120, REACT = +(process.argv[2] || 0.3), DELAY = Math.round(REACT / STEP);
 const TRIES = +(process.env.TRIES || 3);
+const HARD = !!process.env.HARD;                          // HARD=1: Hard mode
 if (process.env.TUNE) Object.assign(HUNT, JSON.parse(process.env.TUNE));   // try balance values without editing the game
 const VIEW = { h: 0.27, v: 0.54 };            // a portrait phone
 // What the player wants to shoot right now (a reference, so it can be followed later)
@@ -46,7 +47,7 @@ function moves(run) {
   return { jump, brake };
 }
 function play(level, seed, up = {}) {
-  const run = G.newHunt(seed, level, up), H = run.hunt, queue = [], mq = [];
+  const run = G.newHunt(seed, level, { ...up, hard: HARD }), H = run.hunt, queue = [], mq = [];
   let steps = 0;
   for (; steps < 900 * 120 && !run.p.dead && !H.won; steps++) {
     queue.push(choose(run)); mq.push(moves(run));
@@ -60,7 +61,7 @@ function play(level, seed, up = {}) {
   return { won: H.won, t: +(steps / 120).toFixed(0), hearts: H.hearts, max: H.maxHearts, kills: H.kills, quota: H.quota, boss: H.boss ? Math.round(100 * H.boss.hp / H.boss.maxHp) : null };
 }
 const fmt = r => r.won ? `won, ${r.hearts}/${r.max} ♥ left (${r.t} s)` : `LOST at ${r.boss !== null ? `the boss (${r.boss}% health left)` : `${r.kills}/${r.quota} kills`} (${r.t} s)`;
-console.log(`Reaction time ${REACT * 1000} ms, portrait phone view\n\nEach level on its own, no upgrades (5 hearts), ${TRIES} tries:`);
+console.log(`${HARD ? 'HARD MODE. ' : ''}Reaction time ${REACT * 1000} ms, portrait phone view\n\nEach level on its own, no upgrades (5 hearts), ${TRIES} tries:`);
 for (let level = 1; level <= HUNT.levels.length; level++) {
   const rs = [1, 2, 3, 4, 5].slice(0, TRIES).map(seed => play(level, seed));
   console.log(`  ${level} ${HUNT.levels[level - 1].padEnd(9)} ${rs.filter(r => r.won).length}/${TRIES} won  lost ♥ ${rs.map(r => r.won ? r.max - r.hearts : 'X').join(',')}   ` + rs.map(fmt).join(' | '));
