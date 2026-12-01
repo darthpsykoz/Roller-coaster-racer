@@ -100,12 +100,14 @@ wrapper that shows that file offline.
   ray through the mouse/finger, or straight at a monster/thrown thing near it: aim help, 50 px
   mouse / 80 px touch; never at 'leave it' throws or boss armour). 7 levels = the zones in order
   plains, cave, sea, volcano, mountains, city, space (`HUNT.levels`). **Nothing may hide:** the
-  track only bends gently (`HUNT.curve`, small), no loops/corkscrews (`HUNT.show` all 0), gentle
-  hills to the zone's height. **Spawns are on screen and spread out:** the browser sends the
-  camera's half-angles (`input.view`); flyers appear across the view (±min(0.14 + 0.05 × level,
-  0.8 × view) sideways, up to min(0.1 + 0.04 × level, 0.55 × view) up) and weave gently; walkers
-  start anywhere across the ground ahead (`lat0`, on the ground/sea beside the track, climbing
-  onto it as they close in) and some dodge shots by jumping (`dodger`: min(0.5, 0.1 × (level − 1))).
+  track bends more with the level (`HUNT.curve` 0.1 → 0.68) with rolling hills that grow with the
+  level, but no loops/corkscrews (`HUNT.show` all 0: they hide monsters). **Spawns are on screen
+  and spread out:** the browser sends the camera's half-angles, position, forward and up
+  (`input.view`, `huntInView`); flyers appear inside that view (±min(0.14 + 0.05 × level, 0.8 × view)
+  sideways, up to min(0.1 + 0.04 × level, 0.55 × view) up) and weave gently; walkers start anywhere
+  across the ground ahead where the track is on screen (nearer round bends, or a flyer comes
+  instead if none of it is; `lat0`, on the ground/sea beside the track, climbing onto it as they
+  close in) and some dodge shots by jumping (`dodger`: min(0.5, 0.1 × (level − 1))).
   Later levels may need upgrades (planned) rather than be beatable with perfect aim alone.
   Monsters get tougher with the zone (health: plains 1, cave 2-3, sea 3-4, volcano 4-5,
   mountains 4-7, city 4-6, space 4-5) and a little faster with the level.
@@ -113,11 +115,15 @@ wrapper that shows that file offline.
   player): `spawnAvg` per level, `pair` (two at once), `maxAlive`, `foeSpeed`, `speedGrow`,
   `bossHpGrow`, boss `volley` (extra throws at once: the damage a faster gun can't stop, which
   is what makes Life worth taking). Targets: levels 1-2 ~0-1 hearts lost, 3 ~1, 4 often lost, 5-7 need
-  upgrades; campaigns mixing Gun and Life or all-Gun finish losing hearts in 5-7; all-Life can't
-  kill fast enough by level 5. The test player jumps and brakes perfectly (300 ms late), so real
+  upgrades; campaigns mixing Gun and Life finish, losing hearts in 5-7; all-Gun finishes almost
+  untouched by the test player (it shoots everything down with a 3-4× gun); all-Life can't kill
+  fast enough by level 5. The test player jumps and brakes perfectly (300 ms late), so real
   players lose more to hazards, which is damage only Life protects against. After `HUNT.quota(level)` = 20 + 10 × level
-  kills the boss comes in from far ahead and stays `HUNT.bossGap` ahead, swaying; the track
-  ahead is rebuilt flat (`runRebuildAhead`, `hunt.arena`) so it stays in view. 5 hearts
+  kills the boss comes in from far ahead and stays `HUNT.bossGap` (420) ahead, swaying ±35; the
+  track ahead is rebuilt level (`runRebuildAhead` returns where, `hunt.arenaCs`) and the boss waits
+  over it, so the fight starts on level track; the boss stands low (centre r × 0.55 + 10 above the
+  track) and its parts (ice ledge, crane cable, shield pods, kraken arms) sit beside and in front of
+  it, so all of it stays on screen even on a portrait phone (checked in the browser). 5 hearts
   (`HUNT.hearts`); a monster or throw reaching you costs one.
   **Bosses** (`HUNT_BOSS`, `huntBoss`, `huntBossParts`, `HUNT_THROWN`): armour body (shots
   'clank'), weak point only open after the right move; throws to shoot and throws to leave
@@ -127,7 +133,7 @@ wrapper that shows that file offline.
   tentacles spread over the screen, `launchers`; shooting a blue water ball opens the arm that
   threw it for 2.5 s; shooting a black ink ball costs a heart; closed arms clank), lava dragon (mouth opens before fire breath: 6 hits stop it, else it
   burns you; lava bombs split into fireballs if shot), bigfoot (shoot the ice overhang → chest
-  open; hitting Bigfoot makes it throw twice as fast), mega robot (shoot the crane cable → core
+  open; the ice hangs from a ledge beside its head; hitting Bigfoot makes it throw twice as fast), mega robot (shoot the crane cable → core
   open; hitting armour = missile barrage; flares backfire), alien mothership (3 shield pods in the
   shown order 1-2-3 → core open; wrong order = shields back + counter-attack; mines backfire).
   A hint for each boss shows when it arrives (`HUNT_HINT`).
@@ -138,9 +144,9 @@ wrapper that shows that file offline.
   it; `drop` = a falling thing in the zone's style (red ring, HUD 'BRAKE when it falls' → 'BRAKE
   NOW'): falls when you're `RUN.dropFall` s away, so at full speed it lands on you (a heart),
   brake to arrive after; `pack` = health pack above the track (green, HUD '+2 ♥'): jump through
-  it for `HUNT.packHeal` hearts. Levels add hazards every `HUNT.hazEvery[level]` s (from level 2:
+  it for `HUNT.packHeal` hearts (just one per level, on the way to the boss). Levels add hazards every `HUNT.hazEvery[level]` s (from level 2:
   jump or brake; level 1 only broken track), bosses every `HUNT.bossHazEvery` s (alternating
-  broken track / their `drop` style), packs every ~`HUNT.packEvery` s; all spaced `HUNT.hazGap`
+  broken track / their `drop` style); all spaced `HUNT.hazGap`
   s of riding apart, appearing `HUNT.hazAhead` s ahead. Levels have 20 + 10 × level monsters;
   spawns are slow at first and faster near the boss (`HUNT.spawnRamp`).
   **Upgrades and campaign:** Gun lvl g fires (1 + 0.5 g)× as often (`huntFireEvery`); Life lvl l
