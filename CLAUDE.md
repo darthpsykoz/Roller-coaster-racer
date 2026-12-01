@@ -133,7 +133,8 @@ wrapper that shows that file offline.
   A hint for each boss shows when it arrives (`HUNT_HINT`).
   **Jump and brake** (Space/↑ and ↓; phone Jump and Brake buttons, lean buttons hidden; the gun
   rises with your jump): track hazards by course distance (`huntHazards`, `hunt.hazards`):
-  `gap` = broken track (crater + yellow ring, HUD 'JUMP'): on the track there = a heart, jump over
+  `gap` = broken track (burning: charred stubs, molten rail ends and drips, a molten pool, flames
+  and rising embers; yellow ring; HUD 'JUMP'): on the track there = a heart, jump over
   it; `drop` = a falling thing in the zone's style (red ring, HUD 'BRAKE when it falls' → 'BRAKE
   NOW'): falls when you're `RUN.dropFall` s away, so at full speed it lands on you (a heart),
   brake to arrive after; `pack` = health pack above the track (green, HUD '+2 ♥'): jump through
