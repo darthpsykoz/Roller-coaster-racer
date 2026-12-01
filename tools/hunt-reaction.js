@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// Monster Hunt with a human-like player: everything it decides (which monster, which throw,
+// when a weak spot opens) only reaches its aim REACTION seconds later. Once aimed, it stays on
+// the target the way the game's aim help does. Never shoots 'leave it' throws or boss armour.
+//   node tools/hunt-reaction.js [reaction seconds, default 0.3]
+'use strict';
+const fs = require('fs'), path = require('path');
+const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
+let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
+src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
+const G = new Function(src + 'return { newHunt, runStep, huntGun, huntPos, huntBossParts, huntMaxHearts, HUNT };')();
+const { HUNT } = G, STEP = 1 / 120, REACT = +(process.argv[2] || 0.3), DELAY = Math.round(REACT / STEP);
+const VIEW = { h: 0.27, v: 0.54 };            // a portrait phone
+// What the player wants to shoot right now (a reference, so it can be followed later)
+function choose(run) {
+  const H = run.hunt, g = G.huntGun(run), dist = c => Math.hypot(c.x - g.x, c.y - g.y, c.z - g.z);
+  const threats = [...H.shots.filter(s => !s.bad).map(s => ({ ref: s, pos: () => s })), ...H.foes.map(m => ({ ref: m, pos: () => G.huntPos(run, m) }))]
+    .filter(t => dist(t.pos()) < 900).sort((a, b) => dist(a.pos()) - dist(b.pos()));
+  if (threats.length && dist(threats[0].pos()) < 520) return threats[0];
+  if (H.boss) {
+    const parts = G.huntBossParts(run);
+    const p = parts.find(p => p.kind === 'weak') || parts.find(p => p.kind === 'pod' && p.order === H.boss.nextPod) || parts.find(p => p.kind === 'ice' || p.kind === 'cable');
+    if (p) return { ref: p, part: true, pos: () => p.c };
+  }
+  return threats[0] || null;
+}
+// Is that target still there to aim at?
+function alive(run, t) {
+  const H = run.hunt;
+  if (!t) return false;
+  if (t.part) return !!H.boss && G.huntBossParts(run).includes(t.ref);
+  return H.foes.includes(t.ref) || H.shots.includes(t.ref);
+}
+function play(level, seed, up = {}) {
+  const run = G.newHunt(seed, level, up), H = run.hunt, queue = [];
+  let steps = 0;
+  for (; steps < 900 * 120 && !run.p.dead && !H.won; steps++) {
+    queue.push(choose(run));
+    const t = queue.length > DELAY ? queue.shift() : null;    // what it decided REACTION ago
+    let aim = null;
+    if (alive(run, t)) { const g = G.huntGun(run), c = t.pos(); aim = { dx: c.x - g.x, dy: c.y - g.y, dz: c.z - g.z }; }
+    G.runStep(run, { lean: 0, jump: false, brake: false, aim, view: VIEW }, STEP);
+    run.added.length = 0; run.removed.length = 0; run.events.length = 0; H.events.length = 0;
+  }
+  return { won: H.won, t: +(steps / 120).toFixed(0), hearts: H.hearts, max: H.maxHearts, kills: H.kills, quota: H.quota, boss: H.boss ? Math.round(100 * H.boss.hp / H.boss.maxHp) : null };
+}
+const fmt = r => r.won ? `won, ${r.hearts}/${r.max} ♥ left (${r.t} s)` : `LOST at ${r.boss !== null ? `the boss (${r.boss}% health left)` : `${r.kills}/${r.quota} kills`} (${r.t} s)`;
+console.log(`Reaction time ${REACT * 1000} ms, portrait phone view\n\nEach level on its own, no upgrades (5 hearts), 3 tries:`);
+for (let level = 1; level <= HUNT.levels.length; level++) {
+  const rs = [1, 2, 3].map(seed => play(level, seed));
+  console.log(`  ${level} ${HUNT.levels[level - 1].padEnd(9)} ${rs.filter(r => r.won).length}/3 won   ` + rs.map(fmt).join(' | '));
+}
+for (const [name, pick] of [['takes Life when below half its hearts, else Gun', (c) => c.hearts < G.huntMaxHearts(c.life) / 2 ? 'life' : 'gun'], ['always Gun', () => 'gun'], ['always Life', () => 'life']]) {
+  console.log(`\nCampaign, ${name} (3 tries):`);
+  for (const seed of [1, 2, 3]) {
+    const c = { gun: 0, life: 0, hearts: G.huntMaxHearts(0) }, log = [];
+    for (let level = 1; level <= HUNT.levels.length; level++) {
+      const r = play(level, seed * 100 + level, c);
+      log.push(`${level}:${r.won ? `${r.hearts}/${r.max}♥` : 'LOST'}`);
+      if (!r.won) break;
+      c.hearts = r.hearts;
+      if (pick(c) === 'life') { c.life++; c.hearts = G.huntMaxHearts(c.life); } else c.gun++;
+    }
+    console.log(`  try ${seed}: ` + log.join('  ') + `   (Gun ${c.gun}, Life ${c.life})`);
+  }
+}

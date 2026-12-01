@@ -244,6 +244,8 @@ wrapper that shows that file offline.
   other branch at `/preview/<branch>/`; reruns after every APK build.
 - `README.md`: build and install instructions.
 - `tools/pick-fixed-seeds.js`: Node script that checks/picks the fixed 3D level seeds.
+- `tools/hunt-reaction.js [seconds]`: Monster Hunt balance report with a human-like player (decisions
+  reach its aim 0.3 s late; portrait phone view): each level without upgrades, and whole campaigns.
 - `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
 - `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule, no
   track through towers). The bot never presses Jump while flying (that lands you).
