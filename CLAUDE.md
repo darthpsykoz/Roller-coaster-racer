@@ -107,7 +107,8 @@ wrapper that shows that file offline.
   start anywhere across the ground ahead (`lat0`, on the ground/sea beside the track, climbing
   onto it as they close in) and some dodge shots by jumping (`dodger`: min(0.5, 0.1 × (level − 1))).
   Later levels may need upgrades (planned) rather than be beatable with perfect aim alone.
-  Monsters get tougher and faster with the level. After `HUNT.quota(level)` = 10 + 5 × level
+  Monsters get tougher and faster with the level (health: plains 1, cave 2-3, sea 3-4,
+  volcano 4-5, mountains 4-7, city 4-6, space 4-5, × 1 + 0.12 × (level − 1)). After `HUNT.quota(level)` = 10 + 5 × level
   kills the boss comes in from far ahead and stays `HUNT.bossGap` ahead, swaying; the track
   ahead is rebuilt flat (`runRebuildAhead`, `hunt.arena`) so it stays in view. 5 hearts
   (`HUNT.hearts`); a monster or throw reaching you costs one.
@@ -115,8 +116,9 @@ wrapper that shows that file offline.
   'clank'), weak point only open after the right move; throws to shoot and throws to leave
   alone (marked with a no-shoot sign; they fly past you; shooting one backfires):
   dinosaur (shoot its rock while near its head, s.t < 1.2 → eye open 3 s), spider queen (3 webs
-  shot → belly open; egg sacs hatch spiderlings if shot), kraken (head open 2.2 s after it spits water;
-  after ink, hitting its head hurts you (`trap` part); ink blinds you if shot), lava dragon (mouth opens before fire breath: 6 hits stop it, else it
+  shot → belly open; egg sacs hatch spiderlings if shot), kraken (throws from its head or one of 4
+  tentacles spread over the screen, `launchers`; shooting a blue water ball opens the arm that
+  threw it for 2.5 s; shooting a black ink ball costs a heart; closed arms clank), lava dragon (mouth opens before fire breath: 6 hits stop it, else it
   burns you; lava bombs split into fireballs if shot), bigfoot (shoot the ice overhang → chest
   open; hitting Bigfoot makes it throw twice as fast), mega robot (shoot the crane cable → core
   open; hitting armour = missile barrage; flares backfire), alien mothership (3 shield pods in the
