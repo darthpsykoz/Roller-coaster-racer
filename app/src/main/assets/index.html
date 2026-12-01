@@ -1723,7 +1723,8 @@ const HUNT_FOES = {
 // v: throw speed; bodyK: body hit radius × r; weak: weak point offset (×r: f towards you, u up).
 //   dino        shoot the rock while it's still near its head: dazed, its eye opens for 3 s
 //   spiderqueen shoot webs (3 open its belly); egg sacs: leave them, shot ones hatch spiderlings
-//   kraken      its head opens while it winds up a throw; water: shoot; ink: leave (shot = blinded)
+//   kraken      after it spits water its head is open for 2.2 s (shoot the ball, then the head); after
+//               it spits ink, hitting its head hurts YOU; ink: leave (shot = blinded)
 //   dragon      mouth opens before it breathes fire: enough hits in it stop the breath (else it burns you);
 //               fireballs: shoot; lava bombs: leave (shot = they split into fireballs at you)
 //   bigfoot     shoot the ice overhang above it: it falls and opens its chest; hitting Bigfoot angers it
@@ -1734,7 +1735,7 @@ const HUNT_FOES = {
 const HUNT_BOSS = {
   plains:    { name: 'dino', hp: 40, r: 48, throws: [['rock', 1]], every: 3.0, v: 150, bodyK: 0.8, weak: { f: 0.7, u: 0.62 }, weakR: 9 },
   cave:      { name: 'spiderqueen', hp: 50, r: 50, throws: [['web', 0.6], ['egg', 0.4]], every: 2.1, v: 165, bodyK: 0.8, weak: { f: 0.85, u: -0.15 }, weakR: 11 },
-  sea:       { name: 'kraken', hp: 60, r: 55, throws: [['water', 0.6], ['ink', 0.4]], every: 2.4, v: 175, bodyK: 0.75, weak: { f: 0.55, u: 0.78 }, weakR: 11, wind: 1.6 },
+  sea:       { name: 'kraken', hp: 60, r: 55, throws: [['water', 0.55], ['ink', 0.45]], every: 2.8, v: 175, bodyK: 0.75, weak: { f: 0.55, u: 0.78 }, weakR: 11, after: 2.2 },
   volcano:   { name: 'dragon', hp: 70, r: 55, throws: [['fireball', 0.6], ['lavabomb', 0.4]], every: 1.8, v: 190, bodyK: 0.75, weak: { f: 0.88, u: 0.3 }, weakR: 10, breath: 7 },
   mountains: { name: 'bigfoot', hp: 80, r: 58, throws: [['snowball', 1]], every: 2.0, v: 195, bodyK: 0.8, weak: { f: 0.9, u: 0.1 }, weakR: 12, ice: true },
   city:      { name: 'mech', hp: 90, r: 58, throws: [['missile', 0.6], ['flare', 0.4]], every: 1.9, v: 210, bodyK: 0.65, weak: { f: 0.72, u: 0.15 }, weakR: 11, crane: true },
@@ -1765,24 +1766,40 @@ function huntGun(run) {
 function huntPos(run, m) {
   if (m.move === 'walk' || m.boss) {
     const q = runCourseAt(run, m.cs), rx = q.ty, ry = -q.tx;           // right of the track, flat
-    const h = m.boss ? m.r + 30 : m.r;
-    return { x: q.x + q.ux * h + rx * (m.lat || 0), y: q.y + q.uy * h + ry * (m.lat || 0), z: q.z + q.uz * h };
+    const h = m.boss ? m.r + 30 : m.r, lat = m.lat || 0;
+    let z = q.z + q.uz * h;
+    if (!m.boss) {
+      // off the track they walk on the ground (or the sea), climbing onto the track as they close in
+      const zn = run.hunt.zone, ground = zn === 'sea' ? RUN.waterY : zn === 'plains' || zn === 'cave' || zn === 'volcano' ? 0 : null;
+      if (ground !== null) z = z + (ground + m.r - z) * clamp((Math.abs(lat) - 15) / 40, 0, 1);
+      if (m.jumpT >= 0) { const u = m.jumpT / 0.75; z += 4 * 60 * u * (1 - u); }
+    }
+    return { x: q.x + q.ux * h + rx * lat, y: q.y + q.uy * h + ry * lat, z };
   }
   return { x: m.x, y: m.y, z: m.z };
 }
-function huntSpawn(run) {
-  const H = run.hunt, rng = H.rng, L = H.level, g = huntGun(run), p = run.p;
+// Where new monsters appear: spread over what the camera sees (view = half-angles of the
+// screen, from the browser; wider and higher with the level), so they're on screen when they spawn
+function huntSpawn(run, view) {
+  const H = run.hunt, rng = H.rng, L = H.level, g = huntGun(run), p = run.p, vw = view || { h: 0.5, v: 0.5 };
   const def = HUNT_FOES[H.zone][rng() < 0.55 ? 0 : 1], k = 1 + 0.12 * (L - 1);
   const m = { id: H.nextId++, name: def.name, move: def.move, hp: Math.round(def.hp * k), r: def.r * HUNT.big, v: def.v * (1 + 0.05 * (L - 1)), wob: def.wob || 0, t: rng() * 6 };
   m.maxHp = m.hp;
-  if (m.move === 'walk') { m.cs = p.cs + 850 + rng() * 300; m.lat = (rng() * 2 - 1) * 4; }   // far enough ahead to take ~4 s to reach you
-  else {
-    // ahead of you, inside what the camera sees (even on a portrait phone), a little above the track
-    const a = (rng() * 2 - 1) * 0.22, d = 400 + rng() * 160;
+  if (m.move === 'walk') {
+    // far enough ahead to take ~4 s to reach you, anywhere across the ground in front (wider later on);
+    // they close in on the track as they come. Some dodge your shots by jumping (from level 2).
+    m.cs = p.cs + 850 + rng() * 300;
+    const reach = Math.min(Math.tan(vw.h * 0.8) * 900, 60 + 45 * L);
+    m.lat0 = (rng() * 2 - 1) * reach; m.lat = m.lat0;
+    m.dodger = rng() < Math.min(0.5, 0.1 * (L - 1)); m.jumpT = -1; m.jumpCd = 0;
+  } else {
+    // ahead of you, anywhere across the screen and up it (more spread out in later levels)
+    const A = Math.min(0.14 + 0.05 * L, vw.h * 0.8), a = (rng() * 2 - 1) * A, d = 400 + rng() * 160;
+    const E = Math.min(0.1 + 0.04 * L, vw.v * 0.55), e = (H.zone === 'space' ? -0.12 : 0.02) + rng() * (E + (H.zone === 'space' ? 0.12 : 0));
     const fx = g.hx, fy = g.hy;
     m.x = g.x + (fx * Math.cos(a) - fy * Math.sin(a)) * d;
     m.y = g.y + (fy * Math.cos(a) + fx * Math.sin(a)) * d;
-    m.z = g.z + 30 + rng() * 80;
+    m.z = g.z + d * Math.tan(e);
     if (H.zone !== 'space') m.z = Math.max(m.z, 25);
   }
   H.foes.push(m);
@@ -1820,13 +1837,13 @@ function huntStep(run, input, dt) {
   const alive = H.foes.length;
   H.spawnT -= dt;
   if (!H.boss && H.spawnT <= 0 && alive < 3 + L && H.kills + alive < H.quota) {
-    huntSpawn(run);
+    huntSpawn(run, input.view);
     H.spawnT = (2.3 - 0.17 * L) * (0.6 + 0.8 * H.rng());
   }
   if (!H.boss && H.kills >= H.quota) {
     const b = HUNT_BOSS[H.zone];
     const B = H.boss = { boss: true, name: b.name, hp: Math.round(b.hp * (1 + 0.1 * (L - 1))), r: b.r * HUNT.bossBig, cs: p.cs + 1400, lat: 0, t: 0, throwT: 3,
-      weakT: 0, wind: 0, anger: 0, barrageCd: 0, webs: 0, breathT: 4, breathWind: 0, mouthHits: 0, weakPart: { kind: 'weak', hp: 1e9 } };
+      weakT: 0, wind: 0, anger: 0, barrageCd: 0, webs: 0, breathT: 4, breathWind: 0, mouthHits: 0, weakPart: { kind: 'weak', hp: 1e9 }, trapPart: { kind: 'trap', hp: 1e9 }, after: null };
     B.maxHp = B.hp;
     H.arena = true;
     runRebuildAhead(run, p.cs + 500);
@@ -1842,6 +1859,13 @@ function huntStep(run, input, dt) {
     m.t += dt;
     if (m.move === 'walk') {
       m.cs -= m.v * dt;
+      m.lat = m.lat0 * clamp((m.cs - p.cs - 80) / 700, 0, 1);
+      m.jumpCd = Math.max(0, m.jumpCd - dt);
+      if (m.jumpT >= 0) { m.jumpT += dt; if (m.jumpT >= 0.75) { m.jumpT = -1; m.jumpCd = 2.2; } }
+      else if (m.dodger && m.jumpCd <= 0) {
+        const c = huntPos(run, m);
+        if (H.bullets.some(b => Math.hypot(b.x - c.x, b.y - c.y, b.z - c.z) < 160)) m.jumpT = 0;     // a shot is coming: jump
+      }
       if (m.cs - p.cs < m.r + 4) { m.dead = 'reached'; huntHurt(run); }
     } else {
       // they keep up with you and close in at their own speed (v), weaving as they come
@@ -1909,7 +1933,9 @@ const huntAt = (F, k) => ({ x: F.c.x + F.f.x * k.f + F.r.x * (k.r || 0), y: F.c.
 // The parts of the boss you can shoot right now (each { kind, c, r, hp })
 function huntBossParts(run) {
   const H = run.hunt, B = H.boss, bd = HUNT_BOSS[H.zone], F = huntBossFrame(run), R = B.r, out = [];
-  const weakOpen = B.weakT > 0 || B.wind > 0 || B.breathWind > 0;
+  const after = B.after && B.after.t > 0 ? B.after.kind : null;
+  const weakOpen = B.weakT > 0 || B.wind > 0 || B.breathWind > 0 || after === 'water';
+  if (after === 'ink') { B.trapPart.c = huntAt(F, { f: bd.weak.f * R, u: bd.weak.u * R }); B.trapPart.r = bd.weakR * HUNT.bossBig; out.push(B.trapPart); }   // don't touch
   if (weakOpen) { B.weakPart.c = huntAt(F, { f: bd.weak.f * R, u: bd.weak.u * R }); B.weakPart.r = bd.weakR * HUNT.bossBig; out.push(B.weakPart); }
   if (B.ice && !B.ice.down) { B.ice.c = huntAt(F, { f: 0.2 * R, u: 1.45 * R }); out.push(B.ice); }
   if (B.cable && !B.cable.down) { B.cable.c = huntAt(F, { f: 0.1 * R, r: 1.25 * R, u: 1.05 * R }); out.push(B.cable); }
@@ -1933,6 +1959,7 @@ function huntBoss(run, g, pv, dt) {
   B.t += dt;
   B.cs = Math.max(p.cs + HUNT.bossGap, B.cs - 200 * dt);   // you catch up with it, then it keeps its distance
   B.lat = Math.sin(B.t * 0.7) * 70;
+  if (B.after) B.after.t -= dt;
   B.weakT = Math.max(0, B.weakT - dt); B.anger = Math.max(0, B.anger - dt); B.barrageCd = Math.max(0, B.barrageCd - dt);
   const near = B.cs - p.cs < 800, from = () => { const c = huntPos(run, B); return { x: c.x, y: c.y, z: c.z + B.r * 0.5 }; };
   const speed = bd.v * (1 + 0.03 * (L - 1));
@@ -1966,6 +1993,7 @@ function huntBossThrow(run, g, pv, speed, from) {
   for (const [k, w] of bd.throws) { if (r < w) { kind = k; break; } r -= w; }
   const bad = (HUNT_THROWN[kind] || {}).bad;
   huntThrow(run, kind, from, g, pv, speed, bad ? (rng() < 0.5 ? -1 : 1) * (70 + 30 * rng()) : 0);
+  if (bd.after) H.boss.after = { kind, t: bd.after };
   if (H.level >= 5 && !bad && rng() < 0.35) huntThrow(run, kind, { ...from, z: from.z + 30 }, g, pv, speed * 0.9, 0);
   H.events.push({ type: 'throw', kind });
 }
@@ -1995,6 +2023,7 @@ function huntBodyHit(run, c) {
 }
 function huntPartHit(run, pt, c) {
   const H = run.hunt, B = H.boss;
+  if (pt.kind === 'trap') { H.events.push({ type: 'trap', at: c }); huntHurt(run); return; }
   if (pt.kind === 'weak') {
     B.hp--; if (B.breathWind > 0) B.mouthHits++;
     H.events.push({ type: 'hit', at: c, boss: true });
@@ -4046,7 +4075,10 @@ function showRunOver() {
     [{ label: 'Run again', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter runs again, T goes to the main menu.' });
 }
 function readRunInput() {
-  if (run && run.hunt) return { lean: 0, jump: false, brake: false, aim: huntAim() };
+  if (run && run.hunt) {
+    const v = camera3.fov * Math.PI / 360;                  // half the camera's view, up/down and across
+    return { lean: 0, jump: false, brake: false, aim: huntAim(), view: { v, h: Math.atan(Math.tan(v) * camera3.aspect) } };
+  }
   const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR;
   return { lean: (l ? -1 : 0) + (r ? 1 : 0), jump: runPress.jump, brake: runPress.brake };
 }
@@ -4821,7 +4853,7 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
-const HUNT_VERSION = 'Monster Hunt test 4 (gentle track, boss mechanics)';   // shown on the start screen, to tell which version you have
+const HUNT_VERSION = 'Monster Hunt test 5 (spread-out spawns, dodging walkers, new Kraken)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',
@@ -4906,11 +4938,12 @@ function huntGeometries() {
 const HUNT_GLOW = new Set(['fireball', 'plasma', 'firebird', 'flare', 'pod', 'weak']);
 const HUNT_BOLT = new THREE.MeshBasicMaterial({ color: 0xfff27a, toneMapped: false });
 MAT.weak = new THREE.MeshBasicMaterial({ color: 0xff3b5c, toneMapped: false, transparent: true, opacity: 0.9 });
+MAT.trap = new THREE.MeshBasicMaterial({ color: 0x3a1a5a, transparent: true, opacity: 0.85 });   // don't shoot this
 // What to do against each boss, shown when it arrives
 const HUNT_HINT = {
   dino: 'Giant Dinosaur! Shoot its rock while it’s still near its head',
   spiderqueen: 'Spider Queen! Shoot the webs, leave the egg sacs',
-  kraken: 'Kraken! Hit its head while it winds up; shoot water, leave ink',
+  kraken: 'Kraken! After it spits water: shoot the ball, then its glowing head. After ink: don’t touch it',
   dragon: 'Lava Dragon! Hit its open mouth before it breathes; leave lava bombs',
   bigfoot: 'Bigfoot! Don’t hit it: drop the ice above it',
   mech: 'Mega Robot! Shoot the crane cable; leave the flares',
@@ -4947,7 +4980,7 @@ function huntAim() {
   };
   for (const s of Hs.shots) if (!s.bad) consider(s, s, 6);
   for (const m of Hs.foes) consider(m, huntPos(run, m), 6);
-  if (Hs.boss) for (const pt of huntBossParts(run)) consider(pt, pt.c, pt.kind === 'weak' ? 18 : 10);
+  if (Hs.boss) for (const pt of huntBossParts(run)) if (pt.kind !== 'trap') consider(pt, pt.c, pt.kind === 'weak' ? 18 : 10);
   hw.lock = best;
   if (best) return { dx: best.x - g.x, dy: best.y - g.y, dz: best.z - g.z };
   raycaster.setFromCamera({ x: px / W * 2 - 1, y: 1 - py / H * 2 }, camera3);
@@ -4986,6 +5019,7 @@ function syncHunt() {
     const parts = huntBossParts(run), Bp = H.boss;
     for (const pt of parts) {
       if (pt.kind === 'weak') { const m = place('weak:weak', G.weak, pt.c, pt.r * (1 + 0.15 * Math.sin(t * 12))); m.material = MAT.weak; }
+      else if (pt.kind === 'trap') { const m = place('trap:weak', G.weak, pt.c, pt.r * (1 + 0.1 * Math.sin(t * 20))); m.material = MAT.trap; }
       else if (pt.kind === 'pod') { const m = place(`pod${pt.order}:pod`, G.pod, pt.c, 1.4); m.rotation.y = t * 2; }
       else if (pt.kind === 'ice') place('ice:ice', G.ice, pt.c, 1.6);
       else if (pt.kind === 'cable') place('crane:crane', G.crane, pt.c, 1.6);
@@ -5022,6 +5056,7 @@ function syncHunt() {
     else if (ev.type === 'angry') { runWorld.toast = { text: H.zone === 'city' ? 'Its armour fires back! Hit the crane cable' : 'Bigfoot is angry! Hit the ice instead', until: now + 2500 }; SFX.play('monster'); }
     else if (ev.type === 'backfire') { runWorld.toast = { text: { egg: 'Leave the egg sacs!', ink: 'Leave the ink bombs!', lavabomb: 'Leave the lava bombs!', flare: 'Leave the flares!', mine: 'Leave the mines!' }[ev.kind] || 'Leave those alone!', until: now + 2200 }; SFX.play('warnWall'); }
     else if (ev.type === 'breath') { const c = huntPos(run, H.boss); for (let i = 0; i < 3; i++) burst(v3({ x: (c.x + gun.x) / 2, y: (c.y + gun.y) / 2, z: (c.z + gun.z) / 2 }), 40, ['#ff5a1a', '#ffd23f', '#ff8a1a'], 260); }
+    else if (ev.type === 'trap') { runWorld.toast = { text: 'Not after ink! Its head hurts you now', until: now + 2200 }; }
     else if (ev.type === 'choke') { runWorld.toast = { text: 'You stopped its fire!', until: now + 1800 }; SFX.play('smash'); }
     else if (ev.type === 'bossdown') { for (let i = 0; i < 4; i++) burst(v3(ev.at), 40, ['#ffd23f', '#ff5d6c', '#7fe0ff', '#ffffff'], 220); explode(ev.at.x, ev.at.y, ev.at.z); cam.shake = 1; }
   }

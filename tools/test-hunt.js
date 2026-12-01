@@ -33,8 +33,8 @@ function play(level, seed, bot = true, secs = 900, mode = 'perfect') {
   const run = G.newHunt(seed, level), H = run.hunt;
   let steps = 0, armourDamage = 0;
   for (; steps < secs * 120 && !run.p.dead && !H.won; steps++) {
-    const inp = bot ? aimBot(run, mode) : { aim: null };
-    const B = H.boss, closed = B && !(B.weakT > 0 || B.wind > 0 || B.breathWind > 0), hp0 = B && B.hp;
+    const inp = { ...(bot ? aimBot(run, mode) : { aim: null }), view: seed % 2 ? { h: 0.27, v: 0.54 } : { h: 0.75, v: 0.54 } };   // portrait phone / landscape
+    const B = H.boss, closed = B && !G.huntBossParts(run).some(p => p.kind === 'weak'), hp0 = B && B.hp;
     G.runStep(run, { lean: 0, jump: false, brake: false, ...inp }, STEP);
     if (closed && H.boss.hp < hp0) armourDamage++;      // damage while the weak point was shut
     run.added.length = 0; run.removed.length = 0; run.events.length = 0; H.events.length = 0;

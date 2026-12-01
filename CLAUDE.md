@@ -101,8 +101,12 @@ wrapper that shows that file offline.
   mouse / 80 px touch; never at 'leave it' throws or boss armour). 7 levels = the zones in order
   plains, cave, sea, volcano, mountains, city, space (`HUNT.levels`). **Nothing may hide:** the
   track only bends gently (`HUNT.curve`, small), no loops/corkscrews (`HUNT.show` all 0), gentle
-  hills to the zone's height; flyers spawn ahead within ±0.22 rad of your heading and a little
-  above (on screen even on a portrait phone, checked in the browser) and weave gently.
+  hills to the zone's height. **Spawns are on screen and spread out:** the browser sends the
+  camera's half-angles (`input.view`); flyers appear across the view (±min(0.14 + 0.05 × level,
+  0.8 × view) sideways, up to min(0.1 + 0.04 × level, 0.55 × view) up) and weave gently; walkers
+  start anywhere across the ground ahead (`lat0`, on the ground/sea beside the track, climbing
+  onto it as they close in) and some dodge shots by jumping (`dodger`: min(0.5, 0.1 × (level − 1))).
+  Later levels may need upgrades (planned) rather than be beatable with perfect aim alone.
   Monsters get tougher and faster with the level. After `HUNT.quota(level)` = 10 + 5 × level
   kills the boss comes in from far ahead and stays `HUNT.bossGap` ahead, swaying; the track
   ahead is rebuilt flat (`runRebuildAhead`, `hunt.arena`) so it stays in view. 5 hearts
@@ -111,8 +115,8 @@ wrapper that shows that file offline.
   'clank'), weak point only open after the right move; throws to shoot and throws to leave
   alone (marked with a no-shoot sign; they fly past you; shooting one backfires):
   dinosaur (shoot its rock while near its head, s.t < 1.2 → eye open 3 s), spider queen (3 webs
-  shot → belly open; egg sacs hatch spiderlings if shot), kraken (head open while it winds up;
-  ink blinds you if shot), lava dragon (mouth opens before fire breath: 6 hits stop it, else it
+  shot → belly open; egg sacs hatch spiderlings if shot), kraken (head open 2.2 s after it spits water;
+  after ink, hitting its head hurts you (`trap` part); ink blinds you if shot), lava dragon (mouth opens before fire breath: 6 hits stop it, else it
   burns you; lava bombs split into fireballs if shot), bigfoot (shoot the ice overhang → chest
   open; hitting Bigfoot makes it throw twice as fast), mega robot (shoot the crane cable → core
   open; hitting armour = missile barrage; flares backfire), alien mothership (3 shield pods in the
