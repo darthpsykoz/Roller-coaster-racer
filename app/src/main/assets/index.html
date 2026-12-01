@@ -4821,6 +4821,7 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
+const HUNT_VERSION = 'Monster Hunt test 4 (gentle track, boss mechanics)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',
@@ -5142,7 +5143,9 @@ function showHuntReady(level) {
         row.children[1].appendChild(b);
       });
       mark();
-      el.replaceChildren(row, info);
+      const ver = document.createElement('p');
+      ver.className = 'run-best'; ver.style.opacity = '0.6'; ver.textContent = HUNT_VERSION;
+      el.replaceChildren(row, info, ver);
     } });
 }
 function showHuntOver() {
