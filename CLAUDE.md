@@ -112,9 +112,10 @@ wrapper that shows that file offline.
   **Balance** (all in `HUNT`, tuned with `tools/hunt-reaction.js`, a 300 ms reaction-time
   player): `spawnAvg` per level, `pair` (two at once), `maxAlive`, `foeSpeed`, `speedGrow`,
   `bossHpGrow`, boss `volley` (extra throws at once: the damage a faster gun can't stop, which
-  is what makes Life worth taking). Targets: levels 1-2 ~0-1 hearts lost, 3 ~1-3, 4 ~3-4 (or
-  lost), 5-7 need upgrades; a campaign mixing Gun and Life usually finishes but loses hearts in
-  5-7; all-Gun often falls at the Mothership; all-Life can't kill fast enough by level 5. After `HUNT.quota(level)` = 10 + 5 × level
+  is what makes Life worth taking). Targets: levels 1-2 ~0-1 hearts lost, 3 ~1, 4 often lost, 5-7 need
+  upgrades; campaigns mixing Gun and Life or all-Gun finish losing hearts in 5-7; all-Life can't
+  kill fast enough by level 5. The test player jumps and brakes perfectly (300 ms late), so real
+  players lose more to hazards, which is damage only Life protects against. After `HUNT.quota(level)` = 20 + 10 × level
   kills the boss comes in from far ahead and stays `HUNT.bossGap` ahead, swaying; the track
   ahead is rebuilt flat (`runRebuildAhead`, `hunt.arena`) so it stays in view. 5 hearts
   (`HUNT.hearts`); a monster or throw reaching you costs one.
@@ -130,6 +131,17 @@ wrapper that shows that file offline.
   open; hitting armour = missile barrage; flares backfire), alien mothership (3 shield pods in the
   shown order 1-2-3 → core open; wrong order = shields back + counter-attack; mines backfire).
   A hint for each boss shows when it arrives (`HUNT_HINT`).
+  **Jump and brake** (Space/↑ and ↓; phone Jump and Brake buttons, lean buttons hidden; the gun
+  rises with your jump): track hazards by course distance (`huntHazards`, `hunt.hazards`):
+  `gap` = broken track (crater + yellow ring, HUD 'JUMP'): on the track there = a heart, jump over
+  it; `drop` = a falling thing in the zone's style (red ring, HUD 'BRAKE when it falls' → 'BRAKE
+  NOW'): falls when you're `RUN.dropFall` s away, so at full speed it lands on you (a heart),
+  brake to arrive after; `pack` = health pack above the track (green, HUD '+2 ♥'): jump through
+  it for `HUNT.packHeal` hearts. Levels add hazards every `HUNT.hazEvery[level]` s (from level 2:
+  jump or brake; level 1 only broken track), bosses every `HUNT.bossHazEvery` s (alternating
+  broken track / their `drop` style), packs every ~`HUNT.packEvery` s; all spaced `HUNT.hazGap`
+  s of riding apart, appearing `HUNT.hazAhead` s ahead. Levels have 20 + 10 × level monsters;
+  spawns are slow at first and faster near the boss (`HUNT.spawnRamp`).
   **Upgrades and campaign:** Gun lvl g fires (1 + 0.5 g)× as often (`huntFireEvery`); Life lvl l
   gives 5 + 2 l hearts (`huntMaxHearts`). The Monster Hunt screen has **Campaign** (levels 1-7 in
   order, hearts carry over between levels, after each cleared level pick Gun +1 or Life +1 (which

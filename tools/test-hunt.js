@@ -7,8 +7,8 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newHunt, runStep, huntGun, huntPos, huntBossParts, huntMaxHearts, HUNT, HUNT_FOES, HUNT_BOSS };')();
-const { HUNT } = G, STEP = 1 / 120;
+const G = new Function(src + 'return { newHunt, runStep, huntGun, huntPos, huntBossParts, huntMaxHearts, HUNT, HUNT_FOES, HUNT_BOSS, RUN };')();
+const { HUNT, RUN } = G, STEP = 1 / 120;
 // Perfect play: shoot what comes at you (never the 'leave it' throws), and on the boss use its
 // mechanic: its weak point when open, otherwise its ice / crane cable / the next shield pod.
 // Never shoots the boss's armour. mode 'armour' instead shoots only the boss's body in the boss fight.
@@ -29,13 +29,25 @@ function aimBot(run, mode = 'perfect') {
   if (threats.length) return { aim: at(threats[0].c, threats[0].v) };
   return { aim: null };
 }
+// Jump over broken track and up to health packs; brake as soon as something starts to fall
+function moves(run) {
+  const H = run.hunt, p = run.p, v = Math.max(p.v, 1);
+  let jump = false, brake = false;
+  for (const hz of H.hazards) {
+    if (hz.done) continue;
+    const d = hz.cs - p.cs;
+    if ((hz.kind === 'gap' || hz.kind === 'pack') && d > 0 && d <= v * RUN.jumpT / 2 + 3 && p.jump < 0 && p.cool <= 0) jump = true;
+    if (hz.kind === 'drop' && hz.t0 >= 0 && !hz.landed && p.brakeCool <= 0 && p.brakeT <= 0) brake = true;
+  }
+  return { jump, brake };
+}
 function play(level, seed, bot = true, secs = 900, mode = 'perfect', up = {}) {
   const run = G.newHunt(seed, level, up), H = run.hunt;
   let steps = 0, armourDamage = 0, shots = 0;
   for (; steps < secs * 120 && !run.p.dead && !H.won; steps++) {
     const inp = { ...(bot ? aimBot(run, mode) : { aim: null }), view: seed % 2 ? { h: 0.27, v: 0.54 } : { h: 0.75, v: 0.54 } };   // portrait phone / landscape
     const B = H.boss, closed = B && !G.huntBossParts(run).some(p => p.kind === 'weak'), hp0 = B && B.hp;
-    G.runStep(run, { lean: 0, jump: false, brake: false, ...inp }, STEP);
+    G.runStep(run, { lean: 0, jump: false, brake: false, ...(bot ? moves(run) : {}), ...inp }, STEP);
     shots += H.events.filter(e => e.type === 'fire').length;
     if (closed && H.boss.hp < hp0) armourDamage++;      // damage while the weak point was shut
     run.added.length = 0; run.removed.length = 0; run.events.length = 0; H.events.length = 0;
@@ -57,6 +69,31 @@ for (let level = 1; level <= HUNT.levels.length; level++) {
   const lazy = play(level, 1, false, 400);
   ok(lazy.dead === 'hunt', `level ${level}: never shooting loses (${lazy.t} s)`);
 }
+// hazards: broken track hurts unless you jump; a falling thing hurts unless you brake; a pack heals if you jump
+{ const trial = (kind, act) => {
+    const run = G.newHunt(5, 2), H = run.hunt; H.hazT = H.packT = H.spawnT = 1e9;         // nothing else happening
+    for (let k = 0; k < 120; k++) G.runStep(run, { lean: 0, jump: false, brake: false, aim: null }, STEP);
+    H.hearts = 3;
+    H.hazards.push({ id: 999, kind, cs: run.p.cs + 600, style: 'bomb', t0: -1 });
+    for (let k = 0; k < 8 * 120; k++) {
+      const m = moves(run), inp = { lean: 0, jump: act && m.jump, brake: act && m.brake, aim: null };
+      G.runStep(run, inp, STEP); run.added.length = run.removed.length = 0; H.events.length = 0;
+    }
+    return H.hearts;
+  };
+  ok(trial('gap', false) === 2 && trial('gap', true) === 3, 'broken track: riding over it costs a heart, jumping over it is safe');
+  ok(trial('drop', false) === 2 && trial('drop', true) === 3, 'falling hazard: not braking costs a heart, braking when it falls is safe');
+  ok(trial('pack', false) === 3 && trial('pack', true) === 5, 'health pack: riding under it does nothing, jumping into it heals 2'); }
+// monsters come slowly at first and faster near the boss
+{ const run = G.newHunt(3, 3), H = run.hunt; const gaps = [];
+  let last = 0, n = 0;
+  for (let k = 0; k < 120 * 300 && !H.boss && !run.p.dead; k++) {
+    const before = H.nextId; G.runStep(run, { lean: 0, jump: false, brake: false, ...aimBot(run) }, STEP);
+    run.added.length = run.removed.length = 0; H.events.length = 0; H.hearts = 99;
+    if (H.foes.some(m => m.id >= before && !m.extra)) { gaps.push({ t: H.time - last, prog: H.kills / H.quota }); last = H.time; }
+  }
+  const early = gaps.filter(x => x.prog < 0.3), late = gaps.filter(x => x.prog > 0.7), avg = a => a.reduce((s, x) => s + x.t, 0) / a.length;
+  ok(avg(early) > 1.35 * avg(late), `spawns speed up towards the boss (${avg(early).toFixed(2)} s apart early, ${avg(late).toFixed(2)} s near the boss)`); }
 // upgrades: Gun 2 fires twice as often, Life 2 gives 9 hearts
 { const fired = gun => { const run = G.newHunt(4, 1, { gun }); let n = 0;
     for (let k = 0; k < 10 * 120; k++) { G.runStep(run, { lean: 0, jump: false, brake: false, aim: { dx: 1, dy: 0, dz: 0 } }, STEP); n += run.hunt.events.filter(e => e.type === 'fire').length; run.hunt.events.length = 0; run.added.length = run.removed.length = 0; }

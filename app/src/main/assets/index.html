@@ -167,7 +167,7 @@
   }
   @media (pointer: coarse) { .pad { display: flex; } .keys { display: none; } }
   body:not([data-mode="run"]) .run-only { display: none; }
-  body[data-hunt] .pad, body[data-hunt] .run-keys, body:not([data-hunt]) .hunt-keys { display: none !important; }
+  body[data-hunt] #lean-left, body[data-hunt] #lean-right, body[data-hunt] .run-keys, body:not([data-hunt]) .hunt-keys { display: none !important; }
   body[data-hunt] #hud { cursor: none; }
   .link-btn { background: none; border: none; color: var(--muted); text-decoration: underline; font: inherit; font-size: 14px; cursor: pointer; padding: 4px 0; }
   .pad button.cool { opacity: 0.45; }
@@ -227,6 +227,8 @@
 
   <div class="keys hunt-keys" aria-hidden="true">
     <span>Mouse: aim (the gun fires on its own)</span>
+    <span><kbd>↑</kbd> or <kbd>Space</kbd> jump</span>
+    <span><kbd>↓</kbd> brake</span>
     <span><kbd>V</kbd> seat view</span>
     <span><kbd>R</kbd> restart level</span>
     <span><kbd>T</kbd> main menu</span>
@@ -1558,7 +1560,7 @@ function genRunPiece(run) {
 function newRun(seed, startZone = 'classic', hunt = null) {
   const run = { seed, startZone, hunt: hunt && { level: hunt.level, zone: startZone, gun: hunt.gun || 0, life: hunt.life || 0, maxHearts: huntMaxHearts(hunt.life),
                 hearts: Math.min(huntMaxHearts(hunt.life), hunt.hearts ?? huntMaxHearts(hunt.life)), hurt: 0, kills: 0, quota: HUNT.quota(hunt.level), foes: [], shots: [], bullets: [],
-                boss: null, arena: false, won: false, time: 0, spawnT: 2.5, fireT: 0, nextId: 1, events: [], rng: mulberry32(seed * 6151 + 29) }, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
+                boss: null, arena: false, won: false, time: 0, spawnT: 2.5, hazards: [], hazT: 6, packT: 14, freeCs: 600, fireT: 0, nextId: 1, events: [], rng: mulberry32(seed * 6151 + 29) }, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
                 px: 0, py: 0, pz: RUN.z, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, secs: 0, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
   run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0,
             powers: { puncher: 0, shooter: 0, fairy: 0 }, brakeT: 0, brakeCool: 0 };
@@ -1703,15 +1705,23 @@ const HUNT = {
   hearts: 5, hurtT: 0.6,                    // hits you can take; no further hits for this long after one
   gunStep: 0.5, lifeStep: 2,                // upgrades: each Gun level fires 0.5× faster; each Life level adds 2 hearts
   // balance (tuned with tools/hunt-reaction.js, a 300 ms reaction-time player)
-  hpGrow: 0, speedGrow: 0.05,               // monster health / speed: × (1 + grow × (level − 1)) (health rises by zone instead)
-  spawnAvg: [0.5, 0.65, 0.85, 1.0, 0.85, 0.8, 0.95],     // average seconds between spawns, by level (× 0.6..1.4)
+  hpGrow: -0.09, speedGrow: 0.05,           // monster health / speed: × (1 + grow × (level − 1)) (health mostly rises by zone)
+  spawnAvg: [0.34, 0.62, 0.72, 0.9, 0.72, 0.66, 0.78],   // average seconds between spawns, by level (× ramp × 0.6..1.4)
   maxAlive: [6, 1],                         // at most a + b × level monsters at once
-  pair: 0.4,                                // chance of a second monster spawning at the same time
+  pair: 0.55,                               // chance of a second monster spawning at the same time
   bossHpGrow: 0.2,                          // boss health × (1 + grow × (level − 1))
-  volley: 0.17,                             // boss throws come in volleys: about volley × level extra things at once
-  foeSpeed: 1.25,                           // all monsters' base speed × this
+  volley: 0.19,                             // boss throws come in volleys: about volley × level extra things at once
+  foeSpeed: 1.5,                            // all monsters' base speed × this
   fire: 0.11, bulletV: 2400, bulletLife: 0.45,
-  quota: level => 10 + 5 * level,           // kills before the boss comes
+  quota: level => 20 + 10 * level,          // kills before the boss comes
+  // track hazards (jump over broken track, brake for falling things) and health packs (jump to grab)
+  hazEvery: [0, 11, 10, 9, 8, 7.5, 7],      // seconds between hazards in the monster phase, by level (0 = none)
+  bossHazEvery: 6,                          // a boss breaks the track or drops something this often
+  packEvery: 45, packHeal: 2, packH: 30,    // health packs: how often, hearts restored, height above the track
+  gapHalf: 14,                              // broken track: this far each side of its centre
+  hazAhead: 3.4,                            // hazards appear this many seconds of riding ahead
+  hazGap: 3.3,                              // and at least this many seconds of riding apart
+  spawnRamp: [1.4, 0.8],                    // spawn gaps × this at the level's start → near the boss
   curve: [0.08, 0.1, 0.12, 0.15, 0.17, 0.2, 0.22],  // how much the track bends, by level: always gentle, so nothing hides behind it
   show: [0, 0, 0, 0, 0, 0, 0],                       // no loops or corkscrews (they hide monsters)
   gunH: 20,                                 // the gun is this high above the track
@@ -1744,14 +1754,14 @@ const HUNT_FOES = {
 //   mothership  shoot its 3 shield pods in the order shown (wrong one: shields back + counter-attack),
 //               then the core opens; plasma: shoot; mines: leave (shot = they burst into plasma at you)
 const HUNT_BOSS = {
-  plains:    { name: 'dino', hp: 40, r: 48, throws: [['rock', 1]], every: 3.0, v: 150, bodyK: 0.8, weak: { f: 0.7, u: 0.62 }, weakR: 9 },
-  cave:      { name: 'spiderqueen', hp: 50, r: 50, throws: [['web', 0.6], ['egg', 0.4]], every: 2.1, v: 165, bodyK: 0.8, weak: { f: 0.85, u: -0.15 }, weakR: 11 },
-  sea:       { name: 'kraken', hp: 60, r: 55, throws: [['water', 0.55], ['ink', 0.45]], every: 2.2, v: 175, bodyK: 0.75, weak: { f: 0.55, u: 0.78 }, weakR: 11,
+  plains:    { name: 'dino', drop: 'boulder', hp: 40, r: 48, throws: [['rock', 1]], every: 3.0, v: 150, bodyK: 0.8, weak: { f: 0.7, u: 0.62 }, weakR: 9 },
+  cave:      { name: 'spiderqueen', drop: 'stalactite', hp: 50, r: 50, throws: [['web', 0.6], ['egg', 0.4]], every: 2.1, v: 165, bodyK: 0.8, weak: { f: 0.85, u: -0.15 }, weakR: 11 },
+  sea:       { name: 'kraken', drop: 'wave', hp: 60, r: 55, throws: [['water', 0.55], ['ink', 0.45]], every: 2.2, v: 175, bodyK: 0.75, weak: { f: 0.55, u: 0.78 }, weakR: 11,
                launchers: [{ f: 0.55, u: 0.78 }, { f: 0.35, r: -0.95, u: 0.55 }, { f: 0.35, r: 0.95, u: 0.55 }, { f: 0.4, r: -0.75, u: -0.45 }, { f: 0.4, r: 0.75, u: -0.45 }] },
-  volcano:   { name: 'dragon', hp: 70, r: 55, throws: [['fireball', 0.6], ['lavabomb', 0.4]], every: 1.8, v: 190, bodyK: 0.75, weak: { f: 0.88, u: 0.3 }, weakR: 10, breath: 7 },
-  mountains: { name: 'bigfoot', hp: 80, r: 58, throws: [['snowball', 1]], every: 2.0, v: 195, bodyK: 0.8, weak: { f: 0.9, u: 0.1 }, weakR: 12, ice: true },
-  city:      { name: 'mech', hp: 90, r: 58, throws: [['missile', 0.6], ['flare', 0.4]], every: 1.9, v: 210, bodyK: 0.65, weak: { f: 0.72, u: 0.15 }, weakR: 11, crane: true },
-  space:     { name: 'mothership', hp: 100, r: 65, throws: [['plasma', 0.6], ['mine', 0.4]], every: 2.1, v: 225, bodyK: 0.55, weak: { f: 0.45, u: -0.4 }, weakR: 13, pods: true },
+  volcano:   { name: 'dragon', drop: 'bomb', hp: 70, r: 55, throws: [['fireball', 0.6], ['lavabomb', 0.4]], every: 1.8, v: 190, bodyK: 0.75, weak: { f: 0.88, u: 0.3 }, weakR: 10, breath: 7 },
+  mountains: { name: 'bigfoot', drop: 'boulder', hp: 80, r: 58, throws: [['snowball', 1]], every: 2.0, v: 195, bodyK: 0.8, weak: { f: 0.9, u: 0.1 }, weakR: 12, ice: true },
+  city:      { name: 'mech', drop: 'girder', hp: 90, r: 58, throws: [['missile', 0.6], ['flare', 0.4]], every: 1.9, v: 210, bodyK: 0.65, weak: { f: 0.72, u: 0.15 }, weakR: 11, crane: true },
+  space:     { name: 'mothership', drop: 'meteor', hp: 100, r: 65, throws: [['plasma', 0.6], ['mine', 0.4]], every: 2.1, v: 225, bodyK: 0.55, weak: { f: 0.45, u: -0.4 }, weakR: 13, pods: true },
 };
 // What the bosses throw: shoot it (good), or leave it alone: those fly past you, and shooting one backfires
 const HUNT_THROWN = {
@@ -1774,8 +1784,8 @@ function runCourseAt(run, cs) {
 }
 // The rider's gun: where it is and which way the rider is going
 function huntGun(run) {
-  const p = run.p, pt = pointAt(p.edge, p.s);
-  return { x: pt.x + pt.ux * HUNT.gunH, y: pt.y + pt.uy * HUNT.gunH, z: pt.z + pt.uz * HUNT.gunH, tx: pt.fx, ty: pt.fy, tz: pt.fz, hx: pt.tx, hy: pt.ty, pt };
+  const p = run.p, pt = pointAt(p.edge, p.s), h = HUNT.gunH + runHeight(p);    // up with you when you jump
+  return { x: pt.x + pt.ux * h, y: pt.y + pt.uy * h, z: pt.z + pt.uz * h, tx: pt.fx, ty: pt.fy, tz: pt.fz, hx: pt.tx, hy: pt.ty, pt };
 }
 function huntPos(run, m) {
   if (m.move === 'walk' || m.boss) {
@@ -1841,6 +1851,60 @@ function runRebuildAhead(run, cut) {
   run.removed.push(...run.pieces.splice(k));
   while (run.genS < p.cs + RUN.ahead) genRunPiece(run);
 }
+// Track hazards and health packs, by distance along the course (cs):
+//   gap   broken track: ride over it on the track = a heart; jump over it
+//   drop  a falling thing (zone style): starts to fall when you're RUN.dropFall s away, so at full
+//         speed you arrive as it lands (a heart); brake to arrive after
+//   pack  a health pack above the track: jump through it for +HUNT.packHeal hearts
+// Spaced at least HUNT.hazGap s of riding apart, so a jump and a brake never clash.
+const HUNT_V = () => RUN.base * HUNT.speed;
+function huntAddHazard(run, kind, src) {
+  const H = run.hunt, p = run.p, cs = Math.max(p.cs + HUNT.hazAhead * HUNT_V(), H.freeCs);
+  const bd = HUNT_BOSS[H.zone], style = src === 'boss' && bd.drop ? bd.drop : RUN_DROP[H.zone] || 'boulder';
+  const hz = { id: H.nextId++, kind, cs, style, t0: -1, src };
+  H.hazards.push(hz); H.freeCs = cs + HUNT.hazGap * HUNT_V();
+  H.events.push({ type: 'hazard', hz });
+  return hz;
+}
+function huntHazards(run, dt) {
+  const H = run.hunt, p = run.p, L = H.level, rng = H.rng;
+  // new ones: from the level (monster phase), from the boss (fight), health packs now and then
+  if (!H.boss && HUNT.hazEvery[L - 1] && (H.hazT -= dt) <= 0) {
+    huntAddHazard(run, L < 2 || rng() < 0.5 ? 'gap' : 'drop', 'level');
+    H.hazT = HUNT.hazEvery[L - 1] * (0.7 + 0.6 * rng());
+  }
+  if (H.boss && H.boss.cs - p.cs < 800 && (H.boss.hazT = (H.boss.hazT ?? 4) - dt) <= 0) {
+    H.boss.hazTurn = (H.boss.hazTurn || 0) + 1;
+    huntAddHazard(run, H.boss.hazTurn % 2 ? 'gap' : 'drop', 'boss');
+    H.boss.hazT = HUNT.bossHazEvery * (0.8 + 0.4 * rng());
+    H.events.push({ type: 'slam' });
+  }
+  if ((H.packT -= dt) <= 0) {
+    huntAddHazard(run, 'pack', 'level');
+    H.packT = HUNT.packEvery * (0.7 + 0.6 * rng());
+  }
+  const jh = runHeight(p);
+  for (const hz of H.hazards) {
+    if (hz.done) continue;
+    const d = hz.cs - p.cs;
+    if (hz.kind === 'gap') {
+      if (Math.abs(d) < HUNT.gapHalf && jh < 8) { hz.done = 'hit'; H.events.push({ type: 'fellin', hz }); huntHurt(run); }
+      else if (d < -HUNT.gapHalf) hz.done = 'cleared';
+    } else if (hz.kind === 'pack') {
+      if (Math.abs(d) < 10 && jh >= 12) { hz.done = 'taken'; H.hearts = Math.min(H.maxHearts, H.hearts + HUNT.packHeal); H.events.push({ type: 'heal', hz }); }
+      else if (d < -10) hz.done = 'missed';
+    } else {
+      if (hz.t0 < 0 && d <= p.v * RUN.dropFall) { hz.t0 = H.time; H.events.push({ type: 'fall', hz }); }
+      if (hz.t0 >= 0) {
+        const t = H.time - hz.t0 - RUN.dropFall;
+        if (t >= -0.02 && !hz.landed) { hz.landed = true; H.events.push({ type: 'land', hz }); }
+        if (hz.landed && t <= RUN.dropWin && Math.abs(d) < RUN.dropHalf) { hz.done = 'hit'; H.events.push({ type: 'crushed', hz }); huntHurt(run); }
+        else if (t > RUN.dropWin) hz.done = 'missed';
+      }
+    }
+  }
+  H.hazards = H.hazards.filter(hz => !hz.done || hz.cs - p.cs > -200);   // keep recent ones a moment (for the picture)
+}
 function huntStep(run, input, dt) {
   const H = run.hunt, p = run.p, L = H.level;
   if (p.dead || H.won) return;
@@ -1853,7 +1917,8 @@ function huntStep(run, input, dt) {
   if (!H.boss && H.spawnT <= 0 && alive < HUNT.maxAlive[0] + HUNT.maxAlive[1] * L && H.kills + alive < H.quota) {
     huntSpawn(run, input.view);
     if (H.rng() < HUNT.pair && H.kills + alive + 1 < H.quota) huntSpawn(run, input.view);     // two at once
-    H.spawnT = HUNT.spawnAvg[L - 1] * (0.6 + 0.8 * H.rng());
+    const prog = Math.min(1, H.kills / H.quota), ramp = HUNT.spawnRamp[0] + (HUNT.spawnRamp[1] - HUNT.spawnRamp[0]) * prog;   // slow at first, busy near the boss
+    H.spawnT = HUNT.spawnAvg[L - 1] * ramp * (0.6 + 0.8 * H.rng());
   }
   if (!H.boss && H.kills >= H.quota) {
     const b = HUNT_BOSS[H.zone];
@@ -1870,6 +1935,7 @@ function huntStep(run, input, dt) {
     }
     H.events.push({ type: 'boss' });
   }
+  huntHazards(run, dt);
   for (const m of H.foes) {
     m.t += dt;
     if (m.move === 'walk') {
@@ -4105,7 +4171,7 @@ function showRunOver() {
 function readRunInput() {
   if (run && run.hunt) {
     const v = camera3.fov * Math.PI / 360;                  // half the camera's view, up/down and across
-    return { lean: 0, jump: false, brake: false, aim: huntAim(), view: { v, h: Math.atan(Math.tan(v) * camera3.aspect) } };
+    return { lean: 0, jump: runPress.jump, brake: runPress.brake, aim: huntAim(), view: { v, h: Math.atan(Math.tan(v) * camera3.aspect) } };
   }
   const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR;
   return { lean: (l ? -1 : 0) + (r ? 1 : 0), jump: runPress.jump, brake: runPress.brake };
@@ -4881,7 +4947,7 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
-const HUNT_VERSION = 'Monster Hunt test 8 (balanced for 300 ms reactions)';   // shown on the start screen, to tell which version you have
+const HUNT_VERSION = 'Monster Hunt test 9 (jump and brake, health packs, longer levels)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',
@@ -4959,6 +5025,9 @@ function huntGeometries() {
     weak: runShared(new THREE.SphereGeometry(1, 20, 14)),
     ice: g([B(70, 10, 40, 0, 0, 0, 0xdff4ff), ...[-28, -14, 0, 14, 28].map((x, i) => Co(5 + (i % 2) * 2, 26 + (i % 3) * 8, x, -18 - (i % 3) * 4, (i % 2) * 8 - 4, 0xbfe9ff, Math.PI))]),
     crane: g([B(6, 360, 6, -70, -160, 0, 0xf2c21b), B(130, 6, 6, -10, 22, 0, 0xf2c21b), Cy(0.8, 0.8, 22, 0, 10, 0, 0x2a2f3a), B(30, 12, 30, 0, -8, 0, 0x6d7680), B(26, 3, 26, 0, -1, 0, 0xd8302f)]),
+    crater: g([B(10, 3, 30, -11, -1, 0, 0x2a2420), B(9, 3, 30, 12, -1, 2, 0x2a2420), ...[[-4, 8], [3, -9], [-1, 2], [5, 10]].map(([x, z]) => B(4, 2, 4, x, 0, z, 0x1a1512)),
+      ...[[-6, -4], [2, 6], [7, -2], [-2, 11]].map(([x, z]) => S(2.6, x, 0.5, z, 0xff7a1a)), ...[[-15, 13], [15, -12]].map(([x, z]) => B(2, 9, 2, x, 3, z, 0x6d6560))]),   // a blasted hole in the track
+    pack: g([B(14, 14, 14, 0, 0, 0, 0xf4f1ea), B(15, 4, 4, 0, 0, 0, 0xe5484d), B(4, 15, 4, 0, 0, 0, 0xe5484d), B(4, 4, 15, 0, 0, 0, 0xe5484d)]),   // health pack: white box, red cross
     pod: g([S(13, 0, 0, 0, 0x7fe0ff), S(15, 0, 0, 0, 0x3a6a8a, 1, 0.25, 1)]),
     tip: g([S(9, 0, 0, 0, 0x7a3fc6), ...[0, 1, 2, 3].map(i => S(2, Math.cos(i * 1.57) * 7, Math.sin(i * 1.57) * 7, 6, 0xd9b8ff))]),   // a kraken arm's end (suckers)
     tent: runShared(paint(new THREE.CylinderGeometry(3, 7, 1, 10), 0x7a3fc6)),                                                       // unit length, stretched
@@ -4970,6 +5039,9 @@ const HUNT_GLOW = new Set(['fireball', 'plasma', 'firebird', 'flare', 'pod', 'we
 const HUNT_BOLT = new THREE.MeshBasicMaterial({ color: 0xfff27a, toneMapped: false });
 MAT.weak = new THREE.MeshBasicMaterial({ color: 0xff3b5c, toneMapped: false, transparent: true, opacity: 0.9 });
 MAT.trap = new THREE.MeshBasicMaterial({ color: 0x3a1a5a, transparent: true, opacity: 0.85 });   // don't shoot this
+MAT.markerJump = new THREE.MeshBasicMaterial({ color: 0xffd23f, toneMapped: false });   // yellow ring: jump (red ring: brake)
+MAT.packGlow = new THREE.MeshBasicMaterial({ color: 0x4bd16b, toneMapped: false, transparent: true, opacity: 0.35, depthWrite: false });
+const HUNT_HAZ_HINT = { gap: ['JUMP ▲  broken track', '#ffd23f', '#2a1f00'], drop: ['BRAKE ▼  when it falls', '#ff4d4d', '#ffffff'], pack: ['+2 ♥  jump to grab it', '#4bd16b', '#06240f'] };
 // What to do against each boss, shown when it arrives
 const HUNT_HINT = {
   dino: 'Giant Dinosaur! Shoot its rock while it’s still near its head',
@@ -5071,6 +5143,33 @@ function syncHunt() {
     if (s.kind === 'missile') m.lookAt(m.position.clone().add(new THREE.Vector3(s.vx, s.vz, s.vy)));
     else m.rotation.z += t * 3;
   }
+  // track hazards: broken track (yellow ring), falling things (red ring), health packs
+  const RG = runGeometries(), m4 = new THREE.Matrix4();
+  for (const hz of H.hazards) {
+    if (hz.done && hz.done !== 'hit') continue;
+    const pt = runCourseAt(run, hz.cs), fr = frameAt(pt), base = new THREE.Vector3(pt.x, pt.z, pt.y), q = new THREE.Quaternion().setFromRotationMatrix(m4.makeBasis(fr.f, fr.up, fr.right));
+    const mesh = (key, geo, mat) => {
+      let m = hw.meshes.get(key);
+      if (!m) { m = new THREE.Mesh(geo, mat); hw.meshes.set(key, m); runWorld.group.add(m); }
+      seen.add(key); m.quaternion.copy(q); m.position.copy(base); m.scale.setScalar(1);
+      return m;
+    };
+    if (hz.kind === 'gap') {
+      mesh(`hz${hz.id}:crater`, G.crater, MAT.car).position.addScaledVector(fr.up, 1.5);
+      if (!hz.done) mesh(`hz${hz.id}:ring`, RG.marker, MAT.markerJump).position.addScaledVector(fr.up, 6 + 2 * Math.sin(t * 8));
+    } else if (hz.kind === 'pack') {
+      if (hz.done) continue;
+      const m = mesh(`hz${hz.id}:pack`, G.pack, MAT.car); m.position.addScaledVector(fr.up, HUNT.packH); m.rotateY(t * 2);
+      const glow = mesh(`hz${hz.id}:packglow`, G.weak, MAT.packGlow); glow.position.addScaledVector(fr.up, HUNT.packH); glow.scale.setScalar(16 + 2 * Math.sin(t * 6));
+    } else {
+      if (!hz.landed) mesh(`hz${hz.id}:ring`, RG.marker, MAT.marker).position.addScaledVector(fr.up, 6);
+      if (hz.t0 >= 0) {
+        const u = clamp((H.time - hz.t0) / RUN.dropFall, 0, 1);
+        const m = mesh(`hz${hz.id}:fall`, RG[hz.style] || RG.boulder, hz.style === 'bomb' || hz.style === 'meteor' ? MAT.crystal : hz.style === 'girder' ? MAT.girder : MAT.car);
+        m.position.addScaledVector(fr.up, 12 + 420 * (1 - u * u)); m.rotateY(t * 1.5);
+      }
+    }
+  }
   for (const [k, m] of hw.meshes) if (!seen.has(k)) { runWorld.group.remove(m); hw.meshes.delete(k); }
   // your shots: short glowing bolts along their flight
   const o = new THREE.Object3D();
@@ -5098,6 +5197,14 @@ function syncHunt() {
     else if (ev.type === 'backfire') { runWorld.toast = { text: { egg: 'Leave the egg sacs!', ink: 'Never shoot the black ink!', lavabomb: 'Leave the lava bombs!', flare: 'Leave the flares!', mine: 'Leave the mines!' }[ev.kind] || 'Leave those alone!', until: now + 2200 }; SFX.play('warnWall'); }
     else if (ev.type === 'breath') { const c = huntPos(run, H.boss); for (let i = 0; i < 3; i++) burst(v3({ x: (c.x + gun.x) / 2, y: (c.y + gun.y) / 2, z: (c.z + gun.z) / 2 }), 40, ['#ff5a1a', '#ffd23f', '#ff8a1a'], 260); }
     else if (ev.type === 'trap') { runWorld.toast = { text: 'Not after ink! Its head hurts you now', until: now + 2200 }; }
+    else if (ev.type === 'hazard') SFX.play(ev.hz.kind === 'gap' ? 'warnBlock' : ev.hz.kind === 'drop' ? 'warnDrop' : 'coin');
+    else if (ev.type === 'slam') { cam.shake = Math.max(cam.shake, 0.35); SFX.play('rumble'); }
+    else if (ev.type === 'fall') SFX.play(ev.hz.style === 'wave' ? 'rise' : ev.hz.style === 'boulder' ? 'rumble' : 'whistle');
+    else if (ev.type === 'land') { const pt = runCourseAt(run, ev.hz.cs); burst(v3({ x: pt.x, y: pt.y, z: pt.z + 10 }), 30, ev.hz.style === 'wave' ? ['#ffffff', '#bfe9ff'] : ['#ff8a1a', '#8a8178', '#ffd23f'], 130);
+      SFX.play(ev.hz.style === 'wave' ? 'wave' : ev.hz.style === 'girder' ? 'clang' : ev.hz.style === 'bomb' || ev.hz.style === 'meteor' ? 'boom' : 'crack'); }
+    else if (ev.type === 'fellin') { if (!hw.hinted.gap) { hw.hinted.gap = true; runWorld.toast = { text: 'Jump over broken track! (Space / ↑, or Jump)', until: now + 2600 }; } }
+    else if (ev.type === 'crushed') { if (!hw.hinted.drop) { hw.hinted.drop = true; runWorld.toast = { text: 'Brake when something falls on a red ring! (↓, or Brake)', until: now + 2600 }; } }
+    else if (ev.type === 'heal') { SFX.play('gift'); runWorld.toast = { text: '+2 ♥', until: now + 1200 }; const g2 = huntGun(run); burst(v3(g2), 24, ['#4bd16b', '#ffffff'], 80); }
     else if (ev.type === 'choke') { runWorld.toast = { text: 'You stopped its fire!', until: now + 1800 }; SFX.play('smash'); }
     else if (ev.type === 'bossdown') { for (let i = 0; i < 4; i++) burst(v3(ev.at), 40, ['#ffd23f', '#ff5d6c', '#7fe0ff', '#ffffff'], 220); explode(ev.at.x, ev.at.y, ev.at.z); cam.shake = 1; }
   }
@@ -5162,6 +5269,19 @@ function drawHuntHud() {
     ctx.fillStyle = `rgba(40,30,70,${a})`;
     for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.arc((i * 137) % W, ((i * 89) % 200) + 60, 30 + (i % 3) * 18, 0, 6.283); ctx.fill(); }
   }
+  // what's coming on the track: JUMP (yellow) / BRAKE (red) / health pack (green)
+  { const v = Math.max(run.p.v, 1);
+    const next = H.hazards.filter(hz => !hz.done && hz.cs - run.p.cs > 0 && hz.cs - run.p.cs < 3.2 * v).sort((a, b) => a.cs - b.cs)[0];
+    if (next && state === 'running') {
+      const [text0, bg, fg] = HUNT_HAZ_HINT[next.kind], falling = next.kind === 'drop' && next.t0 >= 0;
+      const text = falling ? 'BRAKE NOW ▼' : text0;
+      ctx.font = '700 17px Fredoka, system-ui, sans-serif';
+      const bw = ctx.measureText(text).width + 34, bh = 36, bx = (W - bw) / 2, by = H_px() - bh - 18;
+      ctx.globalAlpha = falling ? 0.6 + 0.4 * Math.abs(Math.sin(now / 90)) : 1;
+      roundRect(bx, by, bw, bh, bh / 2); ctx.fillStyle = bg; ctx.fill();
+      ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.fillText(text, W / 2, by + 24);
+      ctx.globalAlpha = 1;
+    } }
   // the crosshair (gold when the aim help has locked onto something)
   if (state === 'running' || state === 'countdown') {
     const px = aimPx.x ?? W / 2, py = aimPx.y ?? H_aimDefault(), col = hw.lock ? '#ffd23f' : '#7fe0ff';
@@ -5207,7 +5327,7 @@ function showHuntReady() {
     if (huntMode === 'campaign' && !huntSave.camp) { huntSave.camp = { level: 1, gun: 0, life: 0, hearts: huntMaxHearts(0) }; saveHunt(); huntLevel = 1; }
     startRun();
   };
-  showOverlay('Monster Hunt', `Monsters come at you down the track and through the air. ${how}: your gun fires on its own, and it locks onto monsters near your aim. Clear the level’s monsters and its boss comes out: find its weak spot.`,
+  showOverlay('Monster Hunt', `Monsters come at you down the track and through the air. ${how}: your gun fires on its own, and it locks onto monsters near your aim. Jump (Space / ↑) over broken track (yellow), brake (↓) when something falls on a red ring, and jump for health packs (+2 ♥). Clear the level’s monsters and its boss comes out: find its weak spot.`,
     [{ label: huntMode === 'campaign' && huntSave.camp ? 'Continue' : 'Start', run: start }, { label: 'Main menu', run: showTitle }],
     { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
       const seg = (label, items, cur, pick, wrap) => {

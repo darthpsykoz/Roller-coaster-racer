@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Monster Hunt with a human-like player: everything it decides (which monster, which throw,
-// when a weak spot opens) only reaches its aim REACTION seconds later. Once aimed, it stays on
+// when a weak spot opens, when to jump or brake) only happens REACTION seconds later. Once aimed, it stays on
 // the target the way the game's aim help does. Never shoots 'leave it' throws or boss armour.
 //   node tools/hunt-reaction.js [reaction seconds, default 0.3]
 'use strict';
@@ -8,8 +8,8 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newHunt, runStep, huntGun, huntPos, huntBossParts, huntMaxHearts, HUNT };')();
-const { HUNT } = G, STEP = 1 / 120, REACT = +(process.argv[2] || 0.3), DELAY = Math.round(REACT / STEP);
+const G = new Function(src + 'return { newHunt, runStep, huntGun, huntPos, huntBossParts, huntMaxHearts, HUNT, RUN };')();
+const { HUNT, RUN } = G, STEP = 1 / 120, REACT = +(process.argv[2] || 0.3), DELAY = Math.round(REACT / STEP);
 const TRIES = +(process.env.TRIES || 3);
 if (process.env.TUNE) Object.assign(HUNT, JSON.parse(process.env.TUNE));   // try balance values without editing the game
 const VIEW = { h: 0.27, v: 0.54 };            // a portrait phone
@@ -33,15 +33,28 @@ function alive(run, t) {
   if (t.part) return !!H.boss && G.huntBossParts(run).includes(t.ref);
   return H.foes.includes(t.ref) || H.shots.includes(t.ref);
 }
+// Jump over broken track and up to health packs; brake as soon as something starts to fall
+function moves(run) {
+  const H = run.hunt, p = run.p, v = Math.max(p.v, 1);
+  let jump = false, brake = false;
+  for (const hz of H.hazards) {
+    if (hz.done) continue;
+    const d = hz.cs - p.cs;
+    if ((hz.kind === 'gap' || hz.kind === 'pack') && d > 0 && d <= v * RUN.jumpT / 2 + 3 && p.jump < 0 && p.cool <= 0) jump = true;
+    if (hz.kind === 'drop' && hz.t0 >= 0 && !hz.landed && p.brakeCool <= 0 && p.brakeT <= 0) brake = true;
+  }
+  return { jump, brake };
+}
 function play(level, seed, up = {}) {
-  const run = G.newHunt(seed, level, up), H = run.hunt, queue = [];
+  const run = G.newHunt(seed, level, up), H = run.hunt, queue = [], mq = [];
   let steps = 0;
   for (; steps < 900 * 120 && !run.p.dead && !H.won; steps++) {
-    queue.push(choose(run));
+    queue.push(choose(run)); mq.push(moves(run));
     const t = queue.length > DELAY ? queue.shift() : null;    // what it decided REACTION ago
+    const mv = mq.length > DELAY ? mq.shift() : { jump: false, brake: false };
     let aim = null;
     if (alive(run, t)) { const g = G.huntGun(run), c = t.pos(); aim = { dx: c.x - g.x, dy: c.y - g.y, dz: c.z - g.z }; }
-    G.runStep(run, { lean: 0, jump: false, brake: false, aim, view: VIEW }, STEP);
+    G.runStep(run, { lean: 0, jump: mv.jump, brake: mv.brake, aim, view: VIEW }, STEP);
     run.added.length = 0; run.removed.length = 0; run.events.length = 0; H.events.length = 0;
   }
   return { won: H.won, t: +(steps / 120).toFixed(0), hearts: H.hearts, max: H.maxHearts, kills: H.kills, quota: H.quota, boss: H.boss ? Math.round(100 * H.boss.hp / H.boss.maxHp) : null };
