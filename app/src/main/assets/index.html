@@ -1668,6 +1668,31 @@ function runStep(run, input, dt) {
 
 /* ======================= DOM, RENDERING, GAME ======================= */
 const $ = id => document.getElementById(id);
+// Which build this is (shown on the main menu and in error reports)
+const GAME_BUILD = 'main 2026-12-02';
+// Errors: a small red box with the message and the build, so testers can send a screenshot
+const shownErrors = new Set();
+function reportError(e, reload) {
+  const msg = (e && (e.message || e.reason && e.reason.message || String(e.reason || e))) || 'Unknown error';
+  const where = e && e.stack ? String(e.stack).split('\n').slice(0, 3).join(' | ') : (e && e.filename ? `${e.filename}:${e.lineno}:${e.colno}` : '');
+  const key = msg + where;
+  if (shownErrors.has(key) || shownErrors.size > 4) return;
+  shownErrors.add(key);
+  try { console.error(e); } catch (_) {}
+  let box = document.getElementById('error-box');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'error-box';
+    box.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:#7a1020;color:#fff;font:12px/1.35 system-ui,sans-serif;padding:8px 10px;border-radius:10px;max-height:40vh;overflow:auto;white-space:pre-wrap;word-break:break-word';
+    document.body.appendChild(box);
+  }
+  box.textContent += `${box.textContent ? '\n\n' : 'Something went wrong (please send a screenshot of this):\n'}${msg}\n${where}\nBuild: ${GAME_BUILD} · ${navigator.userAgent}`;
+  if (reload && !box.querySelector('button')) {
+    const b = document.createElement('button'); b.textContent = 'Reload'; b.style.cssText = 'display:block;margin-top:6px;padding:6px 14px;border-radius:8px;border:0;font-weight:600';
+    b.onclick = () => location.reload(); box.appendChild(b);
+  }
+}
+window.addEventListener('error', e => reportError(e.error || e));
+window.addEventListener('unhandledrejection', e => reportError(e.reason || e));
 const LOGO_SRC = document.querySelector('#splash img').src;   // Vin or Lose Games logo (embedded)
 const stage = $('stage'), glCanvas = $('gl'), canvas = $('hud'), ctx = canvas.getContext('2d');
 const overlay = $('overlay'), ovTitle = $('ov-title'), ovText = $('ov-text'), ovTracks = $('ov-tracks'), ovActions = $('ov-actions'), ovHint = $('ov-hint');
@@ -1870,6 +1895,8 @@ function syncPad() {
    mountain range on the horizon, hills, a beach and sea on one side, forests and
    villages. All of it is visual only and never touches the simulation. */
 const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true });
+// The phone's graphics can drop the 3D view (low memory, app switching): say so, offer a reload
+glCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); reportError(new Error('The 3D graphics were reset by the phone (low memory?). Tap Reload.'), true); });
 // Colours are managed: palette values are sRGB, lighting runs in linear space, and a
 // filmic tone curve gives soft highlights. Soft sun shadows in Full scenery.
 renderer.outputEncoding = THREE.sRGBEncoding;
@@ -3269,8 +3296,9 @@ function studio() {
   // Google Play wants the privacy policy linked inside the app too (the Android app opens it in the browser)
   const pp = document.createElement('a');
   pp.className = 'privacy-link'; pp.href = PRIVACY_URL; pp.target = '_blank'; pp.rel = 'noopener'; pp.textContent = 'Privacy policy';
+  const ver = document.createElement('span'); ver.className = 'privacy-link'; ver.textContent = `Build: ${GAME_BUILD}`;
   const wrap = document.createElement('div');
-  wrap.append(d, pp);
+  wrap.append(d, pp, ver);
   return wrap;
 }
 
@@ -4468,7 +4496,13 @@ function adaptResolution(now) {
   if (next !== renderScale) { renderScale = next; renderer.setPixelRatio(dpr * renderScale); renderer.setSize(Math.max(1, W), Math.max(1, H), false); }
 }
 
+// One frame. If anything in it throws (e.g. a phone's graphics driver failing), the game keeps
+// running and shows the error, instead of silently freezing.
 function loop(now) {
+  try { frame(now); } catch (e) { reportError(e); }
+  requestAnimationFrame(loop);
+}
+function frame(now) {
   const frame = Math.min(0.1, (now - last) / 1000);
   last = now;
   acc += frame;
@@ -4517,7 +4551,6 @@ function loop(now) {
     drawLeanBadge();
   }
   updateHUD();
-  requestAnimationFrame(loop);
 }
 
 // Android back gesture: close the map, else return to the level list.

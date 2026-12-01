@@ -184,6 +184,11 @@ wrapper that shows that file offline.
   (`PATH_COL`, not tone-mapped) so they never blend into the yellow track.
 - **Physics:** gravity acts on the player only (AI is motorised). Too slow upside
   down = fall off; stalling on a steep climb = crash.
+- **Errors are shown, not swallowed:** the game loop runs each frame in a try/catch (`loop` →
+  `frame`) so one failure doesn't freeze the game; `reportError` shows a small red box with the
+  message, where, `GAME_BUILD` and the browser's user agent (for tester screenshots); also for
+  uncaught errors / rejected promises, and when the phone drops the WebGL context (with a Reload
+  button). `GAME_BUILD` is shown on the main menu under the privacy link; update it with releases.
 - **Determinism:** fixed simulation step (1/120 s), seeded randomness only, identical
   traffic at every ride start. Same inputs must give identical results, so records
   are comparable. Do not use Math.random in simulation code (visual effects are fine).
