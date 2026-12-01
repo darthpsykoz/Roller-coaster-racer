@@ -100,8 +100,11 @@ wrapper that shows that file offline.
   ray through the mouse/finger, or straight at a monster/thrown thing near it: aim help, 50 px
   mouse / 80 px touch; never at 'leave it' throws or boss armour). 7 levels = the zones in order
   plains, cave, sea, volcano, mountains, city, space (`HUNT.levels`). **Nothing may hide:** the
-  track bends more with the level (`HUNT.curve` 0.1 → 0.68) with rolling hills that grow with the
-  level, but no loops/corkscrews (`HUNT.show` all 0: they hide monsters). **Spawns are on screen
+  track weaves left and right more with the level (mostly zig-zags; `HUNT.curve` 0.1 → 0.68, about
+  16° → 92° of turning per 1000 units) but stays nearly level: each zone has one height
+  (`huntZoneZ`, where the level starts too), only low hills (4 + 1.2 × level), slopes under ~8°
+  (up/down motion throws the view and the monsters off screen); no loops/corkscrews (`HUNT.show`
+  all 0: they hide monsters). **Spawns are on screen
   and spread out:** the browser sends the camera's half-angles, position, forward and up
   (`input.view`, `huntInView`); flyers appear inside that view (±min(0.14 + 0.05 × level, 0.8 × view)
   sideways, up to min(0.1 + 0.04 × level, 0.55 × view) up) and weave gently; walkers start anywhere

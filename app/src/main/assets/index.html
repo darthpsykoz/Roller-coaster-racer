@@ -1454,7 +1454,7 @@ function genRunPiece(run) {
     L = type === 'intro' ? 700 : Math.round(Math.min(1500, clamp(vs * 3.5, 700, 1500) * (0.8 + 0.4 * rng())));   // short enough for zones to change soon
     // the shape: straight, zig-zag, or a banked turn to a new heading; sometimes hills
     let phi = null, zf = null;
-    const shape = type === 'intro' ? 0 : rng();
+    const shape = type === 'intro' ? 0 : run.hunt && !run.hunt.arena ? (rng() < 0.7 ? 0.3 : 0.6) : rng();   // Monster Hunt: mostly weaving left and right
     if (shape > 0.12 && shape < 0.45) {
       const k = 1 + Math.floor(rng() * 2), room = Math.max(0.2, RUN.maxTurn + 0.25 - Math.abs(run.hd));
       const A = Math.min(0.25 + 0.3 * rng(), room) * (rng() < 0.5 ? -1 : 1) * bend;
@@ -1470,9 +1470,9 @@ function genRunPiece(run) {
     let dz = 0, wave = 0, wk = 1;
     if (run.hunt) {
       // Monster Hunt: the zone's height, reached gently, and low hills (none in a boss fight)
-      dz = arena ? 0 : clamp(zone === 'space' ? 400 : zone === 'city' ? 250 : zone === 'mountains' ? 300 : RUN.z, 40, 1600) - run.pz;   // boss fight: level
-      dz = Math.sign(dz) * Math.min(Math.abs(dz), 0.12 * L);
-      if (!arena && type !== 'intro' && rng() < 0.4 + 0.07 * run.hunt.level) { wave = (12 + 14 * run.hunt.level) * (rng() < 0.5 ? -1 : 1); wk = 1 + Math.floor(rng() * 2); }   // rolling hills, bigger later
+      dz = arena ? 0 : huntZoneZ(zone) - run.pz;   // boss fight: level
+      dz = Math.sign(dz) * Math.min(Math.abs(dz), 0.05 * L);   // height changes slowly (up/down throws the view off)
+      if (!arena && type !== 'intro' && rng() < 0.5) { wave = (4 + 1.2 * run.hunt.level) * (rng() < 0.5 ? -1 : 1); wk = 1; }   // only gentle hills (under ~8°)
     } else if (zone === 'space' && type !== 'intro') {
       dz = run.pz < 220 ? 220 - run.pz + rng() * 300 : (rng() * 2 - 1) * Math.min(0.5 * L, 650);
       dz = clamp(run.pz + dz, 220, 1600) - run.pz;
@@ -1561,7 +1561,7 @@ function newRun(seed, startZone = 'classic', hunt = null) {
   const run = { seed, startZone, hunt: hunt && { level: hunt.level, zone: startZone, gun: hunt.gun || 0, life: hunt.life || 0, maxHearts: huntMaxHearts(hunt.life),
                 hearts: Math.min(huntMaxHearts(hunt.life), hunt.hearts ?? huntMaxHearts(hunt.life)), hurt: 0, kills: 0, quota: HUNT.quota(hunt.level), foes: [], shots: [], bullets: [],
                 boss: null, arena: false, won: false, time: 0, spawnT: 2.5, hazards: [], hazT: 6, packDone: false, freeCs: 600, fireT: 0, nextId: 1, events: [], rng: mulberry32(seed * 6151 + 29) }, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
-                px: 0, py: 0, pz: RUN.z, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, secs: 0, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
+                px: 0, py: 0, pz: hunt ? huntZoneZ(startZone) : RUN.z, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, secs: 0, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
   run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0,
             powers: { puncher: 0, shooter: 0, fairy: 0 }, brakeT: 0, brakeCool: 0 };
   while (run.genS < RUN.ahead) genRunPiece(run);
@@ -1770,6 +1770,8 @@ const HUNT_THROWN = {
 };
 
 // up: your upgrades { gun, life } and, in a campaign, the hearts you carry in (default: full)
+// Monster Hunt rides at one height per zone (it starts there, so there's no long climb)
+function huntZoneZ(zone) { return zone === 'space' ? 400 : zone === 'city' ? 250 : zone === 'mountains' ? 300 : RUN.z; }
 function newHunt(seed, level, up = {}) {
   return newRun(seed, HUNT.levels[level - 1], { level, gun: up.gun || 0, life: up.life || 0, hearts: up.hearts });
 }
@@ -4976,7 +4978,7 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
-const HUNT_VERSION = 'Monster Hunt test 11 (one health pack, curvier track, boss parts on screen)';   // shown on the start screen, to tell which version you have
+const HUNT_VERSION = 'Monster Hunt test 12 (gentle hills, weaving track)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',
