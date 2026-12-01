@@ -71,7 +71,7 @@ for (let level = 1; level <= HUNT.levels.length; level++) {
 }
 // hazards: broken track hurts unless you jump; a falling thing hurts unless you brake; a pack heals if you jump
 { const trial = (kind, act) => {
-    const run = G.newHunt(5, 2), H = run.hunt; H.hazT = H.packT = H.spawnT = 1e9;         // nothing else happening
+    const run = G.newHunt(5, 2), H = run.hunt; H.hazT = H.spawnT = 1e9;         // nothing else happening
     for (let k = 0; k < 120; k++) G.runStep(run, { lean: 0, jump: false, brake: false, aim: null }, STEP);
     H.hearts = 3;
     H.hazards.push({ id: 999, kind, cs: run.p.cs + 600, style: 'bomb', t0: -1 });
