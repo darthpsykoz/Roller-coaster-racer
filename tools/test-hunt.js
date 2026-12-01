@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newHunt, runStep, huntGun, huntPos, huntBossParts, HUNT, HUNT_FOES, HUNT_BOSS };')();
+const G = new Function(src + 'return { newHunt, runStep, huntGun, huntPos, huntBossParts, huntMaxHearts, HUNT, HUNT_FOES, HUNT_BOSS };')();
 const { HUNT } = G, STEP = 1 / 120;
 // Perfect play: shoot what comes at you (never the 'leave it' throws), and on the boss use its
 // mechanic: its weak point when open, otherwise its ice / crane cable / the next shield pod.
@@ -29,17 +29,18 @@ function aimBot(run, mode = 'perfect') {
   if (threats.length) return { aim: at(threats[0].c, threats[0].v) };
   return { aim: null };
 }
-function play(level, seed, bot = true, secs = 900, mode = 'perfect') {
-  const run = G.newHunt(seed, level), H = run.hunt;
-  let steps = 0, armourDamage = 0;
+function play(level, seed, bot = true, secs = 900, mode = 'perfect', up = {}) {
+  const run = G.newHunt(seed, level, up), H = run.hunt;
+  let steps = 0, armourDamage = 0, shots = 0;
   for (; steps < secs * 120 && !run.p.dead && !H.won; steps++) {
     const inp = { ...(bot ? aimBot(run, mode) : { aim: null }), view: seed % 2 ? { h: 0.27, v: 0.54 } : { h: 0.75, v: 0.54 } };   // portrait phone / landscape
     const B = H.boss, closed = B && !G.huntBossParts(run).some(p => p.kind === 'weak'), hp0 = B && B.hp;
     G.runStep(run, { lean: 0, jump: false, brake: false, ...inp }, STEP);
+    shots += H.events.filter(e => e.type === 'fire').length;
     if (closed && H.boss.hp < hp0) armourDamage++;      // damage while the weak point was shut
     run.added.length = 0; run.removed.length = 0; run.events.length = 0; H.events.length = 0;
   }
-  return { level, zone: H.zone, seed, won: H.won, dead: run.p.dead, t: +(steps / 120).toFixed(1), kills: H.kills, quota: H.quota, hearts: H.hearts, boss: H.boss ? `${H.boss.hp}/${H.boss.maxHp}` : null, armourDamage };
+  return { level, zone: H.zone, seed, won: H.won, dead: run.p.dead, t: +(steps / 120).toFixed(1), kills: H.kills, quota: H.quota, hearts: H.hearts, boss: H.boss ? `${H.boss.hp}/${H.boss.maxHp}` : null, armourDamage, shots, maxHearts: H.maxHearts };
 }
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) { fails++; process.exitCode = 1; } };
@@ -54,6 +55,28 @@ for (let level = 1; level <= HUNT.levels.length; level++) {
   const lazy = play(level, 1, false, 400);
   ok(lazy.dead === 'hunt', `level ${level}: never shooting loses (${lazy.t} s)`);
 }
+// upgrades: Gun 2 fires twice as often, Life 2 gives 9 hearts
+{ const fired = gun => { const run = G.newHunt(4, 1, { gun }); let n = 0;
+    for (let k = 0; k < 10 * 120; k++) { G.runStep(run, { lean: 0, jump: false, brake: false, aim: { dx: 1, dy: 0, dz: 0 } }, STEP); n += run.hunt.events.filter(e => e.type === 'fire').length; run.hunt.events.length = 0; run.added.length = run.removed.length = 0; }
+    return n; };
+  const g0 = fired(0), g2 = fired(2);
+  ok(Math.abs(g2 / g0 - 2) < 0.05, `Gun lvl 2 fires twice as often (${g0} → ${g2} shots in 10 s)`);
+  const l2 = G.newHunt(1, 1, { life: 2 }).hunt;
+  ok(l2.maxHearts === 9 && l2.hearts === 9, `Life lvl 2: ${l2.hearts}/${l2.maxHearts} hearts`);
+  const carry = G.newHunt(1, 2, { life: 1, hearts: 3 }).hunt;
+  ok(carry.hearts === 3 && carry.maxHearts === 7, 'campaign: hearts carried into the next level'); }
+// a whole campaign: hearts carry over; after each level take Life when below half, else Gun
+{ const c = { gun: 0, life: 0, hearts: G.huntMaxHearts(0) }, log = [];
+  let done = 0;
+  for (let level = 1; level <= HUNT.levels.length; level++) {
+    const r = play(level, 100 + level, true, 900, 'perfect', c);
+    log.push(`L${level}:${r.won ? 'won' : 'LOST'} ♥${r.hearts}/${r.maxHearts}`);
+    if (!r.won) break;
+    done = level; c.hearts = r.hearts;
+    if (c.hearts < G.huntMaxHearts(c.life) / 2) { c.life++; c.hearts = G.huntMaxHearts(c.life); } else c.gun++;
+  }
+  console.log('campaign: ' + log.join('  ') + `  (ends with Gun ${c.gun}, Life ${c.life})`);
+  ok(done === HUNT.levels.length, `a perfect player can finish the campaign (got to level ${done})`); }
 const a = JSON.stringify(play(4, 9)), b = JSON.stringify(play(4, 9));
 ok(a === b, 'determinism: same seed and aim, same result');
 console.log(fails ? `${fails} FAILED` : 'all Monster Hunt checks passed');

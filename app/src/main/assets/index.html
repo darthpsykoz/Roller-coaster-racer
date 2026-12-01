@@ -169,6 +169,7 @@
   body:not([data-mode="run"]) .run-only { display: none; }
   body[data-hunt] .pad, body[data-hunt] .run-keys, body:not([data-hunt]) .hunt-keys { display: none !important; }
   body[data-hunt] #hud { cursor: none; }
+  .link-btn { background: none; border: none; color: var(--muted); text-decoration: underline; font: inherit; font-size: 14px; cursor: pointer; padding: 4px 0; }
   .pad button.cool { opacity: 0.45; }
   body[data-mode="run"] .pad button { width: 76px; height: 76px; }
   body[data-mode="run"] .pad button.big { width: 96px; height: 96px; }
@@ -1555,7 +1556,8 @@ function genRunPiece(run) {
 }
 
 function newRun(seed, startZone = 'classic', hunt = null) {
-  const run = { seed, startZone, hunt: hunt && { level: hunt.level, zone: startZone, hearts: HUNT.hearts, hurt: 0, kills: 0, quota: HUNT.quota(hunt.level), foes: [], shots: [], bullets: [],
+  const run = { seed, startZone, hunt: hunt && { level: hunt.level, zone: startZone, gun: hunt.gun || 0, life: hunt.life || 0, maxHearts: huntMaxHearts(hunt.life),
+                hearts: Math.min(huntMaxHearts(hunt.life), hunt.hearts ?? huntMaxHearts(hunt.life)), hurt: 0, kills: 0, quota: HUNT.quota(hunt.level), foes: [], shots: [], bullets: [],
                 boss: null, arena: false, won: false, time: 0, spawnT: 2.5, fireT: 0, nextId: 1, events: [], rng: mulberry32(seed * 6151 + 29) }, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
                 px: 0, py: 0, pz: RUN.z, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, secs: 0, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
   run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0,
@@ -1699,6 +1701,7 @@ const HUNT = {
   levels: ['plains', 'cave', 'sea', 'volcano', 'mountains', 'city', 'space'],
   speed: 2,                                 // × RUN.base: a steady ride at twice Coin Run's starting speed
   hearts: 5, hurtT: 0.6,                    // hits you can take; no further hits for this long after one
+  gunStep: 0.5, lifeStep: 2,                // upgrades: each Gun level fires 0.5× faster; each Life level adds 2 hearts
   fire: 0.11, bulletV: 2400, bulletLife: 0.45,
   quota: level => 10 + 5 * level,           // kills before the boss comes
   curve: [0.08, 0.1, 0.12, 0.15, 0.17, 0.2, 0.22],  // how much the track bends, by level: always gentle, so nothing hides behind it
@@ -1748,10 +1751,12 @@ const HUNT_THROWN = {
   egg: { bad: 'spiders' }, ink: { bad: 'hurt' }, lavabomb: { bad: 'split', into: 'fireball' }, flare: { bad: 'barrage' }, mine: { bad: 'split', into: 'plasma' },
 };
 
-function newHunt(seed, level) {
-  const run = newRun(seed, HUNT.levels[level - 1], { level });
-  return run;
+// up: your upgrades { gun, life } and, in a campaign, the hearts you carry in (default: full)
+function newHunt(seed, level, up = {}) {
+  return newRun(seed, HUNT.levels[level - 1], { level, gun: up.gun || 0, life: up.life || 0, hearts: up.hearts });
 }
+const huntMaxHearts = life => HUNT.hearts + HUNT.lifeStep * (life || 0);
+const huntFireEvery = gun => HUNT.fire / (1 + HUNT.gunStep * (gun || 0));
 // Where the course is at distance cs (point and frame), for monsters walking down it
 function runCourseAt(run, cs) {
   let pc = run.pieces[run.pieces.length - 1];
@@ -1894,7 +1899,7 @@ function huntStep(run, input, dt) {
   if (input.aim && H.fireT <= 0) {
     const a = input.aim, n = Math.hypot(a.dx, a.dy, a.dz) || 1;
     H.bullets.push({ x: g.x, y: g.y, z: g.z, vx: a.dx / n * HUNT.bulletV, vy: a.dy / n * HUNT.bulletV, vz: a.dz / n * HUNT.bulletV, t: 0 });
-    H.fireT = HUNT.fire;
+    H.fireT = huntFireEvery(H.gun);
     H.events.push({ type: 'fire' });
   }
   // what a shot can hit: monsters, thrown things, the boss's parts (before its armour), its armour
@@ -4035,7 +4040,7 @@ function resetRun() {
   for (const pc of runWorld.pieces.keys()) dropRunPiece(pc);
   runWorld.occ.clear(); runWorld.trk.clear(); runWorld.terrains = [];
   huntClear();
-  run = huntLevel ? newHunt(randomSeed(), huntLevel) : newRun(randomSeed(), runStart);
+  run = huntLevel ? newHunt(randomSeed(), huntLevel, huntMode === 'campaign' && huntSave.camp ? huntSave.camp : huntSave.practice) : newRun(randomSeed(), runStart);
   runPress.jump = false;
   elapsed = 0; particles = []; cam.shake = 0;
   syncRunWorld();
@@ -4865,12 +4870,13 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
-const HUNT_VERSION = 'Monster Hunt test 6 (Kraken arms, tougher monsters)';   // shown on the start screen, to tell which version you have
+const HUNT_VERSION = 'Monster Hunt test 7 (campaign and upgrades)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',
   dino: 'Giant Dinosaur', spiderqueen: 'Spider Queen', kraken: 'Kraken', dragon: 'Lava Dragon', bigfoot: 'Bigfoot', mech: 'Mega Robot', mothership: 'Alien Mothership' };
-let huntSave = { cleared: 0, best: {} };
+let huntSave = { cleared: 0, best: {}, camp: null, campBest: 0, practice: { gun: 0, life: 0 } };   // camp: { level, gun, life, hearts }
+let huntMode = 'campaign';                   // 'campaign' | 'practice' (any level, upgrades set by hand: for testing)
 try { Object.assign(huntSave, JSON.parse(localStorage.getItem(HUNT_KEY)) || {}); } catch (_) {}
 const saveHunt = () => { try { localStorage.setItem(HUNT_KEY, JSON.stringify(huntSave)); } catch (_) {} };
 const huntOpen = level => HUNT_ALL_OPEN || level <= huntSave.cleared + 1;
@@ -5092,11 +5098,11 @@ function drawHuntHud() {
   const fl = 1 - (now - hw.flash) / 450;
   if (fl > 0) { ctx.fillStyle = `rgba(220,30,40,${0.28 * fl})`; ctx.fillRect(0, 0, W, H_px()); }
   // hearts and monsters left
-  const x = 12, y = 54, w = 190;
+  const many = H.maxHearts > 8, step = many ? 15 : 21, x = 12, y = 54, w = Math.max(190, 26 + H.maxHearts * step);
   roundRect(x, y, w, 66, 12); ctx.globalAlpha = 0.92; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
   ctx.strokeStyle = C.edge; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.textAlign = 'left'; ctx.font = '600 19px Fredoka, system-ui, sans-serif';
-  for (let i = 0; i < HUNT.hearts; i++) { ctx.fillStyle = i < H.hearts ? '#e5484d' : C.edge; ctx.fillText('♥', x + 12 + i * 21, y + 24); }
+  ctx.textAlign = 'left'; ctx.font = `600 ${many ? 14 : 19}px Fredoka, system-ui, sans-serif`;
+  for (let i = 0; i < H.maxHearts; i++) { ctx.fillStyle = i < H.hearts ? '#e5484d' : C.edge; ctx.fillText('♥', x + 12 + i * step, y + 24); }
   ctx.font = '600 14px Fredoka, system-ui, sans-serif'; ctx.fillStyle = C.text || '#20263A';
   const left = Math.max(0, H.quota - H.kills);
   ctx.fillText(H.boss ? `Boss: ${HUNT_NAME[H.boss.name]}` : `Monsters left: ${left}`, x + 12, y + 45);
@@ -5170,57 +5176,106 @@ function drawHuntHud() {
 }
 const H_px = () => H;
 
-function showHuntReady(level) {
+const HUNT_ZONE_TITLE = z => ZONE_NAME[z][0].toUpperCase() + ZONE_NAME[z].slice(1);
+const huntUpText = u => `Gun lvl ${u.gun || 0} · Life lvl ${u.life || 0}`;
+// Monster Hunt screen: Campaign (levels 1-7 in order, hearts carry over, an upgrade after each
+// level, losing ends the campaign) or Practice (any level, upgrades set by hand)
+function showHuntReady() {
   closeGarage();
-  if (level) huntLevel = level;
-  if (!huntLevel) huntLevel = Math.min(HUNT.levels.length, huntSave.cleared + 1);
   mode = 'run';
   document.body.dataset.mode = mode; document.body.dataset.hunt = '1';
   if (world3) world3.group.visible = false;
   if (!runWorld) buildRunWorld();
+  if (huntMode === 'campaign') huntLevel = huntSave.camp ? huntSave.camp.level : 1;
+  else if (!huntLevel) huntLevel = 1;
   resetRun();
   state = 'ready';
   trackNameEl.textContent = 'Monster Hunt';
   const how = coarse ? 'Touch and drag where you want to shoot' : 'Point the mouse where you want to shoot';
-  showOverlay('Monster Hunt', `Monsters come at you down the track and through the air. ${how}: your gun fires on its own, and it locks onto monsters near your aim. You have ${HUNT.hearts} hearts. Clear the level’s monsters and its boss comes out: shoot it down, and shoot what it throws at you too.`,
-    [{ label: 'Start', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
-      const row = document.createElement('div');
-      row.className = 'seg-row';
-      row.innerHTML = '<span>Level</span><div class="seg wrap" role="group" aria-label="Level"></div>';
-      const info = document.createElement('p');
-      info.className = 'run-best';
-      const mark = () => {
-        for (const b of row.children[1].children) b.setAttribute('aria-pressed', String(+b.dataset.k === huntLevel));
-        const z = HUNT.levels[huntLevel - 1], best = huntSave.best[huntLevel];
-        info.textContent = `${ZONE_NAME[z][0].toUpperCase() + ZONE_NAME[z].slice(1)}: ${HUNT.quota(huntLevel)} monsters, then the ${HUNT_NAME[HUNT_BOSS[z].name]}.` + (best ? ` Best: ${best.toFixed(1)} s` : '');
+  const start = () => {
+    if (huntMode === 'campaign' && !huntSave.camp) { huntSave.camp = { level: 1, gun: 0, life: 0, hearts: huntMaxHearts(0) }; saveHunt(); huntLevel = 1; }
+    startRun();
+  };
+  showOverlay('Monster Hunt', `Monsters come at you down the track and through the air. ${how}: your gun fires on its own, and it locks onto monsters near your aim. Clear the level’s monsters and its boss comes out: find its weak spot.`,
+    [{ label: huntMode === 'campaign' && huntSave.camp ? 'Continue' : 'Start', run: start }, { label: 'Main menu', run: showTitle }],
+    { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
+      const seg = (label, items, cur, pick, wrap) => {
+        const row = document.createElement('div');
+        row.className = 'seg-row';
+        row.innerHTML = `<span>${label}</span><div class="seg${wrap ? ' wrap' : ''}" role="group" aria-label="${label}"></div>`;
+        for (const [k, text, off] of items) {
+          const b = document.createElement('button');
+          b.textContent = text; b.disabled = !!off; b.setAttribute('aria-pressed', String(k === cur));
+          b.addEventListener('click', () => pick(k));
+          row.children[1].appendChild(b);
+        }
+        return row;
       };
-      HUNT.levels.forEach((z, i) => {
-        const b = document.createElement('button'), lv = i + 1;
-        b.textContent = `${lv}`; b.title = ZONE_NAME[z]; b.dataset.k = lv;
-        b.disabled = !huntOpen(lv);
-        b.addEventListener('click', () => { huntLevel = lv; resetRun(); mark(); });
-        row.children[1].appendChild(b);
-      });
-      mark();
-      const ver = document.createElement('p');
-      ver.className = 'run-best'; ver.style.opacity = '0.6'; ver.textContent = HUNT_VERSION;
-      el.replaceChildren(row, info, ver);
+      const p = t => { const e = document.createElement('p'); e.className = 'run-best'; e.textContent = t; return e; };
+      const rows = [seg('Play', [['campaign', 'Campaign'], ['practice', 'Practice']], huntMode, k => { huntMode = k; showHuntReady(); })];
+      if (huntMode === 'campaign') {
+        const c = huntSave.camp;
+        if (c) {
+          rows.push(p(`Level ${c.level} of ${HUNT.levels.length}: ${HUNT_ZONE_TITLE(HUNT.levels[c.level - 1])}. ${huntUpText(c)} · ♥ ${c.hearts}/${huntMaxHearts(c.life)}`));
+          const again = document.createElement('button');
+          again.className = 'link-btn'; again.textContent = 'Start a new campaign';
+          again.addEventListener('click', () => { huntSave.camp = null; saveHunt(); showHuntReady(); });
+          rows.push(again);
+        } else rows.push(p(`Levels 1 to ${HUNT.levels.length} in order. Your hearts carry over from level to level. After each level, pick an upgrade: Gun (fires faster) or Life (+${HUNT.lifeStep} hearts and heals you). Lose all your hearts and the campaign is over.` + (huntSave.campBest ? ` Furthest: level ${huntSave.campBest}.` : '')));
+      } else {
+        const pr = huntSave.practice, lv = [0, 1, 2, 3, 4, 5, 6].map(n => [n, String(n)]);
+        rows.push(seg('Level', HUNT.levels.map((z, i) => [i + 1, String(i + 1), !huntOpen(i + 1)]), huntLevel, k => { huntLevel = k; showHuntReady(); }, true));
+        rows.push(seg('Gun lvl', lv, pr.gun, k => { pr.gun = k; saveHunt(); showHuntReady(); }));
+        rows.push(seg('Life lvl', lv, pr.life, k => { pr.life = k; saveHunt(); showHuntReady(); }));
+        const z = HUNT.levels[huntLevel - 1], best = huntSave.best[huntLevel];
+        rows.push(p(`${HUNT_ZONE_TITLE(z)}: ${HUNT.quota(huntLevel)} monsters, then the ${HUNT_NAME[HUNT_BOSS[z].name]}. ${huntMaxHearts(pr.life)} hearts, gun ×${(1 + HUNT.gunStep * pr.gun).toFixed(1)}.` + (best ? ` Best: ${best.toFixed(1)} s` : '')));
+      }
+      const ver = p(HUNT_VERSION); ver.style.opacity = '0.6';
+      rows.push(ver);
+      el.replaceChildren(...rows);
     } });
 }
 function showHuntOver() {
-  const H = run.hunt;
-  showOverlay('Defeated', `The monsters got you on level ${H.level} after ${H.kills} kills${H.boss ? `, with the ${HUNT_NAME[H.boss.name]} at ${Math.ceil(100 * H.boss.hp / H.boss.maxHp)}% health` : ''}.`,
-    [{ label: 'Try again', run: startRun }, { label: 'Levels', run: () => showHuntReady() }, { label: 'Main menu', run: showTitle }], { hint: 'Enter tries again, T goes to the main menu.' });
+  const H = run.hunt, why = `The monsters got you on level ${H.level} after ${H.kills} kills${H.boss ? `, with the ${HUNT_NAME[H.boss.name]} at ${Math.ceil(100 * H.boss.hp / H.boss.maxHp)}% health` : ''}.`;
+  if (huntMode === 'campaign' && huntSave.camp) {
+    const c = huntSave.camp;
+    huntSave.campBest = Math.max(huntSave.campBest || 0, H.level);
+    huntSave.camp = null; saveHunt();
+    showOverlay('Campaign over', `${why} You reached level ${H.level} with ${huntUpText(c)}.`,
+      [{ label: 'New campaign', run: () => { huntSave.camp = { level: 1, gun: 0, life: 0, hearts: huntMaxHearts(0) }; saveHunt(); huntLevel = 1; showHuntReady(); startRun(); } },
+       { label: 'Monster Hunt', run: showHuntReady }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts a new campaign, T goes to the main menu.' });
+    return;
+  }
+  showOverlay('Defeated', why, [{ label: 'Try again', run: startRun }, { label: 'Monster Hunt', run: showHuntReady }, { label: 'Main menu', run: showTitle }], { hint: 'Enter tries again, T goes to the main menu.' });
 }
 function showHuntWin() {
   const H = run.hunt, L = H.level, next = L < HUNT.levels.length ? L + 1 : null;
-  const t = H.time, best = huntSave.best[L];
-  const isBest = !best || t < best;
+  const t = H.time, best = huntSave.best[L], isBest = !best || t < best;
   if (isBest) huntSave.best[L] = t;
   huntSave.cleared = Math.max(huntSave.cleared, L);
+  const beat = `You defeated the ${HUNT_NAME[HUNT_BOSS[H.zone].name]} in ${t.toFixed(1)} s with ${H.hearts} ${H.hearts === 1 ? 'heart' : 'hearts'} left.` + (isBest ? ' That’s a new best!' : ` Best: ${best.toFixed(1)} s.`);
+  if (huntMode === 'campaign' && huntSave.camp) {
+    const c = huntSave.camp;
+    c.hearts = H.hearts;
+    huntSave.campBest = Math.max(huntSave.campBest || 0, L);
+    if (!next) {                                             // the whole campaign done
+      huntSave.camp = null; saveHunt();
+      showOverlay('Campaign complete!', `${beat} You beat all ${HUNT.levels.length} levels with ${huntUpText(c)}.`,
+        [{ label: 'Monster Hunt', run: showHuntReady }, { label: 'Main menu', run: showTitle }], { hint: 'T goes to the main menu.' });
+      return;
+    }
+    saveHunt();
+    const go = () => { c.level = next; saveHunt(); huntLevel = next; showHuntReady(); startRun(); };
+    const g1 = c.gun + 1, l1 = c.life + 1;
+    showOverlay(`Level ${L} cleared!`, `${beat} Pick an upgrade for level ${next} (${HUNT_ZONE_TITLE(HUNT.levels[next - 1])}):`,
+      [{ label: `Gun lvl ${g1}: fires ×${(1 + HUNT.gunStep * g1).toFixed(1)}`, run: () => { c.gun = g1; go(); } },
+       { label: `Life lvl ${l1}: ${huntMaxHearts(l1)} hearts, healed`, run: () => { c.life = l1; c.hearts = huntMaxHearts(l1); go(); } }],
+      { hint: `You have ♥ ${c.hearts}/${huntMaxHearts(c.life)}, ${huntUpText(c)}.` });
+    return;
+  }
   saveHunt();
-  showOverlay(next ? 'Level cleared!' : 'You beat them all!', `You defeated the ${HUNT_NAME[HUNT_BOSS[H.zone].name]} in ${t.toFixed(1)} s with ${H.hearts} ${H.hearts === 1 ? 'heart' : 'hearts'} left.` + (isBest ? ' That’s a new best!' : ` Best: ${best.toFixed(1)} s.`),
-    [...(next ? [{ label: `Level ${next}`, run: () => { huntLevel = next; showHuntReady(next); startRun(); } }] : []), { label: 'Play again', run: startRun }, { label: 'Levels', run: () => showHuntReady() }],
+  showOverlay(next ? 'Level cleared!' : 'You beat them all!', beat,
+    [...(next ? [{ label: `Level ${next}`, run: () => { huntLevel = next; showHuntReady(); startRun(); } }] : []), { label: 'Play again', run: startRun }, { label: 'Monster Hunt', run: showHuntReady }],
     { hint: 'Enter continues, T goes to the main menu.' });
 }
 

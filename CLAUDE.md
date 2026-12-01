@@ -123,7 +123,14 @@ wrapper that shows that file offline.
   open; hitting Bigfoot makes it throw twice as fast), mega robot (shoot the crane cable → core
   open; hitting armour = missile barrage; flares backfire), alien mothership (3 shield pods in the
   shown order 1-2-3 → core open; wrong order = shields back + counter-attack; mines backfire).
-  A hint for each boss shows when it arrives (`HUNT_HINT`). Progress/best times in `rollercoasterracer.hunt`; `HUNT_ALL_OPEN` (testing)
+  A hint for each boss shows when it arrives (`HUNT_HINT`).
+  **Upgrades and campaign:** Gun lvl g fires (1 + 0.5 g)× as often (`huntFireEvery`); Life lvl l
+  gives 5 + 2 l hearts (`huntMaxHearts`). The Monster Hunt screen has **Campaign** (levels 1-7 in
+  order, hearts carry over between levels, after each cleared level pick Gun +1 or Life +1 (which
+  heals to full); losing all hearts ends the campaign; saved as `huntSave.camp` = { level, gun,
+  life, hearts }, furthest level `campBest`) and **Practice** (any level, Gun/Life 0-6 set by hand,
+  for testing). `newHunt(seed, level, { gun, life, hearts })`. Version label `HUNT_VERSION` on
+  that screen (bump it with each change so testers can tell which build they have). Progress/best times in `rollercoasterracer.hunt`; `HUNT_ALL_OPEN` (testing)
   opens every level. Monsters glow in the cave. `node tools/test-hunt.js` must pass (perfect
   play clears every level using each boss's mechanic, armour hits never do damage, never shooting
   loses, determinism).
