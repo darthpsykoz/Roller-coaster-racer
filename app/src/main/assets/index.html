@@ -1702,6 +1702,14 @@ const HUNT = {
   speed: 2,                                 // × RUN.base: a steady ride at twice Coin Run's starting speed
   hearts: 5, hurtT: 0.6,                    // hits you can take; no further hits for this long after one
   gunStep: 0.5, lifeStep: 2,                // upgrades: each Gun level fires 0.5× faster; each Life level adds 2 hearts
+  // balance (tuned with tools/hunt-reaction.js, a 300 ms reaction-time player)
+  hpGrow: 0, speedGrow: 0.05,               // monster health / speed: × (1 + grow × (level − 1)) (health rises by zone instead)
+  spawnAvg: [0.5, 0.65, 0.85, 1.0, 0.85, 0.8, 0.95],     // average seconds between spawns, by level (× 0.6..1.4)
+  maxAlive: [6, 1],                         // at most a + b × level monsters at once
+  pair: 0.4,                                // chance of a second monster spawning at the same time
+  bossHpGrow: 0.2,                          // boss health × (1 + grow × (level − 1))
+  volley: 0.17,                             // boss throws come in volleys: about volley × level extra things at once
+  foeSpeed: 1.25,                           // all monsters' base speed × this
   fire: 0.11, bulletV: 2400, bulletLife: 0.45,
   quota: level => 10 + 5 * level,           // kills before the boss comes
   curve: [0.08, 0.1, 0.12, 0.15, 0.17, 0.2, 0.22],  // how much the track bends, by level: always gentle, so nothing hides behind it
@@ -1743,7 +1751,7 @@ const HUNT_BOSS = {
   volcano:   { name: 'dragon', hp: 70, r: 55, throws: [['fireball', 0.6], ['lavabomb', 0.4]], every: 1.8, v: 190, bodyK: 0.75, weak: { f: 0.88, u: 0.3 }, weakR: 10, breath: 7 },
   mountains: { name: 'bigfoot', hp: 80, r: 58, throws: [['snowball', 1]], every: 2.0, v: 195, bodyK: 0.8, weak: { f: 0.9, u: 0.1 }, weakR: 12, ice: true },
   city:      { name: 'mech', hp: 90, r: 58, throws: [['missile', 0.6], ['flare', 0.4]], every: 1.9, v: 210, bodyK: 0.65, weak: { f: 0.72, u: 0.15 }, weakR: 11, crane: true },
-  space:     { name: 'mothership', hp: 100, r: 65, throws: [['plasma', 0.6], ['mine', 0.4]], every: 1.7, v: 225, bodyK: 0.55, weak: { f: 0.45, u: -0.4 }, weakR: 13, pods: true },
+  space:     { name: 'mothership', hp: 100, r: 65, throws: [['plasma', 0.6], ['mine', 0.4]], every: 2.1, v: 225, bodyK: 0.55, weak: { f: 0.45, u: -0.4 }, weakR: 13, pods: true },
 };
 // What the bosses throw: shoot it (good), or leave it alone: those fly past you, and shooting one backfires
 const HUNT_THROWN = {
@@ -1788,8 +1796,8 @@ function huntPos(run, m) {
 // screen, from the browser; wider and higher with the level), so they're on screen when they spawn
 function huntSpawn(run, view) {
   const H = run.hunt, rng = H.rng, L = H.level, g = huntGun(run), p = run.p, vw = view || { h: 0.5, v: 0.5 };
-  const def = HUNT_FOES[H.zone][rng() < 0.55 ? 0 : 1], k = 1 + 0.12 * (L - 1);
-  const m = { id: H.nextId++, name: def.name, move: def.move, hp: Math.round(def.hp * k), r: def.r * HUNT.big, v: def.v * (1 + 0.05 * (L - 1)), wob: def.wob || 0, t: rng() * 6 };
+  const def = HUNT_FOES[H.zone][rng() < 0.55 ? 0 : 1], k = 1 + HUNT.hpGrow * (L - 1);
+  const m = { id: H.nextId++, name: def.name, move: def.move, hp: Math.round(def.hp * k), r: def.r * HUNT.big, v: def.v * HUNT.foeSpeed * (1 + HUNT.speedGrow * (L - 1)), wob: def.wob || 0, t: rng() * 6 };
   m.maxHp = m.hp;
   if (m.move === 'walk') {
     // far enough ahead to take ~4 s to reach you, anywhere across the ground in front (wider later on);
@@ -1842,13 +1850,14 @@ function huntStep(run, input, dt) {
   // monsters: keep them coming until the quota is reached, then the boss
   const alive = H.foes.length;
   H.spawnT -= dt;
-  if (!H.boss && H.spawnT <= 0 && alive < 3 + L && H.kills + alive < H.quota) {
+  if (!H.boss && H.spawnT <= 0 && alive < HUNT.maxAlive[0] + HUNT.maxAlive[1] * L && H.kills + alive < H.quota) {
     huntSpawn(run, input.view);
-    H.spawnT = (2.3 - 0.17 * L) * (0.6 + 0.8 * H.rng());
+    if (H.rng() < HUNT.pair && H.kills + alive + 1 < H.quota) huntSpawn(run, input.view);     // two at once
+    H.spawnT = HUNT.spawnAvg[L - 1] * (0.6 + 0.8 * H.rng());
   }
   if (!H.boss && H.kills >= H.quota) {
     const b = HUNT_BOSS[H.zone];
-    const B = H.boss = { boss: true, name: b.name, hp: Math.round(b.hp * (1 + 0.1 * (L - 1))), r: b.r * HUNT.bossBig, cs: p.cs + 1400, lat: 0, t: 0, throwT: 3,
+    const B = H.boss = { boss: true, name: b.name, hp: Math.round(b.hp * (1 + HUNT.bossHpGrow * (L - 1))), r: b.r * HUNT.bossBig, cs: p.cs + 1400, lat: 0, t: 0, throwT: 3,
       weakT: 0, wind: 0, anger: 0, barrageCd: 0, webs: 0, breathT: 4, breathWind: 0, mouthHits: 0, weakPart: { kind: 'weak', hp: 1e9 }, trapPart: { kind: 'trap', hp: 1e9 }, after: null, open: null, arms: [] };
     B.maxHp = B.hp;
     H.arena = true;
@@ -2009,7 +2018,9 @@ function huntBossThrow(run, g, pv, speed, from) {
   huntThrow(run, kind, from, g, pv, speed, bad ? (rng() < 0.5 ? -1 : 1) * (70 + 30 * rng()) : 0);
   if (src !== undefined) H.shots[H.shots.length - 1].src = src;
   if (bd.after) H.boss.after = { kind, t: bd.after };
-  if (H.level >= 5 && !bad && rng() < 0.35) huntThrow(run, kind, { ...from, z: from.z + 30 }, g, pv, speed * 0.9, 0);
+  // volleys: more at once later on (from spread-out spots), so a fast gun alone can't stop everything
+  const extra = bad ? 0 : Math.floor(HUNT.volley * H.level + rng());
+  for (let i = 1; i <= extra; i++) huntThrow(run, kind, { x: from.x + (i % 2 ? 1 : -1) * 40 * i, y: from.y, z: from.z + 25 * i }, g, pv, speed * (0.85 + 0.1 * (i % 2)), 0);
   H.events.push({ type: 'throw', kind });
 }
 function huntBarrage(run, n, kind = 'missile') {
@@ -4870,7 +4881,7 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
-const HUNT_VERSION = 'Monster Hunt test 7 (campaign and upgrades)';   // shown on the start screen, to tell which version you have
+const HUNT_VERSION = 'Monster Hunt test 8 (balanced for 300 ms reactions)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',

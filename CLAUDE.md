@@ -107,8 +107,14 @@ wrapper that shows that file offline.
   start anywhere across the ground ahead (`lat0`, on the ground/sea beside the track, climbing
   onto it as they close in) and some dodge shots by jumping (`dodger`: min(0.5, 0.1 × (level − 1))).
   Later levels may need upgrades (planned) rather than be beatable with perfect aim alone.
-  Monsters get tougher and faster with the level (health: plains 1, cave 2-3, sea 3-4,
-  volcano 4-5, mountains 4-7, city 4-6, space 4-5, × 1 + 0.12 × (level − 1)). After `HUNT.quota(level)` = 10 + 5 × level
+  Monsters get tougher with the zone (health: plains 1, cave 2-3, sea 3-4, volcano 4-5,
+  mountains 4-7, city 4-6, space 4-5) and a little faster with the level.
+  **Balance** (all in `HUNT`, tuned with `tools/hunt-reaction.js`, a 300 ms reaction-time
+  player): `spawnAvg` per level, `pair` (two at once), `maxAlive`, `foeSpeed`, `speedGrow`,
+  `bossHpGrow`, boss `volley` (extra throws at once: the damage a faster gun can't stop, which
+  is what makes Life worth taking). Targets: levels 1-2 ~0-1 hearts lost, 3 ~1-3, 4 ~3-4 (or
+  lost), 5-7 need upgrades; a campaign mixing Gun and Life usually finishes but loses hearts in
+  5-7; all-Gun often falls at the Mothership; all-Life can't kill fast enough by level 5. After `HUNT.quota(level)` = 10 + 5 × level
   kills the boss comes in from far ahead and stays `HUNT.bossGap` ahead, swaying; the track
   ahead is rebuilt flat (`runRebuildAhead`, `hunt.arena`) so it stays in view. 5 hearts
   (`HUNT.hearts`); a monster or throw reaching you costs one.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Monster Hunt checks: a bot with perfect aim clears every level (boss included), a rider
+// Monster Hunt checks: a bot with perfect aim clears every level (boss included; levels 5-7 with typical upgrades), a rider
 // who never shoots loses, the same seed and inputs replay identically, and the track gets
 // twistier with the level. Usage: node tools/test-hunt.js
 'use strict';
@@ -45,10 +45,12 @@ function play(level, seed, bot = true, secs = 900, mode = 'perfect', up = {}) {
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) { fails++; process.exitCode = 1; } };
 for (let level = 1; level <= HUNT.levels.length; level++) {
+  // levels 1-4 without upgrades; later levels with the upgrades you'd have by then (alternating Gun, Life)
+  const up = level <= 4 ? {} : { gun: Math.ceil((level - 1) / 2), life: Math.floor((level - 1) / 2) };
   for (const seed of [1, 2, 3]) {
-    const r = play(level, seed);
+    const r = play(level, seed, true, 900, 'perfect', up);
     console.log(JSON.stringify(r));
-    ok(r.won, `level ${level} (${r.zone}) seed ${seed}: perfect aim beats it (${r.t} s, ${r.hearts} hearts left)`);
+    ok(r.won, `level ${level} (${r.zone}) seed ${seed}: perfect aim${up.gun ? ` with Gun ${up.gun}, Life ${up.life}` : ''} beats it (${r.t} s, ${r.hearts}/${r.maxHearts} hearts left)`);
   }
   const armour = play(level, 1, true, 300, 'armour');
   ok(armour.armourDamage === 0, `level ${level}: shooting the boss's armour does no damage (boss ${armour.boss} after 300 s of it)`);

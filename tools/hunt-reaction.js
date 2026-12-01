@@ -10,6 +10,8 @@ let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
 const G = new Function(src + 'return { newHunt, runStep, huntGun, huntPos, huntBossParts, huntMaxHearts, HUNT };')();
 const { HUNT } = G, STEP = 1 / 120, REACT = +(process.argv[2] || 0.3), DELAY = Math.round(REACT / STEP);
+const TRIES = +(process.env.TRIES || 3);
+if (process.env.TUNE) Object.assign(HUNT, JSON.parse(process.env.TUNE));   // try balance values without editing the game
 const VIEW = { h: 0.27, v: 0.54 };            // a portrait phone
 // What the player wants to shoot right now (a reference, so it can be followed later)
 function choose(run) {
@@ -45,18 +47,18 @@ function play(level, seed, up = {}) {
   return { won: H.won, t: +(steps / 120).toFixed(0), hearts: H.hearts, max: H.maxHearts, kills: H.kills, quota: H.quota, boss: H.boss ? Math.round(100 * H.boss.hp / H.boss.maxHp) : null };
 }
 const fmt = r => r.won ? `won, ${r.hearts}/${r.max} ♥ left (${r.t} s)` : `LOST at ${r.boss !== null ? `the boss (${r.boss}% health left)` : `${r.kills}/${r.quota} kills`} (${r.t} s)`;
-console.log(`Reaction time ${REACT * 1000} ms, portrait phone view\n\nEach level on its own, no upgrades (5 hearts), 3 tries:`);
+console.log(`Reaction time ${REACT * 1000} ms, portrait phone view\n\nEach level on its own, no upgrades (5 hearts), ${TRIES} tries:`);
 for (let level = 1; level <= HUNT.levels.length; level++) {
-  const rs = [1, 2, 3].map(seed => play(level, seed));
-  console.log(`  ${level} ${HUNT.levels[level - 1].padEnd(9)} ${rs.filter(r => r.won).length}/3 won   ` + rs.map(fmt).join(' | '));
+  const rs = [1, 2, 3, 4, 5].slice(0, TRIES).map(seed => play(level, seed));
+  console.log(`  ${level} ${HUNT.levels[level - 1].padEnd(9)} ${rs.filter(r => r.won).length}/${TRIES} won  lost ♥ ${rs.map(r => r.won ? r.max - r.hearts : 'X').join(',')}   ` + rs.map(fmt).join(' | '));
 }
-for (const [name, pick] of [['takes Life when below half its hearts, else Gun', (c) => c.hearts < G.huntMaxHearts(c.life) / 2 ? 'life' : 'gun'], ['always Gun', () => 'gun'], ['always Life', () => 'life']]) {
-  console.log(`\nCampaign, ${name} (3 tries):`);
-  for (const seed of [1, 2, 3]) {
+for (const [name, pick] of [['takes Life when below half its hearts, else Gun', (c) => c.hearts < G.huntMaxHearts(c.life) / 2 ? 'life' : 'gun'], ['alternates Gun, Life, Gun…', (c) => c.gun <= c.life ? 'gun' : 'life'], ['always Gun', () => 'gun'], ['always Life', () => 'life']]) {
+  console.log(`\nCampaign, ${name} (${TRIES} tries):`);
+  for (const seed of [1, 2, 3, 4, 5].slice(0, TRIES)) {
     const c = { gun: 0, life: 0, hearts: G.huntMaxHearts(0) }, log = [];
     for (let level = 1; level <= HUNT.levels.length; level++) {
       const r = play(level, seed * 100 + level, c);
-      log.push(`${level}:${r.won ? `${r.hearts}/${r.max}♥` : 'LOST'}`);
+      log.push(`${level}:${r.won ? `${r.hearts}/${r.max}♥` : r.boss !== null ? `LOST at boss (${r.boss}% left)` : `LOST ${r.kills}/${r.quota}`}`);
       if (!r.won) break;
       c.hearts = r.hearts;
       if (pick(c) === 'life') { c.life++; c.hearts = G.huntMaxHearts(c.life); } else c.gun++;
