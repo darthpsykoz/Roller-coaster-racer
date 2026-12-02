@@ -2213,10 +2213,12 @@ const MAD = {
   drag: 0.00015,                   // air drag: a = −drag · v · |v|
   jumpV: 70, jumpCd: 0.6,          // jump: speed off the track; cooldown
   // in the air a glider opens: you sink slowly (sink), ← → turn (turn, rad/s), hold ↑ to dive (dive,
-  // pulled down at diveAcc); flying speed eases to speed (diving: diveSpeed); updrafts lift you (lift)
-  glide: { sink: 50, speed: 420, diveSpeed: 370, hRate: 80, turn: 1.4, dive: 200, diveAcc: 280, lift: 95, vzRate: 160, ceiling: 1100 },
+  // pulled down at diveAcc; let go and it pulls out of the dive slowly, pullOut); flying speed eases to
+  // speed (diving: diveSpeed), about the monster cars' speed so you can line up over one; updrafts lift
+  // you (lift); gliding down onto a monster car's roof too slowly to smash it bounces you up (bounce)
+  glide: { sink: 50, speed: 280, diveSpeed: 280, hRate: 90, turn: 1.4, dive: 430, diveAcc: 650, lift: 95, vzRate: 160, pullOut: 70, bounce: 110, ceiling: 1100 },
   landLat: 30, landBand: 3.5,      // landing: within this of the track's middle sideways (generous), and of the surface
-  crashImpact: 420,                // landing harder than this (units/s into the track) breaks the car
+  crashImpact: 700,                // landing harder than this (units/s into the track) breaks the car (a full dive doesn't)
   stick: -8,                       // the track lets go when it would have to pull (a little slack for rounding)
   carLen: 24,
   foes: {
@@ -2376,7 +2378,7 @@ function madAirMove(T, pos, v, lean, dive, dt) {
   const lift = dive ? 0 : madDraft(T, pos);
   const want = dive ? -Gl.dive : lift > 0 ? -Gl.sink + (Gl.sink + Gl.lift) * lift : -Gl.sink;
   if (v.z > want) v.z = Math.max(want, v.z - (dive ? Gl.diveAcc : MAD.g) * dt);
-  else v.z = Math.min(want, v.z + Gl.vzRate * dt);
+  else v.z = Math.min(want, v.z + (v.z < -Gl.sink - 5 ? Gl.pullOut : Gl.vzRate) * dt);   // a dive's speed carries on: it pulls out slowly
   v.x = hx * nh; v.y = hy * nh;
   pos.x += v.x * dt; pos.y += v.y * dt; pos.z += v.z * dt;
 }
@@ -2550,6 +2552,10 @@ function madFoes(m, dt) {
         p.dir = (along < 0 ? -1 : 1) * (p.nose || 1);
         p.v = Math.sign(along || 1) * clamp(Math.abs(along), 160, MAD.cruise);
         m.events.push({ type: 'stomp', size: f.size, at: { x: q.x, y: q.y, z: q.z } });
+        continue;
+      }
+      if (p.vel.z < 0 && up > fd.h * 0.5) {                               // gliding down onto its roof, too slowly to smash it: bounce off
+        p.vel.z = MAD.glide.bounce; p.diveOk = false; m.events.push({ type: 'bonk' });
         continue;
       }
     }
@@ -5893,7 +5899,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 9 (wide ring with cliffs, 1.5x speed, 2x acceleration)';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 10 (deep dives, glide at monster speed, roof bounce)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 

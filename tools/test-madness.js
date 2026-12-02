@@ -90,6 +90,9 @@ const fly = (secs, inp, start = {}) => {
 { const m = fly(3, {}); ok(Math.abs(m.p.vel.z + MAD.glide.sink) < 2 && Math.abs(Math.hypot(m.p.vel.x, m.p.vel.y) - MAD.glide.speed) < 5, `gliding: you sink slowly (${(-m.p.vel.z).toFixed(0)}/s) at a steady ${Math.hypot(m.p.vel.x, m.p.vel.y).toFixed(0)}`); }
 { const m = fly(1.5, mm => ({ dive: mm.time > 0.2 })); ok(m.p.vel.z < -MAD.glide.dive + 5, `hold Up (Jump) in the air: you dive fast (${(-m.p.vel.z).toFixed(0)}/s down)`); }
 { const m = fly(1.5, { dive: true }); ok(m.p.vel.z > -MAD.glide.sink - 5, 'still holding Jump from the take-off: no dive until you let go and press again'); }
+{ const m = fly(4, mm => ({ dive: mm.time > 0.1 && mm.time < 0.5 }));   // a short dive (0.4 s) then let go
+  ok(900 - m.p.pos.z > 450, `a short dive keeps dropping you after you let go (pulls out slowly): ${(900 - m.p.pos.z).toFixed(0)} down in 4 s (gliding: ${(MAD.glide.sink * 4).toFixed(0)})`); }
+ok(Math.abs(MAD.glide.speed - MAD.foes.small.v) <= 40 && Math.abs(MAD.glide.speed - MAD.foes.big.v) <= 40, `in the air you fly at about the monster cars' speed (${MAD.glide.speed}; small ${MAD.foes.small.v}, trucks ${MAD.foes.big.v}), so you can line up over one`);
 { const m = fly(1, { lean: 1 }); const turned = angDiff(heading(m.p.vel), 0);
   ok(turned > 1.0 && turned < 1.6, `lean right: the glider turns right on screen (${(turned * 180 / Math.PI).toFixed(0)}° anticlockwise in map x/y, which the 3D view mirrors, in 1 s)`); }
 { const d = T0.drafts[0], m = fly(3, {}, { pos: { x: d.x, y: d.y, z: 300 }, vel: { x: 0.1, y: 0, z: 0 } });
@@ -178,6 +181,11 @@ const stompTest = (size, how) => {
   ok(shown >= 3 && kills === shown, `DIVE NOW shows over a truck below (${shown} of ${cands.length} spots) and diving then smashes it (${kills} of ${shown})`); }
 
 ok(MAD.foes.small.v < MAD.cruise && MAD.foes.big.v < MAD.cruise, 'you are faster than the monster cars');
+{ const m = quiet(G.newMadness(1)), q = G.madAt(T0, flat + 400);
+  m.foes.push({ id: 95, size: 'big', s: flat + 400, v: 0, t: 0, dir: 1 });
+  Object.assign(m.p, { on: false, airT: 1, nose: 1, diveOk: false, pos: { x: q.x, y: q.y, z: q.z + MAD.foes.big.h + 20 }, vel: { x: 0.1, y: 0, z: -MAD.glide.sink } });
+  let bonk = false; for (let k = 0; k < 120 && !m.p.dead; k++) { G.madStep(m, { lean: 0, jump: false, brake: false, dive: false }, STEP); if (m.events.some(e => e.type === 'bonk')) bonk = true; m.events.length = 0; }
+  ok(bonk && m.p.dead !== 'big' && m.kills === 0, `gliding slowly down onto a truck's roof bounces you off it (${m.p.dead || 'still flying'})`); }
 { const m = quiet(G.newMadness(1)); m.p.s = flat; m.p.lastS = flat; m.p.v = 0;
   m.foes.push({ id: 96, size: 'small', s: flat + 60, v: 0, t: 0 });
   ride(m, 2, {}); ok(m.p.dead === 'small', 'running into a monster car on the track: you lose'); }

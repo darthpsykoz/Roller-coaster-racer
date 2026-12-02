@@ -198,20 +198,23 @@ wrapper that shows that file offline.
   straight up off flat or banked track, off the rails' top elsewhere, so at a loop top it throws you
   down). **In the air a hang-glider opens** (`MAD.glide`, `madAirMove`; the user asked for gliding after
   pure ballistic flights felt bad): after the jump's rise you sink slowly (`sink` 50) at a steady flying
-  speed (`speed` 420, close to your speed on the rails so a monster car you hopped stays behind); ← → turn the glider (`turn` 1.4 rad/s, the car banks); hold ↑ / Space / the Jump
-  button to dive (`dive` 200 down, pulled at `diveAcc`, flying speed easing to `diveSpeed` 370);
+  speed (`speed` 280, about the monster cars' speed, so you can hang over one and line up a dive: the
+  user found a faster glider overshot them); ← → turn the glider (`turn` 1.4 rad/s, the car banks); hold ↑ / Space / the Jump
+  button to dive (`dive` 430 down, pulled at `diveAcc` 650; let go and it pulls out slowly, `pullOut`, so
+  even a short dive drops you a long way: a 0.4 s tap falls ~550 in 4 s);
   the dive only starts once Jump has been let go after take-off (`p.diveOk`); an updraft lifts you
   (`lift`, up to `ceiling`). Landing (`madLand`): onto the top of any upright rail within `landLat` 30
   of the track's middle (generous; never onto rails facing down or sideways), keeping the speed along it
   (either way); the car then faces that way (`p.dir`) and the motor drives you that way. Too hard
-  (`crashImpact`) breaks the car; from below = bounce; the ground (z < 0) = fell. **Monster cars**
+  (`crashImpact` 700, more than a full dive) breaks the car; from below = bounce; the ground (z < 0) = fell. **Monster cars**
   (`MAD.foes`) are a standing population that drives round the circuit all the time, all the same way
   (forward), slower than you (small 300+, big trucks 260+, a little faster over 3 minutes): 3 from the
   start (placed ≥ 1200 from you), one more every 30 s up to `foesMax` 10, a smashed one replaced 4 s
   later, never removed otherwise, so the map always shows them all. You catch them up: hop the small
   ones (16 tall); trucks are 44 tall and can't be hopped: glide over them and dive on them. Smashed only
   by coming down on them falling fast enough (vertical speed ≥ `stompV`: small 90, big 95, i.e. a dive),
-  which counts as wide as a landing; any other touch loses; after a smash you're put back on the rails
+  which counts as wide as a landing; gliding down onto a roof too slowly bounces you up (`bounce`); any
+  other touch loses; after a smash you're put back on the rails
   where it was, riding on. **DIVE NOW:** every 6 steps in the air the core checks whether a dive now
   would come down on one (`madDiveTarget` flies the dive ahead, keeping your current lean: it reaches
   a monster car's top near it, fast enough, before touching any other track; `p.diveAt`): the HUD shows a big green DIVE NOW and that monster
@@ -227,7 +230,8 @@ wrapper that shows that file offline.
   Lean buttons turn the glider.
   `node tools/test-madness.js` must pass (closed circuit, clearance, never underground, big hills /
   cliffs, updrafts, 3 loops, hands-off ride, brake → stop → turn round → drive off, too slow at a loop top falls
-  off; the glider sinks slowly, dives, no dive while still holding Jump from take-off, turns, an updraft
+  off; the glider sinks slowly, dives, no dive while still holding Jump from take-off, a short dive keeps
+  dropping you, the glider flies at about monster-car speed, a slow landing on a roof bounces, turns, an updraft
   lifts you, the ground ends the run, a glide from each big hill lands on track; a loop-top jump and dive
   lands backwards and the motor then drives you round that way; diving from a loop top smashes small
   ones and trucks, hopping into a truck loses, catching a small one up and hopping it, DIVE NOW shows
