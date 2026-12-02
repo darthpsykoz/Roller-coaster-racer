@@ -2219,7 +2219,7 @@ const MAD = {
     small: { len: 26, h: 16, stompV: 110, pts: 100, v: 290 },   // fall ≥ ~90 to beat it; jump (≈40) clears it
     big: { len: 44, h: 64, stompV: 150, pts: 300, v: 215 },     // too tall to jump; fall ≥ ~160 to beat it
   },
-  spawnEvery: [9, 3.5],            // seconds between monster cars: at the start → after 3 minutes
+  spawnEvery: [12, 5],             // seconds between monster cars: at the start → after 3 minutes
   scale: 1.6,                      // the course's size
 };
 
@@ -2354,7 +2354,7 @@ function madKn(T, s) {                     // curvature towards up at s
 let MAD_TRACK = null;                       // the circuit never changes: built once
 function newMadness(seed) {
   const T = MAD_TRACK || (MAD_TRACK = madTrack());
-  const m = { seed, T, rng: mulberry32(seed * 3301 + 17), time: 0, score: 0, kills: 0, foes: [], nextId: 1, spawnT: 5, events: [],
+  const m = { seed, T, rng: mulberry32(seed * 3301 + 17), time: 0, score: 0, kills: 0, foes: [], nextId: 1, spawnT: 10, events: [],
     p: { on: true, s: T.L - 500, v: 230, pos: null, vel: null, lean: 0, jumpCd: 0, dead: null, airT: 0, lastS: T.L - 500, dir: 1, nose: 1 } };
   return m;
 }
@@ -2459,7 +2459,8 @@ function madFoes(m, dt) {
     // you and it passes underneath), big ones about your speed (they close in when loops slow you down)
     const big = rng() < 0.15 + 0.35 * t, dir = p.on ? (p.v < 0 ? -1 : 1) : 1;
     const v = big ? MAD.foes.big.v + rng() * 35 + 25 * t : MAD.foes.small.v + rng() * 45 + 30 * t;
-    m.foes.push({ id: m.nextId++, size: big ? 'big' : 'small', s: madWrap(T, p.lastS - dir * (1400 + rng() * 900)), v, t: rng() * 6, dir });
+    m.foes.push({ id: m.nextId++, size: big ? 'big' : 'small', s: madWrap(T, p.lastS - dir * (2200 + rng() * 800)), v, t: rng() * 6, dir });
+    m.events.push({ type: 'spawn', size: big ? 'big' : 'small' });
     m.spawnT = every * (0.7 + 0.6 * rng());
   }
   const me = madPlayerPos(m);
@@ -2479,7 +2480,11 @@ function madFoes(m, dt) {
       const vn = p.vel.x * q.ux + p.vel.y * q.uy + p.vel.z * q.uz;
       if (-vn >= fd.stompV) {                                               // from high enough: smashed it
         f.dead = true; m.kills++; m.score += fd.pts;
-        p.vel.x -= 1.4 * vn * q.ux; p.vel.y -= 1.4 * vn * q.uy; p.vel.z -= 1.4 * vn * q.uz;   // bounce off it
+        // and you're put back on the rails where it was, driving on the way you were going
+        const along = p.vel.x * q.fx + p.vel.y * q.fy + p.vel.z * q.fz;
+        p.on = true; p.s = f.s; p.lastS = f.s; p.jumpCd = MAD.jumpCd;
+        p.dir = (along < 0 ? -1 : 1) * (p.nose || 1);
+        p.v = Math.sign(along || 1) * clamp(Math.abs(along), 160, MAD.cruise);
         m.events.push({ type: 'stomp', size: f.size, at: { x: q.x, y: q.y, z: q.z } });
         continue;
       }
@@ -5820,7 +5825,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 1';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 2 (radar, bigger map, back on the rails after a smash)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 
@@ -5905,11 +5910,11 @@ function buildMadWorld() {
   }
   runWorld.group.add(g);
   // the map: the circuit from above, drawn once
-  const mapc = document.createElement('canvas'), sz = 150, k = sz / Math.max(x1 - x0, y1 - y0);
+  const mapc = document.createElement('canvas'), sz = 190, k = sz / Math.max(x1 - x0, y1 - y0);
   mapc.width = mapc.height = Math.round(sz * 2);
   const mg = mapc.getContext('2d');
   mg.setTransform(2 * k, 0, 0, 2 * k, -x0 * 2 * k + (sz - (x1 - x0) * k), -y0 * 2 * k + (sz - (y1 - y0) * k));
-  mg.strokeStyle = '#f5c21b'; mg.lineWidth = 3.2 / k; mg.lineJoin = mg.lineCap = 'round';
+  mg.strokeStyle = '#d9a400'; mg.lineWidth = 4 / k; mg.lineJoin = mg.lineCap = 'round';
   mg.beginPath(); e.pts.forEach((p, i) => i ? mg.lineTo(p.x, p.y) : mg.moveTo(p.x, p.y)); mg.stroke();
   madWorld = { g, foes: new Map(), geo: { small: madFoeGeometry(false), big: madFoeGeometry(true) },
                map: { c: mapc, sz, k, x0: x0 - (sz - (x1 - x0) * k) / 2 / k, y0: y0 - (sz - (y1 - y0) * k) / 2 / k },
@@ -5980,6 +5985,7 @@ function madEvent(ev) {
   if (ev.type === 'jump') SFX.play('jump');
   else if (ev.type === 'land') { SFX.play(ev.impact > 200 ? 'crack' : 'land'); cam.shake = Math.max(cam.shake, Math.min(0.6, ev.impact / 500)); }
   else if (ev.type === 'bonk') SFX.play('clank');
+  else if (ev.type === 'spawn') { SFX.play('monster'); madWorld.toast = { text: ev.size === 'big' ? 'A monster TRUCK is coming from behind!' : 'A monster car is coming from behind!', until: performance.now() + 2500 }; }
   else if (ev.type === 'stomp') {
     SFX.play('smash'); SFX.play('pop');
     burst(new THREE.Vector3(ev.at.x, ev.at.z + 12, ev.at.y), ev.size === 'big' ? 90 : 50, ['#ffd23f', '#ff7a1a', '#6b2fa0', '#ffffff'], ev.size === 'big' ? 220 : 160);
@@ -6097,18 +6103,46 @@ function drawMadHud() {
   ctx.fillStyle = !p.on ? '#19a3d6' : fv < -5 ? '#e5484d' : C.muted;
   ctx.fillText(!p.on ? (coarse ? 'In the air: Lean to steer' : 'In the air: ← → steer') : fv < -5 ? 'Reversing' : 'On the rails', x + 14, y + 41);
   // the map: the circuit, you (your colour) and the monster cars (red; big ones bigger)
-  const mp = madWorld.map, ms = mp.sz, mx = W - ms - 14, my = 54;
+  const ms = Math.min(madWorld.map.sz, W * 0.36), mp = madWorld.map, sc = ms / mp.sz, mx = W - ms - 14, my = 54;
   roundRect(mx - 6, my - 6, ms + 12, ms + 12, 12);
-  ctx.globalAlpha = 0.8; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.globalAlpha = 0.88; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
   ctx.drawImage(mp.c, mx, my, ms, ms);
-  const dot = (px, py, r, col) => { ctx.beginPath(); ctx.arc(mx + (px - mp.x0) * mp.k, my + (py - mp.y0) * mp.k, r, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); };
-  for (const f of mad.foes) { const q = madAt(mad.T, f.s); dot(q.x, q.y, f.size === 'big' ? 5 : 3.5, f.size === 'big' ? '#b3261e' : '#e5484d'); }
-  const me = madPlayerPos(mad);
-  dot(me.x, me.y, 5.5, '#ffffff'); dot(me.x, me.y, 4, profile.color);
+  const at = (px, py) => [mx + (px - mp.x0) * mp.k * sc, my + (py - mp.y0) * mp.k * sc];
+  const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 150);
+  for (const f of mad.foes) {                       // every monster car: red dots, trucks as big squares, with the way they're going
+    const q = madAt(mad.T, f.s), [cx, cy] = at(q.x, q.y), big = f.size === 'big', r = big ? 7 : 5;
+    const ax = q.tx * f.dir, ay = q.ty * f.dir;
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.fillStyle = big ? '#8b0000' : '#e5484d';
+    if (big) { ctx.fillRect(cx - r, cy - r, r * 2, r * 2); ctx.strokeRect(cx - r, cy - r, r * 2, r * 2); }
+    else { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(cx + ax * (r + 7), cy + ay * (r + 7)); ctx.lineTo(cx + ax * r - ay * 4, cy + ay * r + ax * 4); ctx.lineTo(cx + ax * r + ay * 4, cy + ay * r - ax * 4); ctx.closePath();
+    ctx.fillStyle = big ? '#8b0000' : '#e5484d'; ctx.fill();
+  }
+  const me = madPlayerPos(mad), [ux, uy] = at(me.x, me.y);
+  ctx.beginPath(); ctx.arc(ux, uy, 9 + 3 * pulse, 0, Math.PI * 2); ctx.strokeStyle = profile.color; ctx.lineWidth = 2; ctx.stroke();
+  ctx.beginPath(); ctx.arc(ux, uy, 6, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+  ctx.beginPath(); ctx.arc(ux, uy, 4.5, 0, Math.PI * 2); ctx.fillStyle = profile.color; ctx.fill();
+  // the radar: the track 3000 behind to 1500 ahead of you as one line, every monster car on it
+  { const back = 3000, fwd = 1500, rw = Math.min(420, W - 160), rx = Math.max(135, (W - rw) / 2), ry = 28, x0 = rx + rw * back / (back + fwd);
+    const fwdDir = p.on ? p.dir : (p.nose || 1);
+    roundRect(rx - 10, ry - 14, rw + 20, 28, 14); ctx.globalAlpha = 0.88; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = C.edge; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = C.edge; ctx.fillRect(rx, ry - 1.5, rw, 3);
+    ctx.font = '600 10px Fredoka, system-ui, sans-serif'; ctx.fillStyle = C.muted;
+    ctx.textAlign = 'left'; ctx.fillText('behind', rx, ry - 4); ctx.textAlign = 'right'; ctx.fillText('ahead', rx + rw, ry - 4);
+    for (const f of mad.foes) {
+      const d = madDiff(mad.T, f.s, p.lastS) * fwdDir;
+      if (d < -back || d > fwd) continue;
+      const fx = x0 + d / (d < 0 ? back : fwd) * (d < 0 ? x0 - rx : rx + rw - x0), big = f.size === 'big', r = big ? 7 : 5;
+      ctx.fillStyle = big ? '#8b0000' : '#e5484d'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
+      if (big) { ctx.fillRect(fx - r, ry - r, 2 * r, 2 * r); ctx.strokeRect(fx - r, ry - r, 2 * r, 2 * r); }
+      else { ctx.beginPath(); ctx.arc(fx, ry, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    }
+    ctx.beginPath(); ctx.arc(x0, ry, 7, 0, Math.PI * 2); ctx.fillStyle = profile.color; ctx.fill(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke(); }
   // the nearest monster car on the track: how far, and what to do about it
   let near = null;
   for (const f of mad.foes) { const d = madDiff(mad.T, f.s, p.lastS); if (!near || Math.abs(d) < Math.abs(near.d)) near = { f, d }; }
-  if (near && Math.abs(near.d) < 900 && state === 'running') {
+  if (near && Math.abs(near.d) < 1500 && state === 'running') {
     const ahead = near.d * (p.dir || 1) > 0, m = Math.round(Math.abs(near.d) * UNIT_M);
     const text = near.f.size === 'big'
       ? `BIG monster car ${ahead ? 'ahead' : 'behind'}, ${m} m: drop on it from a loop top`

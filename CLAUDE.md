@@ -197,9 +197,13 @@ wrapper that shows that file offline.
   small ones faster than you (jump as one reaches you and it passes underneath, then it drives on ahead
   and is dropped 2500 ahead), big ones (64 tall: can't be jumped) about your speed, closing in when
   loops slow you; both are smashed only by landing on them falling fast enough (`stompV`, i.e. from a
-  loop top), any other touch loses. Spawns get faster and bigger over 3 minutes (`spawnEvery`).
-  HUD: kills, time, on rails / in the air / reversing, a map of the circuit with you and the monster
-  cars, and a bar for the nearest monster car (how far, behind/ahead, what to do). Phone: Jump (big
+  loop top), any other touch loses; after a smash you're put back on the rails where it was, riding on
+  (no bounce). The first comes after 10 s, each starts 2200-3000 behind with an alert and a growl;
+  spawns get faster and bigger over 3 minutes (`spawnEvery` 12 → 5 s).
+  HUD: kills, time, on rails / in the air / reversing, a map of the circuit with you and every monster
+  car (trucks as squares, arrows for the way they go), a radar strip at the top (the track 3000 behind
+  to 1500 ahead as a line, every monster car on it), and a bar for the nearest one within 1500 (how far,
+  behind/ahead, what to do). Phone: Jump (big
   button), hold Brake (reads Reverse when going backwards), Lean buttons steer in the air.
   `node tools/test-madness.js` must pass (closed circuit, clearance, loops, hands-off ride, brake →
   reverse, too slow at a loop top falls off, a loop-top jump lands backwards and the motor then drives

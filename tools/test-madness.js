@@ -81,12 +81,13 @@ const stompTest = (size, fromLoop) => {
     G.madStep(m, { lean: 0, jump, brake: false }, STEP); m.events.length = 0;
     if (m.kills) break;
   }
-  return { killed: m.kills === 1, dead: m.p.dead };
+  const after = m.kills === 1 && m.p.on && !ride(m, 3, {}, mm => !!mm.p.dead || !mm.p.on);   // back on the rails and riding on
+  return { killed: m.kills === 1, dead: m.p.dead, after };
 };
 { const a = stompTest('small', true), b = stompTest('small', false), c = stompTest('big', true), d = stompTest('big', false);
-  ok(a.killed && !a.dead, 'a small monster car is smashed by dropping on it from a loop top');
+  ok(a.killed && !a.dead && a.after, 'a small monster car is smashed by dropping on it from a loop top, and you ride on');
   ok(!b.killed && b.dead === 'small', 'landing on a small one after a normal jump: you lose (not high enough)');
-  ok(c.killed && !c.dead, 'a big monster car is smashed by dropping on it from a loop top');
+  ok(c.killed && !c.dead && c.after, 'a big monster car is smashed by dropping on it from a loop top, and you ride on');
   ok(!d.killed && d.dead === 'big', 'a big one can\'t be jumped onto from a normal jump'); }
 
 // jumping over: a small one right ahead, jump in time = clear; big = hit
