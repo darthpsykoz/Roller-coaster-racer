@@ -2216,7 +2216,7 @@ const MAD = {
   // pulled down at diveAcc; let go and it pulls out of the dive slowly, pullOut); flying speed eases to
   // speed (diving: diveSpeed), about the monster cars' speed so you can line up over one; updrafts lift
   // you (lift); gliding down onto a monster car's roof too slowly to smash it bounces you up (bounce)
-  glide: { sink: 50, speed: 280, diveSpeed: 280, hRate: 90, turn: 1.4, dive: 430, diveAcc: 650, lift: 95, vzRate: 160, pullOut: 70, bounce: 110, ceiling: 1100 },
+  glide: { sink: 50, speed: 280, diveSpeed: 280, hRate: 90, turn: 2.1, dive: 430, diveAcc: 650, lift: 95, vzRate: 160, pullOut: 70, bounce: 110, ceiling: 1100 },
   landLat: 30, landBand: 3.5,      // landing: within this of the track's middle sideways (generous), and of the surface
   crashImpact: 700,                // landing harder than this (units/s into the track) breaks the car (a full dive doesn't)
   stick: -8,                       // the track lets go when it would have to pull (a little slack for rounding)
@@ -2227,13 +2227,16 @@ const MAD = {
   },
   // diving on a monster car: in reach when within base + k × your height over it (max), ahead (cone);
   // a locked-on dive steers onto it (steer, units/s²; flying up to maxSpeed)
-  lock: { base: 100, k: 0.9, max: 550, cone: 1.3, steer: 1100, maxSpeed: 560 },
+  lock: { base: 100, k: 0.9, max: 550, cone: 1.3, steer: 1100, maxSpeed: 560, dock: 70 },
   foesMax: 10,                     // monster cars on the circuit: 3 at the start, one more every 30 s
   // the circuit: 3 laps round an oval ring (R, oval), weaving round it 5 times (rh sideways, rv up and
   // down) on a hill; vertical loops at the braid's tops (which of the q tops, radius)
-  ring: { R: 1650, w3: 0.14, w5: 0.06, z: 45,                               // the circuit: a wavy ring...
-          cliffs: [{ at: 0.1, h: 330 }, { at: 0.35, h: 430 }, { at: 0.6, h: 380 }, { at: 0.85, h: 480 }],   // ...with cliffs (where, how high)
-          climb: 1100, drop: 420, loops: [0.22, 0.47, 0.72], loopR: 130 },      // ramp and drop lengths; loops on the flat
+  // the circuit: like a maze, a path through a 4 × 4 grid of cells (C apart, corners rounded r), with
+  // cliffs (where along it, how high; ramp and drop lengths) and vertical loops (where along it)
+  grid: { C: 560, r: 260, z: 45,
+          path: [[0, 0], [3, 0], [3, 1], [1, 1], [1, 2], [3, 2], [3, 3], [0, 3]],
+          cliffs: [{ at: 0.2, h: 340 }, { at: 0.42, h: 430 }, { at: 0.62, h: 380 }],
+          climb: 750, drop: 380, loops: [0.75, 0.905], loopR: 130 },
   // updrafts: one over the middle of the ring, four round the outside (radius, how far out)
   drafts: { mid: 220, r: 170, inside: 330 },
 };
@@ -2264,14 +2267,29 @@ function madLoop(pts, k, side, R, Wd = 34, rec = 260) {
   return [...pts.slice(0, k), { ...pts[k], la: 0, lx: th.x, ly: th.y }, ...loop, ...after];
 }
 function madTrack() {
-  // One wide wavy ring that never passes over or beside itself (the braid had strands stacked over each
-  // other, which made the monster cars hard to reach), with cliffs: a long ramp up to a crest, then a
-  // steep drop; vertical loops on the flat stretches between
-  const B = MAD.ring, N = 9000, pts = [];
-  for (let i = 0; i < N; i++) {
-    const t = 2 * Math.PI * i / N, r = B.R * (1 + B.w3 * Math.cos(3 * t) + B.w5 * Math.sin(5 * t + 1));
-    pts.push({ x: r * Math.cos(t), y: r * Math.sin(t), z: B.z, so: i });
+  // One track laid out like a maze: it snakes through a 4 × 4 grid of cells (straights and rounded 90°
+  // corners, never over or beside itself closer than a cell), with cliffs (a ramp up to a crest, then a
+  // steep drop) and a couple of vertical loops on the long straights
+  const B = MAD.grid, pts = [];
+  const corners = B.path.map(([c, r]) => ({ x: (c - 1.5) * B.C, y: (r - 1.5) * B.C }));
+  const nC = corners.length;
+  for (let i = 0; i < nC; i++) {                                              // each corner rounded with radius B.r
+    const a = corners[(i - 1 + nC) % nC], b = corners[i], c = corners[(i + 1) % nC];
+    const ua = V.norm({ x: b.x - a.x, y: b.y - a.y, z: 0 }), uc = V.norm({ x: c.x - b.x, y: c.y - b.y, z: 0 });
+    const p0 = { x: b.x - ua.x * B.r, y: b.y - ua.y * B.r }, p1 = { x: b.x + uc.x * B.r, y: b.y + uc.y * B.r };
+    if (pts.length) {                                                         // the straight from the last corner
+      const last = pts[pts.length - 1], L = Math.hypot(p0.x - last.x, p0.y - last.y), n = Math.ceil(L / 3);
+      for (let k = 1; k <= n; k++) pts.push({ x: last.x + (p0.x - last.x) * k / n, y: last.y + (p0.y - last.y) * k / n });
+    } else pts.push({ ...p0 });
+    for (let k = 1; k <= 40; k++) {                                           // the rounded corner (quadratic through b)
+      const t = k / 40, u = 1 - t;
+      pts.push({ x: u * u * p0.x + 2 * u * t * b.x + t * t * p1.x, y: u * u * p0.y + 2 * u * t * b.y + t * t * p1.y });
+    }
   }
+  { const first = pts[0], last = pts[pts.length - 1], L = Math.hypot(first.x - last.x, first.y - last.y), n = Math.ceil(L / 3);
+    for (let k = 1; k < n; k++) pts.push({ x: last.x + (first.x - last.x) * k / n, y: last.y + (first.y - last.y) * k / n }); }
+  const N = pts.length;
+  pts.forEach((p, i) => { p.z = B.z; p.so = i; });
   const cum0 = [0];
   for (let i = 1; i < N; i++) cum0.push(cum0[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
   const L0 = cum0[N - 1] + Math.hypot(pts[0].x - pts[N - 1].x, pts[0].y - pts[N - 1].y);
@@ -2415,7 +2433,8 @@ function madHome(m, dt) {
   }
   let wx = (q.x - p.pos.x) / t, wy = (q.y - p.pos.y) / t;
   const w = Math.hypot(wx, wy); if (w > MAD.lock.maxSpeed) { wx *= MAD.lock.maxSpeed / w; wy *= MAD.lock.maxSpeed / w; }
-  const ex = wx - v.x, ey = wy - v.y, e = Math.hypot(ex, ey), k = Math.min(1, MAD.lock.steer * dt / (e || 1));
+  const close = Math.hypot(q.x - p.pos.x, q.y - p.pos.y) < MAD.lock.dock;   // right over it: docked, the dive holds you there
+  const ex = wx - v.x, ey = wy - v.y, e = Math.hypot(ex, ey), k = close ? 1 : Math.min(1, MAD.lock.steer * dt / (e || 1));
   v.x += ex * k; v.y += ey * k;
 }
 const madWrap = (T, s) => ((s % T.L) + T.L) % T.L;
@@ -2432,7 +2451,7 @@ let MAD_TRACK = null;                       // the circuit never changes: built 
 function newMadness(seed) {
   const T = MAD_TRACK || (MAD_TRACK = madTrack());
   const m = { seed, T, rng: mulberry32(seed * 3301 + 17), time: 0, score: 0, kills: 0, foes: [], nextId: 1, spawnT: 3, events: [],
-    p: { on: true, s: T.L - 500, v: 230, pos: null, vel: null, lean: 0, jumpCd: 0, dead: null, airT: 0, lastS: T.L - 500, dir: 1, nose: 1 } };
+    p: { on: true, s: 100, v: 230, pos: null, vel: null, lean: 0, jumpCd: 0, dead: null, airT: 0, lastS: 100, dir: 1, nose: 1 } };
   return m;
 }
 // Where the rider is and which way they're going (on the track or flying)
@@ -2568,7 +2587,7 @@ function madFoes(m, dt) {
         m.events.push({ type: 'stomp', size: f.size, at: { x: q.x, y: q.y, z: q.z } });
         continue;
       }
-      if (p.vel.z < 0 && up > fd.h * 0.5) {                               // gliding down onto its roof, too slowly to smash it: bounce off
+      if (p.vel.z < 0 && up > fd.h - 8) {                                 // gliding down onto its roof, too slowly to smash it: bounce off
         p.vel.z = MAD.glide.bounce; p.diveOk = false; m.events.push({ type: 'bonk' });
         continue;
       }
@@ -5913,7 +5932,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 11 (DIVE NOW for seconds, dive locks on and steers onto it)';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 12 (compact maze-like track, dive lock-on and docking)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 

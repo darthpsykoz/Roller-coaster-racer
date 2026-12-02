@@ -48,7 +48,7 @@ const pilot = (mm, diveAbove = 0) => {
   ok(minD > 28, `the track never runs into itself (closest pass ${minD.toFixed(0)}; a loop's way in and way out run side by side)`);
   const z0 = Math.min(...P.map(q => q.z)), z1 = Math.max(...P.filter(q => q.uz > 0.5).map(q => q.z));
   ok(z0 >= 30, `the track is never underground (lowest ${z0.toFixed(0)})`);
-  ok(z1 - z0 > 450, `big hills to glide from (the track's upright parts span ${z0.toFixed(0)}–${z1.toFixed(0)})`);
+  ok(z1 - z0 > 350, `big hills to glide from (the track's upright parts span ${z0.toFixed(0)}–${z1.toFixed(0)})`);
   ok(T.drafts.length >= 3, `updrafts: ${T.drafts.length}`); }
 
 // the vertical loops: their tops (most upside down)
@@ -58,7 +58,7 @@ const m0 = G.newMadness(1), T0 = m0.T, P0 = T0.edge.pts, C0 = T0.edge.cum, L0 = 
     if (P0[i].uz < -0.7) { if (run === null || P0[i].uz < P0[run].uz) run = i; }
     else if (run !== null) { tops.push(C0[run]); run = null; }
   } }
-ok(tops.length === 3, `three vertical loops (tops at ${tops.map(s => s.toFixed(0)).join(', ')})`);
+ok(tops.length === MAD.grid.loops.length && tops.length >= 2, `vertical loops: ${tops.length} (tops at ${tops.map(s => s.toFixed(0)).join(', ')})`);
 
 // places on the circuit, away from loops: the flattest, and hilltops
 const loopDist = s => Math.min(...tops.map(t => Math.abs(G.madDiff(T0, s, t))));
@@ -69,7 +69,7 @@ for (let s = 0; s < L0; s += 30) {
   spots.push({ s, fz, z: G.madAt(T0, s).z });
 }
 const flat = spots.slice().sort((a, b) => a.fz - b.fz)[0].s;
-const hills = spots.slice().sort((a, b) => b.z - a.z).filter((p, i, a) => a.slice(0, i).every(q => Math.abs(G.madDiff(T0, q.s, p.s)) > 1200)).slice(0, 4);
+const hills = spots.slice().sort((a, b) => b.z - a.z).filter((p, i, a) => a.slice(0, i).every(q => Math.abs(G.madDiff(T0, q.s, p.s)) > 1200)).slice(0, T0.crests.length);   // the cliff tops
 
 { const m = quiet(G.newMadness(1)); const alive = !ride(m, 300, {}, mm => !!mm.p.dead);
   ok(alive && !m.p.dead, 'hands-off, the motor carries you round for 5 minutes (loops and hills included)'); }
@@ -94,7 +94,7 @@ const fly = (secs, inp, start = {}) => {
   ok(900 - m.p.pos.z > 450, `a short dive keeps dropping you after you let go (pulls out slowly): ${(900 - m.p.pos.z).toFixed(0)} down in 4 s (gliding: ${(MAD.glide.sink * 4).toFixed(0)})`); }
 ok(Math.abs(MAD.glide.speed - MAD.foes.small.v) <= 40 && Math.abs(MAD.glide.speed - MAD.foes.big.v) <= 40, `in the air you fly at about the monster cars' speed (${MAD.glide.speed}; small ${MAD.foes.small.v}, trucks ${MAD.foes.big.v}), so you can line up over one`);
 { const m = fly(1, { lean: 1 }); const turned = angDiff(heading(m.p.vel), 0);
-  ok(turned > 1.0 && turned < 1.6, `lean right: the glider turns right on screen (${(turned * 180 / Math.PI).toFixed(0)}° anticlockwise in map x/y, which the 3D view mirrors, in 1 s)`); }
+  ok(turned > 1.0 && turned < 2.4, `lean right: the glider turns right on screen (${(turned * 180 / Math.PI).toFixed(0)}° anticlockwise in map x/y, which the 3D view mirrors, in 1 s)`); }
 { const d = T0.drafts[0], m = fly(3, {}, { pos: { x: d.x, y: d.y, z: 300 }, vel: { x: 0.1, y: 0, z: 0 } });
   ok(m.p.pos.z > 300 + 120, `glide into an updraft and it lifts you (300 → ${m.p.pos.z.toFixed(0)} in 3 s)`); }
 { const m = fly(30, mm => ({ dive: mm.time > 0.2 }), { pos: { x: 2500, y: 2500, z: 300 } });
@@ -127,7 +127,7 @@ let landBack = null;
 const stompTest = (size, how) => {
   const m = quiet(G.newMadness(1));
   m.p.s = how === 'loop' ? tops[1] - 600 : flat; m.p.lastS = m.p.s; m.p.v = how === 'loop' ? 300 : 280;
-  const target = how === 'loop' ? landBack.s : flat + 130;
+  const target = how === 'loop' ? landBack.s : flat + 90;
   m.foes.push({ id: 99, size, s: target, v: 0, t: 0, dir: 1 });
   let jumped = false;
   for (let k = 0; k < 120 * 10 && !m.p.dead; k++) {
