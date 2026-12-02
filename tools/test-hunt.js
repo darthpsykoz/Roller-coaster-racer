@@ -122,6 +122,26 @@ for (const hard of [false, true]) {
   }
   ok(!kinds.before.has('gap') && kinds.before.has('drop') && kinds.boss.has('gap'), `${hard ? 'Hard' : 'Normal'}: before the boss only falling things (${[...kinds.before]}), broken track in the boss fight (${[...kinds.boss]})`);
 }
+// testing shortcut straight to the boss; boss fights twist and loop; the T-rex's stomps twist the track ahead;
+// the boss walks smoothly (straight across loops, never round them)
+for (const level of [1, 4]) {
+  const run = G.newHunt(31, level, { bossNow: true }), H = run.hunt;
+  let bossAt = null, twists = 0, jump = 0, prev = null; const seen = new Map();
+  for (let k = 0; k < 120 * 200 && !H.won && !run.p.dead; k++) {
+    G.runStep(run, { lean: 0, jump: false, brake: false, ...moves(run), ...aimBot(run) }, STEP);
+    if (H.boss && bossAt === null) bossAt = H.time;
+    twists += H.events.filter(e => e.type === 'twist').length;
+    if (H.boss) { const c = G.huntPos(run, H.boss); if (prev) jump = Math.max(jump, Math.hypot(c.x - prev.x, c.y - prev.y, c.z - prev.z)); prev = c; }
+    for (const pc of run.added) if (H.arenaCs !== undefined && pc.s0 >= H.arenaCs) seen.set(pc.id + ':' + pc.s0, pc.type);
+    run.added.length = run.removed.length = 0; H.events.length = 0; H.hearts = 99;
+  }
+  const shows = [...seen.values()].filter(t => t === 'show').length, all = seen.size;
+  ok(bossAt !== null && bossAt < 0.1, `level ${level}: "start at the boss" brings it at once (${bossAt})`);
+  ok(shows >= 2, `level ${level}: the boss fight's track twists and loops (${shows}/${all} pieces ahead are loops/twists)`);
+  ok(jump < 6, `level ${level}: the boss moves smoothly, also across loops (largest step ${jump.toFixed(1)})`);
+  if (level === 1) ok(twists >= 1, `the T-rex's stomps twist the track ahead (${twists} times)`);
+  ok(H.won, `level ${level}: the boss fight is still won with perfect play (${H.time.toFixed(0)} s)`);
+}
 // upgrades: Gun 2 fires twice as often, Life 2 gives 9 hearts
 { const fired = gun => { const run = G.newHunt(4, 1, { gun }); let n = 0;
     for (let k = 0; k < 10 * 120; k++) { G.runStep(run, { lean: 0, jump: false, brake: false, aim: { dx: 1, dy: 0, dz: 0 } }, STEP); n += run.hunt.events.filter(e => e.type === 'fire').length; run.hunt.events.length = 0; run.added.length = run.removed.length = 0; }

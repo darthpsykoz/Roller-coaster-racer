@@ -154,16 +154,25 @@ wrapper that shows that file offline.
   is what makes Life worth taking). Targets (`node tools/hunt-reaction.js 0.35`): levels 1-2 no hearts lost, 3 0-2, 4 about half lost without
   upgrades, 6-7 need upgrades; campaigns mixing Gun and Life finish ~3 in 4; all-Life finishes, all-Gun doesn't. The test player jumps and brakes perfectly (300 ms late), so real
   players lose more to hazards, which is damage only Life protects against. After `HUNT.quota(level)` = 20 + 10 × level
-  kills the boss comes in from far ahead and stays `HUNT.bossGap` (420) ahead, swaying ±35; the
-  track ahead is rebuilt level (`runRebuildAhead` returns where, `hunt.arenaCs`) and the boss waits
-  over it, so the fight starts on level track; the boss stands low (centre r × 0.55 + 10 above the
+  kills the boss comes in from far ahead and stays `HUNT.bossGap` (420) ahead, swaying well to each side
+  (`HUNT.boss.sway` 120, so a camera that never turns can't beat it); the track ahead is rebuilt as the boss's own
+  (`runRebuildAhead` returns where, `hunt.arenaCs`; test 18, the user's call: **boss fights twist and loop**:
+  `HUNT.boss.show` 0.45 loops/twists/humps, weaving at least `HUNT.boss.curve` 0.55, hills; Normal and Hard alike). The
+  boss walks straight across loops and twists (`huntBossCourse`: the chord from a show piece's start to its end), so
+  it's never upside down; a purple BOSS arrow points to it when it's off screen; the phone aim help never pulls the
+  camera towards boss parts and needs precise aim on them (34 px), else a still phone beat the T-rex. The boss stands low (centre r × 0.55 + 10 above the
   track) and its parts (ice ledge, crane cable, shield pods, kraken arms) sit beside and in front of
   it, so all of it stays on screen even on a portrait phone (checked in the browser). 5 hearts
   (`HUNT.hearts`); a monster or throw reaching you costs one.
   **Bosses** (`HUNT_BOSS`, `huntBoss`, `huntBossParts`, `HUNT_THROWN`): armour body (shots
   'clank'), weak point only open after the right move; throws to shoot and throws to leave
   alone (marked with a no-shoot sign; they fly past you; shooting one backfires):
-  dinosaur (shoot its rock while near its head, s.t < 1.2 → eye open 3 s), spider queen (3 webs
+  dinosaur (shoot its rock while near its head, s.t < 1.2 → eye open 3 s; made tougher in test 18 after the user found
+  it too easy: 110 health, throws every 1.8 s with an extra rock (`volley` 1, a boss's own volley adds to `HUNT.volley`),
+  breaks the track or drops a boulder every 3 s (`hazEvery`), and every 2nd stomp (`twist`) **twists the track** about
+  5 s ahead (`HUNT.boss.twistAt`): the course there is rebuilt starting with a corkscrew, wide loop or flat loop
+  (`run.forceShow`), pending hazards are moved off it (`huntHazardSpot`), event 'twist' (toast 'STOMP! The track ahead
+  twists!', shake)), spider queen (3 webs
   shot → belly open; egg sacs hatch spiderlings if shot), kraken (throws from its head or one of 4
   tentacles spread over the screen, `launchers`; shooting a blue water ball opens the arm that
   threw it for 2.5 s; shooting a black ink ball costs a heart; closed arms clank), lava dragon (mouth opens before fire breath: 6 hits stop it, else it
@@ -192,7 +201,8 @@ wrapper that shows that file offline.
   order, hearts carry over between levels, after each cleared level pick Gun +1 or Life +1 (which
   heals to full); losing all hearts ends the campaign; saved as `huntSave.camp` = { level, gun,
   life, hearts }, furthest level `campBest`) and **Practice** (any level, Gun/Life 0-6 set by hand,
-  for testing). `newHunt(seed, level, { gun, life, hearts })`. Version label `HUNT_VERSION` on
+  for testing; **Start at: Monsters / Boss** (`huntSave.practice.bossNow`, `up.bossNow`: the quota already met, so the
+  boss comes at once; such runs don't set best times or unlock levels)). `newHunt(seed, level, { gun, life, hearts, bossNow })`. Version label `HUNT_VERSION` on
   that screen (bump it with each change so testers can tell which build they have).
   **Hard mode** (Difficulty Normal/Hard on the Monster Hunt screen, `huntSave.hard`, `up.hard`,
   `hunt.hard`, `HUNT.hard`): hazards 2.5× as often (level 1 too; 2.6 s of riding apart, two drops at least
@@ -203,7 +213,8 @@ wrapper that shows that file offline.
   `HARD=1 node tools/hunt-reaction.js 0.3`: mixed campaigns finish about 1-2 in 4. Progress/best times in `rollercoasterracer.hunt`; `HUNT_ALL_OPEN` (testing)
   opens every level. Monsters glow in the cave. `node tools/test-hunt.js` must pass (perfect
   play clears every level using each boss's mechanic, armour hits never do damage, never shooting
-  loses, monsters come from all sides and flyers above the ground, no broken track before the boss, determinism).
+  loses, monsters come from all sides and flyers above the ground, no broken track before the boss, "start at the boss",
+  boss fights twist and loop, the boss moves smoothly across loops, the T-rex's stomps twist the track, determinism).
 
 - **Roller Madness** (fourth mode on the main menu, test branch `madness`; core: `MAD`, `madTrack`,
   `madLoop`, `newMadness`, `madStep`, `madAirMove`, `madDraft`, `madDiveTarget`, `madHome`, `madLand`, `madFoes`;
@@ -415,7 +426,8 @@ wrapper that shows that file offline.
 - `tools/pick-fixed-seeds.js`: Node script that checks/picks the fixed 3D level seeds.
 - `tools/hunt-reaction.js [seconds]`: Monster Hunt balance report with a human-like player (decisions
   reach its aim 0.3 s late, then it turns its view at `TURN` rad/s): each level without upgrades, and whole campaigns.
-  `HARD=1` for Hard mode, `TRIES=n`, `TUNE='{...}'` to try `HUNT` values without editing the game.
+  `HARD=1` for Hard mode, `BOSS=1` for just the boss fights, `TRIES=n`, `TUNE='{...}'` to try `HUNT` values without
+  editing the game.
 - `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
 - `tools/test-madness.js`: Roller Madness checks (circuit, physics, jumps and landings, monster cars, determinism).
 - `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule, no

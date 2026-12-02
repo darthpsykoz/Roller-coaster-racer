@@ -11,7 +11,8 @@ src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* =============
 const G = new Function(src + 'return { newHunt, runStep, huntGun, huntPos, huntBossParts, huntMaxHearts, HUNT, RUN };')();
 const { HUNT, RUN } = G, STEP = 1 / 120, REACT = +(process.argv[2] || 0.3), DELAY = Math.round(REACT / STEP);
 const TRIES = +(process.env.TRIES || 3);
-const HARD = !!process.env.HARD;                          // HARD=1: Hard mode
+const HARD = !!process.env.HARD;
+const BOSSNOW = !!process.env.BOSS;                       // BOSS=1: straight to each boss fight                          // HARD=1: Hard mode
 if (process.env.TUNE) Object.assign(HUNT, JSON.parse(process.env.TUNE));   // try balance values without editing the game
 const VIEW = { h: 0.27, v: 0.54 };            // a portrait phone
 // Free look: the player turns the camera towards its target at most TURN rad/s (a quick drag or
@@ -56,7 +57,7 @@ function moves(run) {
   return { jump, brake };
 }
 function play(level, seed, up = {}) {
-  const run = G.newHunt(seed, level, { ...up, hard: HARD }), H = run.hunt, queue = [], mq = [];
+  const run = G.newHunt(seed, level, { ...up, hard: HARD, bossNow: BOSSNOW }), H = run.hunt, queue = [], mq = [];
   let steps = 0, cam = null, last = null;
   for (; steps < 1500 * 120 && !run.p.dead && !H.won; steps++) {
     queue.push(last = choose(run, last)); mq.push(moves(run));
