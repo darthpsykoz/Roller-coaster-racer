@@ -178,8 +178,14 @@ const stompTest = (size, how) => {
     if (saw) { shown++; if (m.kills === 1 && !m.p.dead) kills++; }
     if (process.env.DBG && saw) console.log('    dive', c.hs, c.at, 'kills', m.kills, 'dead', m.p.dead, 'on', m.p.on);
   }
-  ok(shown >= 3 && kills === shown, `DIVE NOW shows over a truck below (${shown} of ${cands.length} spots) and diving then smashes it (${kills} of ${shown})`); }
+  ok(shown >= cands.length * 0.8 && kills >= shown * 0.85, `DIVE NOW shows over a truck below you (${shown} of ${cands.length} spots) and the locked-on dive smashes it (${kills} of ${shown}; a miss just lands you on the track)`); }
 
+{ const m = quiet(G.newMadness(1)), h = hills[0], q0 = G.madAt(T0, h.s + 900);
+  // gliding off a hilltop with a truck ahead below: DIVE NOW stays up long enough to react to
+  m.p.s = h.s; m.p.lastS = h.s; m.p.v = 150; m.foes.push({ id: 94, size: 'big', s: h.s + 900, v: 0, t: 0, dir: 1 });
+  let jumped = false, up = 0, best = 0;
+  ride(m, 6, mm => { mm.foes.forEach(f => { f.v = 0; }); const j = !jumped && mm.p.on; if (j) jumped = true; if (mm.p.diveAt) { up += STEP; best = Math.max(best, up); } else up = 0; return { jump: j, ...pilot(mm) }; }, mm => jumped && mm.p.on && mm.time > 0.3);
+  ok(best > 0.8, `DIVE NOW stays up while you glide towards a monster car below (${best.toFixed(1)} s at a time)`); }
 ok(MAD.foes.small.v < MAD.cruise && MAD.foes.big.v < MAD.cruise, 'you are faster than the monster cars');
 { const m = quiet(G.newMadness(1)), q = G.madAt(T0, flat + 400);
   m.foes.push({ id: 95, size: 'big', s: flat + 400, v: 0, t: 0, dir: 1 });

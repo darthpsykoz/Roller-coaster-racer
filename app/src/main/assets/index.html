@@ -2225,6 +2225,9 @@ const MAD = {
     small: { len: 26, h: 16, stompV: 90, pts: 100, v: 300 },    // drop onto it from ~40 above; a hop (22 high) clears it
     big: { len: 32, h: 44, stompV: 95, pts: 300, v: 260 },      // too tall to hop; drop onto it from ~50 above its top
   },
+  // diving on a monster car: in reach when within base + k × your height over it (max), ahead (cone);
+  // a locked-on dive steers onto it (steer, units/s²; flying up to maxSpeed)
+  lock: { base: 100, k: 0.9, max: 550, cone: 1.3, steer: 1100, maxSpeed: 560 },
   foesMax: 10,                     // monster cars on the circuit: 3 at the start, one more every 30 s
   // the circuit: 3 laps round an oval ring (R, oval), weaving round it 5 times (rh sideways, rv up and
   // down) on a hill; vertical loops at the braid's tops (which of the q tops, radius)
@@ -2382,30 +2385,38 @@ function madAirMove(T, pos, v, lean, dive, dt) {
   v.x = hx * nh; v.y = hy * nh;
   pos.x += v.x * dt; pos.y += v.y * dt; pos.z += v.z * dt;
 }
-// A monster car you'd come down on if you dived now (for the HUD's 'DIVE NOW' and its marker): flies
-// the dive ahead (keeping your current lean) and keeps the monster car whose top it comes down on,
-// fast enough, before touching any other track
+// A monster car you can dive on from here (for the HUD's 'DIVE NOW' and its marker): below you (its
+// roof at least 15 under you) and within reach: ahead of you, up to 120 + 1.2 × your height over it
+// away. Diving then locks on to it (p.lock) and the dive steers onto it (madHome).
 function madDiveTarget(m) {
   const p = m.p;
   if (p.on) return null;
-  const T = m.T, near = m.foes.filter(f => { const q = madAt(T, f.s); return Math.hypot(q.x - p.pos.x, q.y - p.pos.y) < 1600 && q.z < p.pos.z; });
-  if (!near.length) return null;
-  const pos = { ...p.pos }, v = { ...p.vel }, dt = 1 / 60;
-  for (let t = dt; t < 4 && pos.z > 0; t += dt) {
-    const z0 = pos.z;
-    madAirMove(T, pos, v, p.lean, true, dt);
-    for (const f of near) {
-      const fd = MAD.foes[f.size], q = madAt(T, f.s + f.dir * f.v * t), top = q.z + fd.h;
-      if (z0 >= top && pos.z < top && q.uz > 0.85 && -v.z >= fd.stompV && Math.hypot(pos.x - q.x, pos.y - q.y) < 22) return { id: f.id, size: f.size, t };
-    }
-    // any track we'd come down on first?
-    const cx = Math.floor(pos.x / T.G), cy = Math.floor(pos.y / T.G), cz = Math.floor(pos.z / T.G);
-    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) for (let l = cz - 1; l <= cz; l++) {
-      const list = T.grid.get(`${i},${j},${l}`);
-      if (list) for (const idx of list) { const c = T.edge.pts[idx]; if (c.uz > 0.2 && Math.abs(c.x - pos.x) < MAD.landLat && Math.abs(c.y - pos.y) < MAD.landLat && pos.z - c.z < 4 && pos.z - c.z > -6) return null; }
-    }
+  const hs = Math.hypot(p.vel.x, p.vel.y) || 1;
+  let best = null;
+  for (const f of m.foes) {
+    const fd = MAD.foes[f.size], q = madAt(m.T, f.s), dz = p.pos.z - (q.z + fd.h);
+    if (dz < 15 || q.uz < 0.85) continue;
+    const dx = q.x - p.pos.x, dy = q.y - p.pos.y, d = Math.hypot(dx, dy);
+    if (d > Math.min(MAD.lock.max, MAD.lock.base + MAD.lock.k * dz)) continue;
+    if (d > 80 && (dx * p.vel.x + dy * p.vel.y) / (d * hs) < Math.cos(MAD.lock.cone)) continue;   // roughly ahead
+    if (!best || d < best.d) best = { id: f.id, d, size: f.size };
   }
-  return null;
+  return best;
+}
+// A locked-on dive steers to where its monster car will be when the dive gets down to its roof
+function madHome(m, dt) {
+  const p = m.p, f = m.foes.find(f => f.id === p.lock);
+  if (!f) { p.lock = null; return; }
+  const fd = MAD.foes[f.size], v = p.vel;
+  let t = 0.3, q;
+  for (let it = 0; it < 3; it++) {
+    q = madAt(m.T, f.s + f.dir * f.v * t);
+    t = Math.max(0.05, (p.pos.z - (q.z + fd.h * 0.5)) / Math.max(60, -v.z));
+  }
+  let wx = (q.x - p.pos.x) / t, wy = (q.y - p.pos.y) / t;
+  const w = Math.hypot(wx, wy); if (w > MAD.lock.maxSpeed) { wx *= MAD.lock.maxSpeed / w; wy *= MAD.lock.maxSpeed / w; }
+  const ex = wx - v.x, ey = wy - v.y, e = Math.hypot(ex, ey), k = Math.min(1, MAD.lock.steer * dt / (e || 1));
+  v.x += ex * k; v.y += ey * k;
 }
 const madWrap = (T, s) => ((s % T.L) + T.L) % T.L;
 const madDiff = (T, a, b) => { let d = madWrap(T, a - b); if (d > T.L / 2) d -= T.L; return d; };   // signed a − b round the circuit
@@ -2472,8 +2483,11 @@ function madStep(m, input, dt) {
     const a = { ...p.pos };
     if (!input.dive) p.diveOk = true;
     p.diving = !!input.dive && p.diveOk;
+    if (!p.diving) p.lock = null;
+    else if (!p.lock && p.diveAt) { p.lock = p.diveAt.id; m.events.push({ type: 'lock' }); }   // dive with DIVE NOW showing: locked on
     madAirMove(T, p.pos, p.vel, p.lean, p.diving, dt);
-    if ((m.tick = (m.tick || 0) + 1) % 6 === 0) p.diveAt = madDiveTarget(m);   // a dive now would smash one (HUD: DIVE NOW)
+    if (p.lock) madHome(m, dt);
+    if ((m.tick = (m.tick || 0) + 1) % 6 === 0) p.diveAt = madDiveTarget(m);   // one to dive on (HUD: DIVE NOW)
     if (p.pos.z < 0) { p.dead = 'fell'; m.events.push({ type: 'fell' }); return; }
     if (p.airT > 0.08) madLand(m, a);
   }
@@ -2504,7 +2518,7 @@ function madLand(m, prev) {
   const vn = p.vel.x * q.ux + p.vel.y * q.uy + p.vel.z * q.uz;
   if (ph >= -0.5 && h <= MAD.landBand * 0.3 && vn < 0) {                 // down through the top of the rails: landed
     if (-vn > MAD.crashImpact) { p.dead = 'smash'; m.events.push({ type: 'smash' }); return; }
-    p.on = true; p.diveAt = null; p.diving = false; p.s = madWrap(T, s + along);
+    p.on = true; p.diveAt = null; p.diving = false; p.lock = null; p.s = madWrap(T, s + along);
     p.v = p.vel.x * q.fx + p.vel.y * q.fy + p.vel.z * q.fz;               // keeps the speed along the track (either way)
     p.dir = (p.v < 0 ? -1 : 1) * p.nose;                                  // and the car now faces that way along it
     p.lastS = p.s;
@@ -5899,7 +5913,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 10 (deep dives, glide at monster speed, roof bounce)';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 11 (DIVE NOW for seconds, dive locks on and steers onto it)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 
@@ -6093,6 +6107,7 @@ function madEvent(ev) {
   if (ev.type === 'jump') SFX.play('jump');
   else if (ev.type === 'land') { SFX.play(ev.impact > 200 ? 'crack' : 'land'); cam.shake = Math.max(cam.shake, Math.min(0.6, ev.impact / 500)); }
   else if (ev.type === 'bonk') SFX.play('clank');
+  else if (ev.type === 'lock') SFX.play('whoosh');
   else if (ev.type === 'turn') { SFX.play('brake'); madWorld.toast = { text: 'Turned round', until: performance.now() + 1200 }; }
   else if (ev.type === 'spawn') { SFX.play('monster'); madWorld.toast = { text: ev.size === 'big' ? 'A monster TRUCK joined the circuit' : 'A monster car joined the circuit', until: performance.now() + 2000 }; }
   else if (ev.type === 'stomp') {
@@ -6203,7 +6218,7 @@ function syncMadScene() {
     const q = madAt(mad.T, f.s), fr = frameAt(q), d = f.dir || 1;
     m.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f.clone().multiplyScalar(d), fr.up, fr.right.clone().multiplyScalar(d)));
     m.position.set(q.x, q.z, q.y).addScaledVector(fr.up, Math.abs(Math.sin(t * 7 + f.id)) * (f.size === 'big' ? 1.5 : 1));
-    { const pin = m.userData.pin, k = clamp(camera3.position.distanceTo(m.position) / 110, 1, 40), hit = !mad.p.on && mad.p.diveAt && mad.p.diveAt.id === f.id;
+    { const pin = m.userData.pin, k = clamp(camera3.position.distanceTo(m.position) / 110, 1, 40), hit = !mad.p.on && ((mad.p.diveAt && mad.p.diveAt.id === f.id) || mad.p.lock === f.id) && f.id;
       pin.position.copy(m.position); pin.position.y += (f.size === 'big' ? 58 : 34) + 6 * k + 4 * Math.sin(t * 4);
       pin.scale.setScalar(k * (hit ? 1.6 + 0.3 * Math.sin(t * 12) : 1)); pin.rotation.y = t * 2;
       pin.material = hit ? madWorld.pinHit : f.size === 'big' ? madWorld.pinBig : madWorld.pinSmall;
@@ -6292,8 +6307,8 @@ function drawMadHud() {
     ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'center'; ctx.fillText(toast.text, W / 2, 89);
   }
   // gliding above a monster car: a dive now would smash it (its marker turns green): say so, big
-  if (p.diveAt && !p.on && state === 'running') {
-    const k = 1 + 0.06 * Math.sin(performance.now() / 70), text = coarse ? 'DIVE NOW (hold Dive): smash it!' : 'DIVE NOW (hold ↑): smash it!';
+  if ((p.diveAt || p.lock) && !p.on && state === 'running') {
+    const k = 1 + 0.06 * Math.sin(performance.now() / 70), text = p.lock ? 'LOCKED ON: keep diving!' : coarse ? 'DIVE NOW (hold Dive): smash it!' : 'DIVE NOW (hold ↑): smash it!';
     ctx.save(); ctx.translate(W / 2, H * 0.34); ctx.scale(k, k);
     ctx.font = '700 26px Fredoka, system-ui, sans-serif';
     const tw = ctx.measureText(text).width + 40;

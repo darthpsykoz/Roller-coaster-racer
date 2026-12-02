@@ -174,7 +174,7 @@ wrapper that shows that file offline.
   loses, determinism).
 
 - **Roller Madness** (fourth mode on the main menu, test branch `madness`; core: `MAD`, `madTrack`,
-  `madLoop`, `newMadness`, `madStep`, `madAirMove`, `madDraft`, `madDiveTarget`, `madLand`, `madFoes`;
+  `madLoop`, `newMadness`, `madStep`, `madAirMove`, `madDraft`, `madDiveTarget`, `madHome`, `madLand`, `madFoes`;
   browser: `showMadReady`, `buildMadWorld`, `syncMadScene`, `madCamera`, `drawMadHud`; version label
   `MAD_VERSION`, bump it with each change): one giant closed circuit (`madTrack`, built once,
   `MAD_TRACK`), no finish, survive for points (1 per second, 100 per small and 300 per big monster car
@@ -215,10 +215,15 @@ wrapper that shows that file offline.
   by coming down on them falling fast enough (vertical speed ≥ `stompV`: small 90, big 95, i.e. a dive),
   which counts as wide as a landing; gliding down onto a roof too slowly bounces you up (`bounce`); any
   other touch loses; after a smash you're put back on the rails
-  where it was, riding on. **DIVE NOW:** every 6 steps in the air the core checks whether a dive now
-  would come down on one (`madDiveTarget` flies the dive ahead, keeping your current lean: it reaches
-  a monster car's top near it, fast enough, before touching any other track; `p.diveAt`): the HUD shows a big green DIVE NOW and that monster
-  car's marker turns green. Each new monster car comes with an alert and a growl. Every monster car has
+  where it was, riding on. **DIVE NOW and lock-on:** every 6 steps in the air the core looks for a monster
+  car you can dive on (`madDiveTarget`, `p.diveAt`): its roof at least 15 under you, within `MAD.lock`
+  reach (`base` + `k` × your height over it, up to `max`) and roughly ahead (`cone`); the HUD shows a big
+  green DIVE NOW and that car's marker turns green (it stays up for seconds while you glide towards one:
+  an earlier version only showed it when the dive's exact path hit the car, which flashed for ~100 ms
+  and the user got no kills in 10 minutes). Diving while it shows locks on (`p.lock`, event 'lock',
+  whoosh; HUD 'LOCKED ON') and the dive steers to where the car will be when you get down to it
+  (`madHome`, `steer`, up to `maxSpeed`); letting go of dive drops the lock. A miss just lands you on
+  the track. Each new monster car comes with an alert and a growl. Every monster car has
   a marker over it that shows through everything and keeps its size on screen (red; dark red for trucks;
   green for DIVE NOW; hidden when it's right next to you). Camera: chase view, higher and further back
   while gliding so you see the wing.
@@ -235,7 +240,8 @@ wrapper that shows that file offline.
   lifts you, the ground ends the run, a glide from each big hill lands on track; a loop-top jump and dive
   lands backwards and the motor then drives you round that way; diving from a loop top smashes small
   ones and trucks, hopping into a truck loses, catching a small one up and hopping it, DIVE NOW shows
-  over a truck below and the dive smashes it, you're faster than them, running into one loses, all go
+  over a truck below (≥ 80% of spots) and the locked-on dive smashes it (≥ 85%), DIVE NOW stays up for
+  ~2 s while gliding towards one, you're faster than them, running into one loses, all go
   the same way, determinism; its test `pilot` turns to fly along the track below it).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
