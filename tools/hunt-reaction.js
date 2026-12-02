@@ -93,16 +93,18 @@ for (let level = 1; level <= HUNT.levels.length; level++) {
   const rs = [1, 2, 3, 4, 5].slice(0, TRIES).map(seed => play(level, seed));
   console.log(`  ${level} ${HUNT.levels[level - 1].padEnd(9)} ${rs.filter(r => r.won).length}/${TRIES} won  lost ♥ ${rs.map(r => r.won ? r.max - r.hearts : 'X').join(',')}   ` + rs.map(fmt).join(' | '));
 }
-for (const [name, pick] of [['takes Life when below half its hearts, else Gun', (c) => c.hearts < G.huntMaxHearts(c.life) / 2 ? 'life' : 'gun'], ['alternates Gun, Life, Gun…', (c) => c.gun <= c.life ? 'gun' : 'life'], ['always Gun', () => 'gun'], ['always Life', () => 'life']]) {
-  console.log(`\nCampaign, ${name} (${TRIES} tries):`);
+// Campaigns: every level starts with full health; a lost level is tried again (up to 3 tries, upgrades kept)
+for (const [name, pick] of [['takes Life after a level that cost over half its hearts, else Gun', (c, r) => r.hearts < r.max / 2 ? 'life' : 'gun'], ['alternates Gun, Life, Gun…', (c) => c.gun <= c.life ? 'gun' : 'life'], ['always Gun', () => 'gun'], ['always Life', () => 'life']]) {
+  console.log(`\nCampaign, ${name} (${TRIES} tries; each level up to 3 tries, full health each time):`);
   for (const seed of [1, 2, 3, 4, 5].slice(0, TRIES)) {
-    const c = { gun: 0, life: 0, hearts: G.huntMaxHearts(0) }, log = [];
-    for (let level = 1; level <= HUNT.levels.length; level++) {
-      const r = play(level, seed * 100 + level, c);
-      log.push(`${level}:${r.won ? `${r.hearts}/${r.max}♥` : r.boss !== null ? `LOST at boss (${r.boss}% left)` : `LOST ${r.kills}/${r.quota}`}`);
-      if (!r.won) break;
-      c.hearts = r.hearts;
-      if (pick(c) === 'life') { c.life++; c.hearts = G.huntMaxHearts(c.life); } else c.gun++;
+    const c = { gun: 0, life: 0 }, log = [];
+    let done = true;
+    for (let level = 1; level <= HUNT.levels.length && done; level++) {
+      let r = null, n = 0;
+      while (n < 3 && !(r && r.won)) { n++; r = play(level, seed * 100 + level + 1000 * n, c); }
+      log.push(`${level}:${r.won ? `${r.hearts}/${r.max}♥${n > 1 ? ` (try ${n})` : ''}` : 'LOST 3 times'}`);
+      if (!r.won) { done = false; break; }
+      if (pick(c, r) === 'life') c.life++; else c.gun++;
     }
     console.log(`  try ${seed}: ` + log.join('  ') + `   (Gun ${c.gun}, Life ${c.life})`);
   }

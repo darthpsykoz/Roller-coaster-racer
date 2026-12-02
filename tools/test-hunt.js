@@ -152,15 +152,15 @@ for (const level of [1, 2, 4]) {
   ok(l2.maxHearts === 9 && l2.hearts === 9, `Life lvl 2: ${l2.hearts}/${l2.maxHearts} hearts`);
   const carry = G.newHunt(1, 2, { life: 1, hearts: 3 }).hunt;
   ok(carry.hearts === 3 && carry.maxHearts === 7, 'campaign: hearts carried into the next level'); }
-// a whole campaign: hearts carry over; after each level take Life when below half, else Gun
-{ const c = { gun: 0, life: 0, hearts: G.huntMaxHearts(0) }, log = [];
+// a whole campaign: full health each level; after each level take Life when below half, else Gun
+{ const c = { gun: 0, life: 0 }, log = [];   // every level starts with full health
   let done = 0;
   for (let level = 1; level <= HUNT.levels.length; level++) {
     const r = play(level, 100 + level, true, 900, 'perfect', c);
     log.push(`L${level}:${r.won ? 'won' : 'LOST'} ♥${r.hearts}/${r.maxHearts}`);
     if (!r.won) break;
-    done = level; c.hearts = r.hearts;
-    if (c.hearts < G.huntMaxHearts(c.life) / 2) { c.life++; c.hearts = G.huntMaxHearts(c.life); } else c.gun++;
+    done = level;
+    if (r.hearts < r.maxHearts / 2) c.life++; else c.gun++;
   }
   console.log('campaign: ' + log.join('  ') + `  (ends with Gun ${c.gun}, Life ${c.life})`);
   ok(done === HUNT.levels.length, `a perfect player can finish the campaign (got to level ${done})`); }

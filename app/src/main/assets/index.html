@@ -1833,7 +1833,7 @@ const HUNT = {
   foeSpeed: 1.1,                            // all monsters' base speed × this
   fire: 0.11, bulletV: 4000, bulletLife: 0.3,   // fast shots: what's in the crosshair is hit at once
   leadCone: 0.07,                           // a shot aimed within this (rad) of something leads it (aims where it'll be)
-  quota: level => 20 + 10 * level,          // kills before the boss comes
+  quota: level => 20 + 4 * level,           // kills before the boss comes (24 on the plains → 48 in space)
   // track hazards (jump over broken track, brake for falling things) and health packs (jump to grab)
   hazEvery: [0, 11, 10, 9, 8, 7.5, 7],      // seconds between hazards in the monster phase, by level (0 = none)
   bossHazEvery: 4.5,                        // a boss breaks the track or drops something this often (a boss's own hazEvery wins)
@@ -4786,7 +4786,7 @@ const GUIDE = {
     'Red arrows at the edge of the screen point to monsters you can’t see (yellow: things thrown at you).',
     'Brake (↓) when something falls on a red ring. In boss fights also jump (↑) over burning broken track. Jump through the health pack (+2 ♥).',
     'Clear a level’s monsters and its boss comes: find its weak spot (a hint shows). Some throws must be left alone (no-shoot sign).',
-    'Campaign: 7 levels; after each, pick Gun +1 (fires faster) or Life +1 (more hearts). Hard mode for experts.']],
+    'Campaign: 7 levels; each one you beat unlocks the next, which starts with full health. After each, pick Gun +1 (fires faster) or Life +1 (more hearts). Hard mode for experts.']],
   mad: ['Glide\'n\'dive', [
     'Ride one big circuit with real gravity and smash the monster cars.',
     'Jump (↑ / big button) and a glider opens: you sink slowly; Lean turns it. Jump off a cliff top for a long glide. Blue columns are updrafts: fly in to rise.',
@@ -5010,7 +5010,8 @@ function resetRun() {
   runWorld.occ.clear(); runWorld.trk.clear(); runWorld.terrains = [];
   huntClear();
   huntLook.yaw = 0; huntLook.pitch = 0.06; huntLook.drag = null; huntLook.tip0 = null; huntLook.base.set(0, 0, 0);
-  run = huntLevel ? newHunt(randomSeed(), huntLevel, { ...(huntMode === 'campaign' && huntCamp() ? huntCamp() : huntSave.practice), hard: !!huntSave.hard }) : newRun(randomSeed(), runStart);
+  const camp = huntMode === 'campaign' && huntCamp();       // campaign: your upgrades, and every level starts with full health
+  run = huntLevel ? newHunt(randomSeed(), huntLevel, { ...(camp ? { gun: camp.gun, life: camp.life } : huntSave.practice), hard: !!huntSave.hard }) : newRun(randomSeed(), runStart);
   runPress.jump = false;
   elapsed = 0; particles = []; cam.shake = 0;
   syncRunWorld();
@@ -5843,7 +5844,7 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
-const HUNT_VERSION = 'Monster Hunt test 19 (Spider Queen crawls all round you on her web; T-rex sways wider)';   // shown on the start screen, to tell which version you have
+const HUNT_VERSION = 'Monster Hunt test 20 (campaign: levels unlock, full health each level; fewer monsters)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',
@@ -6356,8 +6357,9 @@ const H_px = () => H;
 
 const HUNT_ZONE_TITLE = z => ZONE_NAME[z][0].toUpperCase() + ZONE_NAME[z].slice(1);
 const huntUpText = u => `Gun lvl ${u.gun || 0} · Life lvl ${u.life || 0}`;
-// Monster Hunt screen: Campaign (levels 1-7 in order, hearts carry over, an upgrade after each
-// level, losing ends the campaign) or Practice (any level, upgrades set by hand)
+// Monster Hunt screen: Campaign (levels 1-7 in order, each cleared level unlocks the next and every level
+// starts with full health; an upgrade after each level; losing just means trying that level again) or
+// Practice (any level, upgrades set by hand)
 function showHuntReady() {
   closeGarage();
   mode = 'run';
@@ -6371,7 +6373,7 @@ function showHuntReady() {
   trackNameEl.textContent = 'Monster Hunt';
   const how = coarse ? (gyroAim ? 'Tilt the phone (it keeps turning while tilted) or drag to look round' : 'Drag to look round') : 'Click, then move the mouse to look round';
   const start = () => {
-    if (huntMode === 'campaign' && !huntCamp()) { huntSetCamp({ level: 1, gun: 0, life: 0, hearts: huntMaxHearts(0) }); saveHunt(); huntLevel = 1; }
+    if (huntMode === 'campaign' && !huntCamp()) { huntSetCamp({ level: 1, gun: 0, life: 0 }); saveHunt(); huntLevel = 1; }
     startRun();
   };
   showOverlay('Monster Hunt', `${how}; monsters come from all sides (red arrows). Your gun fires at the crosshair. Brake for falling things, then beat the boss (jump its broken track). More in the Guide.`,
@@ -6396,12 +6398,12 @@ function showHuntReady() {
       if (huntMode === 'campaign') {
         const c = huntCamp();
         if (c) {
-          rows.push(p(`Level ${c.level} of ${HUNT.levels.length}: ${HUNT_ZONE_TITLE(HUNT.levels[c.level - 1])}. ${huntUpText(c)} · ♥ ${c.hearts}/${huntMaxHearts(c.life)}`));
+          rows.push(p(`Level ${c.level} of ${HUNT.levels.length}: ${HUNT_ZONE_TITLE(HUNT.levels[c.level - 1])}, ${HUNT.quota(c.level)} monsters, then the ${HUNT_NAME[HUNT_BOSS[HUNT.levels[c.level - 1]].name]}. ${huntUpText(c)} · ♥ ${huntMaxHearts(c.life)}`));
           const again = document.createElement('button');
           again.className = 'link-btn'; again.textContent = 'Start a new campaign';
           again.addEventListener('click', () => { huntSetCamp(null); saveHunt(); showHuntReady(); });
           rows.push(again);
-        } else rows.push(p(`Levels 1 to ${HUNT.levels.length} in order. Your hearts carry over from level to level. After each level, pick an upgrade: Gun (fires faster) or Life (+${HUNT.lifeStep} hearts and heals you). Lose all your hearts and the campaign is over.` + (huntCampBest() ? ` Furthest: level ${huntCampBest()}.` : '')));
+        } else rows.push(p(`Levels 1 to ${HUNT.levels.length} in order. Beat a level to unlock the next; every level starts with full health. After each level, pick an upgrade: Gun (fires faster) or Life (+${HUNT.lifeStep} hearts). Lose and you try that level again.` + (huntCampBest() ? ` Furthest: level ${huntCampBest()}.` : '')));
       } else {
         const pr = huntSave.practice, lv = [0, 1, 2, 3, 4, 5, 6].map(n => [n, String(n)]);
         rows.push(seg('Level', HUNT.levels.map((z, i) => [i + 1, String(i + 1), !huntOpen(i + 1)]), huntLevel, k => { huntLevel = k; showHuntReady(); }, true));
@@ -6420,11 +6422,9 @@ function showHuntOver() {
   const H = run.hunt, why = `The monsters got you on level ${H.level} after ${H.kills} kills${H.boss ? `, with the ${HUNT_NAME[H.boss.name]} at ${Math.ceil(100 * H.boss.hp / H.boss.maxHp)}% health` : ''}.`;
   if (huntMode === 'campaign' && huntCamp()) {
     const c = huntCamp();
-    huntSetCampBest(Math.max(huntCampBest(), H.level));
-    huntSetCamp(null); saveHunt();
-    showOverlay('Campaign over', `${why} You reached level ${H.level} with ${huntUpText(c)}.`,
-      [{ label: 'New campaign', run: () => { huntSetCamp({ level: 1, gun: 0, life: 0, hearts: huntMaxHearts(0) }); saveHunt(); huntLevel = 1; showHuntReady(); startRun(); } },
-       { label: 'Monster Hunt', run: showHuntReady }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts a new campaign, T goes to the main menu.' });
+    huntSetCampBest(Math.max(huntCampBest(), H.level)); saveHunt();
+    showOverlay('Defeated', `${why} Level ${H.level} stays unlocked: try it again with full health (${huntUpText(c)}).`,
+      [{ label: 'Try again', run: startRun }, { label: 'Monster Hunt', run: showHuntReady }, { label: 'Main menu', run: showTitle }], { hint: 'Enter tries again, T goes to the main menu.' });
     return;
   }
   showOverlay('Defeated', why, [{ label: 'Try again', run: startRun }, { label: 'Monster Hunt', run: showHuntReady }, { label: 'Main menu', run: showTitle }], { hint: 'Enter tries again, T goes to the main menu.' });
@@ -6437,7 +6437,6 @@ function showHuntWin() {
   const beat = `You defeated the ${HUNT_NAME[HUNT_BOSS[H.zone].name]} in ${t.toFixed(1)} s with ${H.hearts} ${H.hearts === 1 ? 'heart' : 'hearts'} left.` + (bossOnly ? ' (Boss-only practice: not counted.)' : isBest ? ' That’s a new best!' : ` Best: ${best.toFixed(1)} s.`);
   if (huntMode === 'campaign' && huntCamp()) {
     const c = huntCamp();
-    c.hearts = H.hearts;
     huntSetCampBest(Math.max(huntCampBest(), L));
     if (!next) {                                             // the whole campaign done
       huntSetCamp(null); saveHunt();
@@ -6450,8 +6449,8 @@ function showHuntWin() {
     const g1 = c.gun + 1, l1 = c.life + 1;
     showOverlay(`Level ${L} cleared!`, `${beat} Pick an upgrade for level ${next} (${HUNT_ZONE_TITLE(HUNT.levels[next - 1])}):`,
       [{ label: `Gun lvl ${g1}: fires ×${(1 + HUNT.gunStep * g1).toFixed(1)}`, run: () => { c.gun = g1; go(); } },
-       { label: `Life lvl ${l1}: ${huntMaxHearts(l1)} hearts, healed`, run: () => { c.life = l1; c.hearts = huntMaxHearts(l1); go(); } }],
-      { hint: `You have ♥ ${c.hearts}/${huntMaxHearts(c.life)}, ${huntUpText(c)}.` });
+       { label: `Life lvl ${l1}: ${huntMaxHearts(l1)} hearts`, run: () => { c.life = l1; go(); } }],
+      { hint: `You have ${huntUpText(c)}. Level ${next} is unlocked and starts with full health.` });
     return;
   }
   saveHunt();

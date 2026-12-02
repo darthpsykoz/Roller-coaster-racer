@@ -152,8 +152,9 @@ wrapper that shows that file offline.
   minutes; it also reports hearts lost by cause): `spawnAvg` per level, `pair` (two at once), `maxAlive`, `foeSpeed`, `speedGrow`,
   `bossHpGrow`, boss `volley` (extra throws at once: the damage a faster gun can't stop, which
   is what makes Life worth taking). Targets (`node tools/hunt-reaction.js 0.35`): levels 1-2 no hearts lost, 3 0-2, 4 about half lost without
-  upgrades, 6-7 need upgrades; campaigns mixing Gun and Life finish ~3 in 4; all-Life finishes, all-Gun doesn't. The test player jumps and brakes perfectly (300 ms late), so real
-  players lose more to hazards, which is damage only Life protects against. After `HUNT.quota(level)` = 20 + 10 × level
+  upgrades, 6-7 need upgrades; the tool's campaigns (full health each level, up to 3 tries per level) get through all 7
+  levels with any upgrade choice, now and then needing a 2nd or 3rd try (the T-rex, space). The test player jumps and brakes perfectly (300 ms late), so real
+  players lose more to hazards, which is damage only Life protects against. After `HUNT.quota(level)` = 20 + 4 × level (test 20, the user's call: 24 → 48, was 20 + 10 × level)
   kills the boss comes in from far ahead and stays `HUNT.bossGap` (420) ahead, swaying well to each side
   (`HUNT.boss.sway` 120, so a camera that never turns can't beat it); the track ahead is rebuilt as the boss's own
   (`runRebuildAhead` returns where, `hunt.arenaCs`; test 18, the user's call: **boss fights twist and loop**:
@@ -197,13 +198,14 @@ wrapper that shows that file offline.
   can't see broken track coming, while a brake needs no exact timing and the HUD warns you); broken track only in
   boss fights, where you face forward), bosses every `HUNT.bossHazEvery` s (alternating
   broken track / their `drop` style); all spaced `HUNT.hazGap`
-  s of riding apart, appearing `HUNT.hazAhead` s ahead. Levels have 20 + 10 × level monsters;
+  s of riding apart, appearing `HUNT.hazAhead` s ahead. Levels have 20 + 4 × level monsters;
   spawns are slow at first and faster near the boss (`HUNT.spawnRamp`).
   **Upgrades and campaign:** Gun lvl g fires (1 + 0.5 g)× as often (`huntFireEvery`); Life lvl l
   gives 5 + 2 l hearts (`huntMaxHearts`). The Monster Hunt screen has **Campaign** (levels 1-7 in
-  order, hearts carry over between levels, after each cleared level pick Gun +1 or Life +1 (which
-  heals to full); losing all hearts ends the campaign; saved as `huntSave.camp` = { level, gun,
-  life, hearts }, furthest level `campBest`) and **Practice** (any level, Gun/Life 0-6 set by hand,
+  order; test 20, the user's call: each cleared level unlocks the next and **every level starts with full health**
+  (`resetRun` passes only the upgrades); after each cleared level pick Gun +1 or Life +1; losing keeps the level
+  unlocked and you try it again (it no longer ends the campaign); saved as `huntSave.camp` = { level, gun, life },
+  furthest level `campBest`) and **Practice** (any level, Gun/Life 0-6 set by hand,
   for testing; **Start at: Monsters / Boss** (`huntSave.practice.bossNow`, `up.bossNow`: the quota already met, so the
   boss comes at once; such runs don't set best times or unlock levels)). `newHunt(seed, level, { gun, life, hearts, bossNow })`. Version label `HUNT_VERSION` on
   that screen (bump it with each change so testers can tell which build they have).
