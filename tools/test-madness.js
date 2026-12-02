@@ -59,7 +59,9 @@ let landBack = null;
     G.madStep(m, { lean: 0, jump, brake: false }, STEP);
     for (const e of m.events.splice(0)) if (e.type === 'land' && jumped && landBack === null) landBack = { back: e.back, s: m.p.s, v: m.p.v };
   }
-  ok(jumped && landBack && landBack.back, `jump at the top of a loop: you land on the track below, going backwards (speed ${landBack && landBack.v.toFixed(0)})`); }
+  ok(jumped && landBack && landBack.back, `jump at the top of a loop: you land on the track below, going backwards (speed ${landBack && landBack.v.toFixed(0)})`);
+  ride(m, 20, {});
+  ok(!m.p.dead && m.p.dir === -1 && m.p.v < -200, `...and then the motor drives you round the circuit that way (speed ${m.p.v.toFixed(0)}, ${m.p.dead || 'alive'})`); }
 
 // a monster car where you'd land: small and big, from the loop top (high) vs a normal jump (low)
 let flatLand = null;
@@ -100,11 +102,26 @@ const overTest = size => {
   return m.p.dead;
 };
 ok(!overTest('small'), 'a small monster car can be jumped over');
+// a small one catching up from behind: ride on and it runs into you; jump as it reaches you and it passes under
+const behindTest = hop => {
+  const m = quiet(G.newMadness(1)); m.p.s = 3700; m.p.lastS = 3700; m.p.v = 250;  // on the big flat left turn
+  m.foes.push({ id: 96, size: 'small', s: 3700 - 160, v: 330, t: 0, dir: 1 });
+  let jumped = false;
+  ride(m, 4, mm => { const f = mm.foes[0], j = hop && !jumped && f && G.madWrap(mm.T, mm.p.s - f.s) < 75; if (j) jumped = true; return { jump: j }; });
+  return { dead: m.p.dead, ahead: m.foes[0] && G.madWrap(m.T, m.foes[0].s - m.p.s) < 3000 };
+};
+{ const a = behindTest(false), b = behindTest(true);
+  ok(a.dead === 'small', 'a small monster car catching up from behind runs into you');
+  ok(!b.dead && b.ahead, 'jump as it reaches you and it passes underneath, then drives on ahead'); }
 ok(overTest('big') === 'big', 'a big monster car can\'t be jumped over');
 { const m = quiet(G.newMadness(1)); m.p.s = 200; m.p.v = 0;
   m.foes.push({ id: 97, size: 'small', s: 260, v: 0, t: 0 });
   ride(m, 2, {}); ok(m.p.dead === 'small', 'running into a monster car on the track: you lose'); }
 
+// a hop on a bend comes back down on the bend (the car keeps turning as the track did)
+{ const m = quiet(G.newMadness(1)); m.p.s = 1700 * MAD.scale + 600; m.p.v = 240; let jumped = false, landed = false;
+  ride(m, 4, mm => { const j = !jumped && mm.p.on; if (j) jumped = true; return { jump: j }; }, mm => { landed = jumped && mm.p.on && mm.time > 0.2; return landed; });
+  ok(landed && !m.p.dead, `a jump on a bend lands back on the track (${m.p.dead || 'landed'})`); }
 // leaning hard off a jump on a big turn: you miss the track and fall to the ground
 { const m = quiet(G.newMadness(1)); m.p.s = 1700 * MAD.scale + 600; m.p.v = 240; let jumped = false;
   ride(m, 8, mm => { const j = !jumped && mm.p.on; if (j) jumped = true; return { jump: j, lean: mm.p.on ? 0 : 1 }; });

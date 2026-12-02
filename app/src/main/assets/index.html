@@ -169,6 +169,7 @@
   body:not([data-mode="run"]) .run-only { display: none; }
   body[data-hunt] #lean-left, body[data-hunt] #lean-right, body[data-hunt] .run-keys, body:not([data-hunt]) .hunt-keys { display: none !important; }
   body[data-hunt] #hud { cursor: none; }
+  body[data-mad] .run-keys, body:not([data-mad]) .mad-keys { display: none !important; }
   .link-btn { background: none; border: none; color: var(--muted); text-decoration: underline; font: inherit; font-size: 14px; cursor: pointer; padding: 4px 0; }
   .pad button.cool { opacity: 0.45; }
   body[data-mode="run"] .pad button { width: 76px; height: 76px; }
@@ -222,6 +223,15 @@
     <span><kbd>↓</kbd> brake</span>
     <span><kbd>V</kbd> seat view</span>
     <span><kbd>R</kbd> new run</span>
+    <span><kbd>T</kbd> main menu</span>
+  </div>
+
+  <div class="keys mad-keys" aria-hidden="true">
+    <span><kbd>↑</kbd> or <kbd>Space</kbd> jump</span>
+    <span><kbd>↓</kbd> hold: brake, then reverse</span>
+    <span><kbd>←</kbd><kbd>→</kbd> steer in the air</span>
+    <span><kbd>V</kbd> seat view</span>
+    <span><kbd>R</kbd> restart</span>
     <span><kbd>T</kbd> main menu</span>
   </div>
 
@@ -2206,8 +2216,8 @@ const MAD = {
   stick: -8,                       // the track lets go when it would have to pull (a little slack for rounding)
   carLen: 24,
   foes: {
-    small: { len: 26, h: 16, stompV: 110, pts: 100 },   // fall ≥ ~90 to beat it; jump (≈40) clears it
-    big: { len: 44, h: 64, stompV: 150, pts: 300 },     // too tall to jump; fall ≥ ~160 to beat it
+    small: { len: 26, h: 16, stompV: 110, pts: 100, v: 290 },   // fall ≥ ~90 to beat it; jump (≈40) clears it
+    big: { len: 44, h: 64, stompV: 150, pts: 300, v: 215 },     // too tall to jump; fall ≥ ~160 to beat it
   },
   spawnEvery: [9, 3.5],            // seconds between monster cars: at the start → after 3 minutes
   scale: 1.6,                      // the course's size
@@ -2298,10 +2308,38 @@ function madTrack() {
     const ta = pointAt(edge, cum[i0]), tb = pointAt(edge, cum[i1]);
     c.kn = ((tb.fx - ta.fx) * c.ux + (tb.fy - ta.fy) * c.uy + (tb.fz - ta.fz) * c.uz) / ds;
   }
-  // a 3D grid of track points, for landings
+  // how fast the track turns left (+) per unit, seen from above (0 where it's steep: loops)
+  for (let i = 0; i < n; i++) {
+    const a = rp[Math.max(0, i - 4)], b = rp[Math.min(n - 1, i + 4)], c = rp[i];
+    const ta = { x: rp[Math.min(n - 1, Math.max(0, i - 3))].x - a.x, y: rp[Math.min(n - 1, Math.max(0, i - 3))].y - a.y };
+    const tb = { x: b.x - rp[Math.min(n - 1, i + 3)].x, y: b.y - rp[Math.min(n - 1, i + 3)].y };
+    const la = Math.hypot(ta.x, ta.y), lb = Math.hypot(tb.x, tb.y);
+    const ds = ((cum[Math.min(n - 1, i + 4)] + cum[Math.min(n - 1, i + 3)]) - (cum[Math.max(0, i - 3)] + cum[Math.max(0, i - 4)])) / 2 || 1;   // between the two segments' middles
+    const steep = Math.abs(b.z - a.z) / (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1);
+    c.kh = steep < 0.7 && la > 0.5 && lb > 0.5 ? clamp(Math.asin(clamp((ta.x * tb.y - ta.y * tb.x) / (la * lb), -1, 1)) / ds, -1 / 150, 1 / 150) : 0;
+    const t = Math.hypot(b.x - a.x, b.y - a.y) || 1; c.tx2 = (b.x - a.x) / t; c.ty2 = (b.y - a.y) / t;
+  }
+  // a 2D grid (seen from above) and a 3D grid of track points, for flying and landings
+  const grid2 = new Map();
+  rp.forEach((p, i) => { const k = `${Math.floor(p.x / 40)},${Math.floor(p.y / 40)}`; (grid2.get(k) || grid2.set(k, []).get(k)).push(i); });
   const grid = new Map(), G = 40;
   rp.forEach((p, i) => { const k = `${Math.floor(p.x / G)},${Math.floor(p.y / G)},${Math.floor(p.z / G)}`; (grid.get(k) || grid.set(k, []).get(k)).push(i); });
-  return { edge, L: edge.length, grid, G };
+  return { edge, L: edge.length, grid, G, grid2 };
+}
+// The track right under a flying car (within r sideways, below it): how it bends there
+function madUnder(T, pos, r) {
+  const cx = Math.floor(pos.x / 40), cy = Math.floor(pos.y / 40);
+  let best = null, bd = r * r;
+  for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) {
+    const list = T.grid2.get(`${i},${j}`);
+    if (list) for (const idx of list) {
+      const q = T.edge.pts[idx];
+      if (q.z > pos.z + 5) continue;
+      const d = (q.x - pos.x) ** 2 + (q.y - pos.y) ** 2;
+      if (d < bd) { bd = d; best = q; }
+    }
+  }
+  return best && { kh: best.kh, tx: best.tx2, ty: best.ty2 };
 }
 const madWrap = (T, s) => ((s % T.L) + T.L) % T.L;
 const madDiff = (T, a, b) => { let d = madWrap(T, a - b); if (d > T.L / 2) d -= T.L; return d; };   // signed a − b round the circuit
@@ -2313,10 +2351,11 @@ function madKn(T, s) {                     // curvature towards up at s
   return e.pts[lo].kn;
 }
 
+let MAD_TRACK = null;                       // the circuit never changes: built once
 function newMadness(seed) {
-  const T = madTrack();
+  const T = MAD_TRACK || (MAD_TRACK = madTrack());
   const m = { seed, T, rng: mulberry32(seed * 3301 + 17), time: 0, score: 0, kills: 0, foes: [], nextId: 1, spawnT: 5, events: [],
-    p: { on: true, s: T.L - 500, v: 230, pos: null, vel: null, lean: 0, jumpCd: 0, dead: null, airT: 0, lastS: T.L - 500 } };
+    p: { on: true, s: T.L - 500, v: 230, pos: null, vel: null, lean: 0, jumpCd: 0, dead: null, airT: 0, lastS: T.L - 500, dir: 1, nose: 1 } };
   return m;
 }
 // Where the rider is and which way they're going (on the track or flying)
@@ -2336,8 +2375,9 @@ function madStep(m, input, dt) {
   if (p.on) {
     const q = madAt(T, p.s);
     let a = -g * q.fz;                                               // gravity along the track
-    if (input.brake) a += p.v > 5 ? -MAD.brake : (p.v > -MAD.reverseMax ? -MAD.reverse : 0);   // brake, then reverse
-    else if (p.v < MAD.cruise) a += MAD.motor * clamp((MAD.cruise - p.v) / 60, 0, 1) * clamp(1 - 2 * Math.abs(q.fz), 0, 1);   // the motor: only on the flat (gravity rules the loops)
+    const dir = p.dir, fv = p.v * dir;                                // speed the way the car faces
+    if (input.brake) a += dir * (fv > 5 ? -MAD.brake : (fv > -MAD.reverseMax ? -MAD.reverse : 0));   // brake, then reverse
+    else if (fv < MAD.cruise) a += dir * MAD.motor * clamp((MAD.cruise - fv) / 60, 0, 1) * clamp(1 - 2 * Math.abs(q.fz), 0, 1);   // the motor: only on the flat (gravity rules the loops)
     a -= MAD.drag * p.v * Math.abs(p.v);
     p.v += a * dt;
     p.s = madWrap(T, p.s + p.v * dt);
@@ -2347,16 +2387,24 @@ function madStep(m, input, dt) {
     const N = p.v * p.v * madKn(T, p.s) + g * q2.uz;
     const jump = input.jump && p.jumpCd <= 0;
     if (N < MAD.stick || jump) {
-      p.on = false; p.airT = 0;
+      p.on = false; p.airT = 0; p.nose = p.v * p.dir < 0 ? -1 : 1;   // flying nose first (1) or tail first (-1)
       p.pos = { x: q2.x + q2.ux * 0.5, y: q2.y + q2.uy * 0.5, z: q2.z + q2.uz * 0.5 };
       p.vel = { x: q2.fx * p.v, y: q2.fy * p.v, z: q2.fz * p.v };
-      if (jump) { p.vel.x += q2.ux * MAD.jumpV; p.vel.y += q2.uy * MAD.jumpV; p.vel.z += q2.uz * MAD.jumpV; p.jumpCd = MAD.jumpCd; m.events.push({ type: 'jump' }); }
+      // jump: straight up off the flat and banked turns (or a banked jump would throw you sideways), off the rails' top anywhere steeper
+      const ju = q2.uz > 0.5 ? { x: 0, y: 0, z: 1 } : { x: q2.ux, y: q2.uy, z: q2.uz };
+      if (jump) { p.vel.x += ju.x * MAD.jumpV; p.vel.y += ju.y * MAD.jumpV; p.vel.z += ju.z * MAD.jumpV; p.jumpCd = MAD.jumpCd; m.events.push({ type: 'jump' }); }
       else m.events.push({ type: 'detach' });
     }
   } else {
     // flying: gravity, a little sideways steering
     p.airT += dt;
     const v = p.vel, hs = Math.hypot(v.x, v.y) || 1;
+    // over a track, the car turns with its bends (a hop on a bend comes down on the bend); lean to leave it
+    const under = madUnder(T, p.pos, 30);
+    if (under) {
+      const along = v.x * under.tx + v.y * under.ty, yaw = under.kh * along * dt;
+      const c = Math.cos(yaw), sn = Math.sin(yaw), vx = v.x; v.x = vx * c - v.y * sn; v.y = vx * sn + v.y * c;
+    }
     v.x += (v.y / hs) * MAD.airLean * p.lean * dt; v.y += (-v.x / hs) * MAD.airLean * p.lean * dt;
     v.z -= g * dt;
     const a = { ...p.pos };
@@ -2393,6 +2441,7 @@ function madLand(m, prev) {
     if (-vn > MAD.crashImpact) { p.dead = 'smash'; m.events.push({ type: 'smash' }); return; }
     p.on = true; p.s = madWrap(T, s + along);
     p.v = p.vel.x * q.fx + p.vel.y * q.fy + p.vel.z * q.fz;               // keeps the speed along the track (either way)
+    p.dir = (p.v < 0 ? -1 : 1) * p.nose;                                  // and the car now faces that way along it
     p.lastS = p.s;
     m.events.push({ type: 'land', impact: -vn, back: p.v < 0 });
   } else if (ph <= 0.5 && h >= -MAD.landBand && vn > 0) {                 // up into the underside: bounce off it
@@ -2406,17 +2455,20 @@ function madFoes(m, dt) {
   const p = m.p, T = m.T, rng = m.rng;
   const t = Math.min(1, m.time / 180), every = MAD.spawnEvery[0] + (MAD.spawnEvery[1] - MAD.spawnEvery[0]) * t;
   if ((m.spawnT -= dt) <= 0 && m.foes.length < 3 + Math.floor(m.time / 40)) {
-    const big = rng() < 0.15 + 0.35 * t, side = rng() < 0.5 ? -1 : 1;
-    m.foes.push({ id: m.nextId++, size: big ? 'big' : 'small', s: madWrap(T, p.lastS + side * (1400 + rng() * 900)), v: (big ? 140 : 170) + rng() * 70 * (0.5 + t), t: rng() * 6 });
+    // they come up from behind, the way you're going: small ones faster than you (jump as one reaches
+    // you and it passes underneath), big ones about your speed (they close in when loops slow you down)
+    const big = rng() < 0.15 + 0.35 * t, dir = p.on ? (p.v < 0 ? -1 : 1) : 1;
+    const v = big ? MAD.foes.big.v + rng() * 35 + 25 * t : MAD.foes.small.v + rng() * 45 + 30 * t;
+    m.foes.push({ id: m.nextId++, size: big ? 'big' : 'small', s: madWrap(T, p.lastS - dir * (1400 + rng() * 900)), v, t: rng() * 6, dir });
     m.spawnT = every * (0.7 + 0.6 * rng());
   }
   const me = madPlayerPos(m);
   for (const f of m.foes) {
     if (f.dead) continue;
     f.t += dt;
-    const d = madDiff(T, p.lastS, f.s);
-    f.dir = Math.sign(d) || 1;
-    f.s = madWrap(T, f.s + f.dir * Math.min(Math.abs(d), f.v * dt));
+    f.dir = f.dir || 1;
+    f.s = madWrap(T, f.s + f.dir * f.v * dt);
+    if (madDiff(T, f.s, p.lastS) * f.dir > 2500) { f.dead = true; continue; }   // gone on ahead
     const fd = MAD.foes[f.size], q = madAt(T, f.s);
     // touching it?
     const dx = me.x - q.x, dy = me.y - q.y, dz = me.z - q.z;
@@ -2536,6 +2588,7 @@ const SFX = (() => {
     zone: t => [523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.12, 'sine', f, f, 0.9, 0.07)),
     finish: t => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(t + i * 0.11, 'triangle', f, f, i === 5 ? 0.7 : 0.18, 0.12)),
     go: t => tone(t, 'triangle', 880, 880, 0.35, 0.12),
+    land: t => { tone(t, 'sine', 150, 55, 0.22, 0.3); hiss(t, 'lowpass', 1200, 200, 0.18, 0.18, 0.8); },   // wheels back on the rails
     tick: t => tone(t, 'triangle', 523, 523, 0.15, 0.10),
   };
   let last = {};
@@ -2569,6 +2622,7 @@ let lean = 0;
 function setLean(v) { lean = v; }
 function readInput() {
   if (mode === 'run') return readRunInput();
+  if (mode === 'mad') return readMadInput();
   const brake = keys.has('arrowdown') || keys.has('s') || touch.brake;
   return { gas: !brake, brake, tilt: lean };
 }
@@ -2578,11 +2632,11 @@ window.addEventListener('keydown', e => {
   keys.add(key);
   if (e.repeat) return;
   if (state === 'menu' || state === 'building' || state === 'title' || state === 'garage') return;
-  if (mode === 'run') {                          // Coin Run: hold ← → to lean, ↑ / Space jumps
+  if (mode === 'run' || mode === 'mad') {        // Coin Run, Hunt, Madness: hold ← → to lean, ↑ / Space jumps
     if ((key === ' ' || key === 'enter') && !overlay.hidden) { if (e.target.tagName !== 'BUTTON') ovActions.firstChild?.click(); }
     else if (key === 'arrowup' || key === 'w' || key === ' ') runPress.jump = true;
     else if (key === 'arrowdown' || key === 's') runPress.brake = true;
-    else if (key === 'r') startRun();
+    else if (key === 'r') { if (mode === 'mad') startMad(); else startRun(); }
     else if (key === 't' || key === 'escape') showTitle();
     else if (key === 'v') toggleView();
     return;
@@ -2603,13 +2657,18 @@ window.addEventListener('blur', () => { keys.clear(); touch.brake = touch.leanL 
 const pad = $('pad'), leanL = $('lean-left'), leanR = $('lean-right'), brakeBtn = $('brake-btn'), viewBtn = $('view-btn');
 viewBtn.addEventListener('click', e => { toggleView(); viewBtn.blur(); });
 const runBrakeBtn = $('run-brake');
-runBrakeBtn.addEventListener('pointerdown', e => { e.preventDefault(); if (mode === 'run') runPress.brake = true; });
+runBrakeBtn.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (mode === 'run') runPress.brake = true;
+  else if (mode === 'mad') { touch.brake = true; try { runBrakeBtn.setPointerCapture(e.pointerId); } catch (_) {} }   // Madness: hold to brake, then reverse
+});
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) runBrakeBtn.addEventListener(ev, () => { if (mode === 'mad') touch.brake = false; });
 pad.addEventListener('contextmenu', e => e.preventDefault());
 // Maze: Lean buttons toggle. Coin Run: hold to lean; Brake becomes Jump.
 for (const [btn, k, dir] of [[leanL, 'leanL', -1], [leanR, 'leanR', 1]]) {
   btn.addEventListener('pointerdown', e => {
     e.preventDefault();
-    if (mode === 'run') { touch[k] = true; try { btn.setPointerCapture(e.pointerId); } catch (_) {} }
+    if (mode !== 'maze') { touch[k] = true; try { btn.setPointerCapture(e.pointerId); } catch (_) {} }
     else setLean(clamp(lean + dir, -1, 1));           // one step: left <-> straight <-> right; the same side again keeps it
   });
   const off = () => { touch[k] = false; };
@@ -2618,7 +2677,7 @@ for (const [btn, k, dir] of [[leanL, 'leanL', -1], [leanR, 'leanR', 1]]) {
 {
   const on = e => {
     e.preventDefault();
-    if (mode === 'run') { runPress.jump = true; brakeBtn.classList.add('on'); return; }
+    if (mode !== 'maze') { runPress.jump = true; brakeBtn.classList.add('on'); return; }
     touch.brake = true; brakeBtn.classList.add('on'); try { brakeBtn.setPointerCapture(e.pointerId); } catch (_) {}
   };
   const off = () => { touch.brake = false; brakeBtn.classList.remove('on'); };
@@ -2628,12 +2687,17 @@ for (const [btn, k, dir] of [[leanL, 'leanL', -1], [leanR, 'leanR', 1]]) {
   brakeBtn.addEventListener('lostpointercapture', off);
 }
 function syncPad() {
-  const l = mode === 'run' ? touch.leanL : lean === -1, r = mode === 'run' ? touch.leanR : lean === 1;
+  const l = mode !== 'maze' ? touch.leanL : lean === -1, r = mode !== 'maze' ? touch.leanR : lean === 1;
   leanL.classList.toggle('on', l); leanL.setAttribute('aria-pressed', String(l));
   leanR.classList.toggle('on', r); leanR.setAttribute('aria-pressed', String(r));
-  const label = mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : 'Brake';
+  const label = mode === 'mad' ? 'Jump' : mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : 'Brake';
   if (brakeBtn.textContent !== label) brakeBtn.textContent = label;
-  if (mode === 'run' && !runPress.jump && !touch.brake) brakeBtn.classList.remove('on');
+  if (mode !== 'maze' && !runPress.jump && (mode === 'mad' || !touch.brake)) brakeBtn.classList.remove('on');
+  if (mode === 'mad') {
+    const t = mad && mad.p.on && mad.p.v * mad.p.dir < -5 ? 'Reverse' : 'Brake';
+    if (runBrakeBtn.textContent !== t) runBrakeBtn.textContent = t;
+    runBrakeBtn.classList.toggle('on', touch.brake); runBrakeBtn.classList.remove('cool');
+  }
   if (mode === 'run' && run) {
     const cool = run.p.brakeCool, t = cool > 0 ? `${Math.ceil(cool)} s` : 'Brake';
     if (runBrakeBtn.textContent !== t) runBrakeBtn.textContent = t;
@@ -3541,6 +3605,7 @@ function syncSparks(points) {
 
 function syncScene() {
   if (mode === 'run') { syncRunScene(); return; }
+  if (mode === 'mad') { if (mad) syncMadScene(); return; }
   syncSky();
   // tiles of trees and houses beyond the fog are skipped
   const cp = camera3.position, lim = scene.fog.far;
@@ -3657,6 +3722,7 @@ function riderPose() {
            } };
 }
 function updateCamera(dt, snap) {
+  if (mode === 'mad') { if (mad) madCamera(dt, snap); return; }
   const pose = riderPose(), pt = pointAt(pose.e, pose.s), fr = frameAt(pt);
   camF.lerp(fr.f, snap ? 1 : 1 - Math.exp(-dt * 6)).normalize();
   camUp.lerp(fr.up, snap ? 1 : 1 - Math.exp(-dt * 4)).normalize();
@@ -4141,6 +4207,13 @@ function crash(q, now, reason) {
 }
 
 function updateHUD() {
+  if (mode === 'mad') {
+    labTime.textContent = 'Score'; labBest.textContent = 'Best';
+    timeEl.textContent = mad ? String(mad.score) : '0';
+    speedEl.textContent = `${Math.round(mad ? Math.abs(mad.p.on ? mad.p.v : Math.hypot(mad.p.vel.x, mad.p.vel.y, mad.p.vel.z)) * KMH : 0)} km/h`;
+    bestEl.textContent = madBest === null ? '–' : String(madBest);
+    return;
+  }
   if (mode === 'run' && run && run.hunt) {
     labTime.textContent = 'Kills'; labBest.textContent = 'Level';
     timeEl.textContent = `${run.hunt.kills}/${run.hunt.quota}`;
@@ -4164,6 +4237,7 @@ function updateHUD() {
 // One fixed simulation step
 function simStep(input, now) {
   if (mode === 'run') { runSimStep(input, now); return; }
+  if (mode === 'mad') { madSimStep(input, now); return; }
   if (state === 'countdown') {
     countSteps++;
     if (countSteps % 120 === 0 && countSteps < COUNTDOWN_STEPS) SFX.play('tick');
@@ -4239,7 +4313,7 @@ function riderParts(x, z, prof) {
 function leaveRun() {
   if (!runWorld) return;
   disposeRunWorld();
-  run = null;
+  run = null; mad = null; madWorld = null;
   if (world3) world3.group.visible = true;
   mountains.material.color.setScalar(1); mountains.visible = true;
   readColors(); applyFog();               // back to the normal sky, fog, light and reflections
@@ -4248,7 +4322,7 @@ function showTitle() {
   leaveRun();
   closeGarage();
   mode = 'maze'; huntLevel = null;
-  document.body.dataset.mode = mode; delete document.body.dataset.hunt;
+  document.body.dataset.mode = mode; delete document.body.dataset.hunt; delete document.body.dataset.mad;
   state = 'title';
   if (track) updateTrackName();
   countEl.textContent = '';
@@ -4268,6 +4342,7 @@ function showTitle() {
       card('Maze', 'Find your way through one-way loops to the finish. 15 levels and random mazes.', () => { mode = 'maze'; showMenu(); }),
       card('Coin Run', `An endless ride through plains, caves, sea, volcano, mountains, space and a sky city: grab coins to go faster, jump, lean and brake past obstacles.${loadRecord(RUN_BEST_KEY) ? ` Best: ${loadRecord(RUN_BEST_KEY)}` : ''}`, showRunReady),
       card('Monster Hunt', `Ride and shoot: aim at the monsters coming at you, then beat each zone’s boss. ${HUNT.levels.length} levels.${huntSave.cleared ? ` Cleared: ${huntSave.cleared}` : ''}`, () => showHuntReady()),
+      card('Roller Madness', `One giant circuit with real gravity: jump from loop tops onto the track below, hop between tracks, and smash the monster cars chasing you by dropping on them.${madBest !== null ? ` Best: ${madBest}` : ''}`, showMadReady),
       card('Customize', 'Your coaster: size and colour. Your rider: boy or girl, clothes colour.', showGarage));
     const sound = document.createElement('div');
     sound.className = 'seg-row';
@@ -4574,7 +4649,7 @@ function zoneEnv(zone) {
 }
 // The atmosphere eases towards the zone you're in (about 2 s)
 function applyZoneEnv(dt, snap) {
-  const want = zoneEnv(run.p.piece.zone), cur = runWorld.env, k = snap ? 1 : 1 - Math.exp(-dt * 1.2);
+  const want = zoneEnv(mode === 'mad' ? 'plains' : run.p.piece.zone), cur = runWorld.env, k = snap ? 1 : 1 - Math.exp(-dt * 1.2);
   for (const key of ['top', 'horizon', 'fog', 'ground']) cur[key].lerp(lin(want[key]), k);
   for (const key of ['near', 'far', 'sun', 'hemi', 'mtn', 'cloud', 'refl', 'water', 'head', 'stars', 'groundOn', 'city']) cur[key] += ((want[key] ?? (key === 'groundOn' ? 1 : 0)) - cur[key]) * k;
   const u = skyMat.uniforms;
@@ -5741,6 +5816,317 @@ function showHuntWin() {
     { hint: 'Enter continues, T goes to the main menu.' });
 }
 
+/* =====================================================================
+   ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
+   monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
+   ===================================================================== */
+const MAD_VERSION = 'Roller Madness test 1';         // shown on the start screen
+const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
+let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
+
+// Monster cars (local frame as the cars: x forward, y up, z sideways). Small: a purple
+// beast on wheels you can jump. Big: a monster truck with spikes, too tall to jump.
+function madFoeGeometry(big) {
+  const eye = (x, y, z, r) => [paint(new THREE.SphereGeometry(r, 12, 10).translate(x, y, z), 0xffffff),
+                                paint(new THREE.SphereGeometry(r * 0.5, 10, 8).translate(x + r * 0.7, y, z), 0x14141c)];
+  const teeth = (x, y, w, n, h) => Array.from({ length: n }, (_, i) =>
+    paint(new THREE.ConeGeometry(h * 0.35, h, 6).rotateZ(Math.PI).translate(x, y, -w / 2 + (i + 0.5) * w / n), 0xfafafa));
+  if (!big) {
+    const parts = [
+      paint(roundBox(26, 4, 12, 1, 0, 5, 0), 0x2a2238),
+      paint(roundBox(22, 8, 11.5, 2.6, -1, 11, 0), 0x6b2fa0),
+      ...eye(8, 14.5, -3, 2.2), ...eye(8, 14.5, 3, 2.2),
+      ...teeth(11.4, 9.2, 9, 5, 2.4),
+      ...[-1, 1].map(sd => paint(new THREE.ConeGeometry(1.2, 5, 8).rotateX(sd * -0.5).translate(2, 17, sd * 4), 0xf4e3c1)),
+    ];
+    for (const x of [-8, 8]) for (const z of [-6.4, 6.4]) parts.push(paint(new THREE.CylinderGeometry(2.6, 2.6, 2.4, 12).rotateX(Math.PI / 2).translate(x, 4, z), 0x1b1b22));
+    return mergeParts(parts);
+  }
+  const parts = [
+    paint(roundBox(40, 6, 18, 1.5, 0, 14, 0), 0x2a2a30),                     // frame
+    paint(roundBox(42, 22, 22, 5, 0, 32, 0), 0xc23b22),                      // body
+    paint(roundBox(18, 12, 20, 4, 6, 48, 0), 0x8e2416),                      // cab / head
+    ...eye(15.5, 50, -5, 3.6), ...eye(15.5, 50, 5, 3.6),
+    ...teeth(21.6, 27, 18, 7, 5),
+  ];
+  for (let i = 0; i < 5; i++) parts.push(paint(new THREE.ConeGeometry(2.4, 9, 8).translate(-14 + i * 6.5, 58.5 - Math.abs(i - 2) * 1.5, 0), 0xf2f2f2));   // spikes on its back
+  for (const x of [-13, 13]) for (const z of [-11.5, 11.5]) {
+    parts.push(paint(new THREE.CylinderGeometry(11, 11, 6, 18).rotateX(Math.PI / 2).translate(x, 11, z), 0x18181c));
+    parts.push(paint(new THREE.CylinderGeometry(4.5, 4.5, 6.4, 10).rotateX(Math.PI / 2).translate(x, 11, z), 0x9aa0aa));
+  }
+  return mergeParts(parts);
+}
+
+// The circuit's rails, ties and pillars, trees round it, and a little map of it
+function buildMadWorld() {
+  const T = mad.T, e = T.edge, g = new THREE.Group(), o = new THREE.Object3D(), m4 = new THREE.Matrix4();
+  const tube = { pos: [], nor: [], idx: [] };
+  addTube(tube, e.pts, -5, 3, 1.5, 8); addTube(tube, e.pts, 5, 3, 1.5, 8); addTube(tube, e.pts, 0, -4, 2.6, 10);
+  const tm = tubeMesh(tube, MAT.rail); tm.castShadow = tm.receiveShadow = true; g.add(tm);
+  const ties = [];
+  for (let s = 4.5; s < e.length; s += 18) ties.push(pointAt(e, s));
+  const tieM = new THREE.InstancedMesh(tieGeometry(), MAT.tie, ties.length);
+  ties.forEach((p, i) => { const fr = frameAt(p); tieM.setMatrixAt(i, m4.makeBasis(fr.f, fr.up, fr.right).setPosition(p.x, p.z, p.y)); });
+  tieM.castShadow = true; g.add(tieM);
+  // pillars from the ground, except where other track is underneath (loops, the crossing)
+  const pil = [];
+  for (let s = 25; s < e.length; s += 50) {
+    const p = pointAt(e, s);
+    if (p.uz < 0.85 || p.z < 14) continue;
+    if (e.pts.some(q => q.z < p.z - 12 && Math.abs(q.x - p.x) < 16 && Math.abs(q.y - p.y) < 16)) continue;
+    pil.push(p);
+  }
+  const pm = new THREE.InstancedMesh(GEO.pillar, MAT.pillar, pil.length), fm = new THREE.InstancedMesh(GEO.footing, MAT.footing, pil.length);
+  pil.forEach((p, i) => {
+    o.position.set(p.x, -2, p.y); o.rotation.set(0, 0, 0); o.scale.set(1.7, p.z - 6.5 + 2, 1.7); o.updateMatrix(); pm.setMatrixAt(i, o.matrix);
+    o.scale.set(1, 1, 1); o.updateMatrix(); fm.setMatrixAt(i, o.matrix);
+  });
+  pm.castShadow = true; g.add(pm, fm);
+  // trees, kept off the track (a 2D grid of where the track is)
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  const near = new Set(), key = (x, y) => `${Math.floor(x / 60)},${Math.floor(y / 60)}`;
+  for (const p of e.pts) {
+    x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) near.add(key(p.x + i * 60, p.y + j * 60));
+  }
+  const rs = mulberry32(4242), n = rich() ? 900 : 380;
+  for (const kind of ['broadleaf', 'conifer']) {
+    const list = [];
+    for (let i = 0; i < n / 2; i++) {
+      const x = x0 - 1500 + rs() * (x1 - x0 + 3000), y = y0 - 1500 + rs() * (y1 - y0 + 3000);
+      if (near.has(key(x, y))) continue;
+      const sc = 0.8 + rs() * 0.9;
+      o.position.set(x, 0, y); o.rotation.set(0, rs() * 6.283, 0); o.scale.set(sc, sc * (0.85 + rs() * 0.4), sc); o.updateMatrix();
+      list.push(o.matrix.clone());
+    }
+    const tm2 = new THREE.InstancedMesh(treeGeometry(kind), MAT.tree, list.length);
+    list.forEach((mt, i) => tm2.setMatrixAt(i, mt));
+    tm2.castShadow = true; g.add(tm2);
+  }
+  runWorld.group.add(g);
+  // the map: the circuit from above, drawn once
+  const mapc = document.createElement('canvas'), sz = 150, k = sz / Math.max(x1 - x0, y1 - y0);
+  mapc.width = mapc.height = Math.round(sz * 2);
+  const mg = mapc.getContext('2d');
+  mg.setTransform(2 * k, 0, 0, 2 * k, -x0 * 2 * k + (sz - (x1 - x0) * k), -y0 * 2 * k + (sz - (y1 - y0) * k));
+  mg.strokeStyle = '#f5c21b'; mg.lineWidth = 3.2 / k; mg.lineJoin = mg.lineCap = 'round';
+  mg.beginPath(); e.pts.forEach((p, i) => i ? mg.lineTo(p.x, p.y) : mg.moveTo(p.x, p.y)); mg.stroke();
+  madWorld = { g, foes: new Map(), geo: { small: madFoeGeometry(false), big: madFoeGeometry(true) },
+               map: { c: mapc, sz, k, x0: x0 - (sz - (x1 - x0) * k) / 2 / k, y0: y0 - (sz - (y1 - y0) * k) / 2 / k },
+               airUp: new THREE.Vector3(0, 1, 0), warned: new Set(), dirView: 1 };
+}
+
+function showMadReady() {
+  closeGarage();
+  mode = 'mad'; huntLevel = null;
+  document.body.dataset.mode = 'run'; document.body.dataset.mad = '1'; delete document.body.dataset.hunt;
+  if (world3) world3.group.visible = false;
+  if (!runWorld) buildRunWorld();
+  resetMad();
+  state = 'ready';
+  trackNameEl.textContent = 'Roller Madness';
+  const keys = coarse
+    ? 'Jump: the big button. Hold Brake to stop, keep holding to drive backwards. In the air, hold a Lean button to steer.'
+    : '↑ or Space jumps. Hold ↓ to brake, keep holding to drive backwards. In the air, hold ← or → to steer.';
+  showOverlay('Roller Madness', `One giant circuit with real gravity: too slow at the top of a loop and you fall off. Jump at a loop top to drop onto the track below (you'll land going the other way), or jump across to a track beside you. Miss the track and you lose. Monster cars chase you: jump over the small ones; the big ones are too tall, so drop on them from the top of a loop (small ones too) to smash them. ${keys}`,
+    [{ label: 'Start', run: startMad }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
+      const best = document.createElement('p');
+      best.className = 'run-best';
+      best.textContent = (madBest !== null ? `Best: ${madBest}. ` : '') + MAD_VERSION;
+      el.replaceChildren(best);
+    } });
+}
+function resetMad() {
+  mad = newMadness(randomSeed());
+  if (!madWorld || !runWorld.group.children.includes(madWorld.g)) buildMadWorld();
+  for (const m of madWorld.foes.values()) runWorld.group.remove(m);
+  madWorld.foes.clear(); madWorld.warned.clear();
+  runPress.jump = false;
+  elapsed = 0; particles = []; cam.shake = 0;
+  applyZoneEnv(0, true);
+  cam.mode = 'follow';
+  updateCamera(0, true);
+}
+function startMad() {
+  if (mode !== 'mad') return;
+  resetMad();
+  overlay.hidden = true;
+  state = 'countdown';
+  countSteps = 0;
+  document.activeElement?.blur();
+}
+function madSimStep(input, now) {
+  if (state === 'countdown') {
+    countSteps++;
+    if (countSteps % 120 === 0 && countSteps < COUNTDOWN_STEPS) SFX.play('tick');
+    if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; SFX.play('go'); }
+    else countEl.textContent = String(Math.ceil(3 - countSteps * STEP));
+  }
+  if (state !== 'running') { runPress.jump = false; return; }
+  elapsed += STEP;
+  madStep(mad, input, STEP);
+  runPress.jump = false;
+  for (const ev of mad.events.splice(0)) madEvent(ev);
+  if (mad.p.dead) {
+    state = 'crashed'; crashTime = now; countEl.textContent = '';
+    SFX.play('crash');
+    const at = madPlayerPos(mad);
+    explode(at.x, at.y, Math.max(4, at.z + 10));
+    cam.shake = 1;
+    if (madBest === null || mad.score > madBest) { madBest = mad.score; try { localStorage.setItem(MAD_BEST_KEY, String(madBest)); } catch (_) {} mad.newBest = true; }
+  }
+}
+function madEvent(ev) {
+  if (ev.type === 'jump') SFX.play('jump');
+  else if (ev.type === 'land') { SFX.play(ev.impact > 200 ? 'crack' : 'land'); cam.shake = Math.max(cam.shake, Math.min(0.6, ev.impact / 500)); }
+  else if (ev.type === 'bonk') SFX.play('clank');
+  else if (ev.type === 'stomp') {
+    SFX.play('smash'); SFX.play('pop');
+    burst(new THREE.Vector3(ev.at.x, ev.at.z + 12, ev.at.y), ev.size === 'big' ? 90 : 50, ['#ffd23f', '#ff7a1a', '#6b2fa0', '#ffffff'], ev.size === 'big' ? 220 : 160);
+    cam.shake = Math.max(cam.shake, ev.size === 'big' ? 0.8 : 0.5);
+    madWorld.toast = { text: ev.size === 'big' ? `Big monster car smashed! +${MAD.foes.big.pts}` : `Monster car smashed! +${MAD.foes.small.pts}`, until: performance.now() + 2000 };
+  }
+}
+function showMadOver() {
+  const why = { fell: 'You missed the track and fell.', smash: 'You landed too hard.',
+                small: 'A small monster car got you. Jump over the small ones, or drop on them from a loop top.',
+                big: 'A big monster car got you. They are too tall to jump: drop on them from the top of a loop.' }[mad.p.dead];
+  const t = Math.floor(mad.time), mmss = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  showOverlay('Game over', `${why} Score ${mad.score} (${mad.kills} monster car${mad.kills === 1 ? '' : 's'} smashed, ${mmss} on the track). ` + (mad.newBest ? 'That’s a new best!' : `Best: ${madBest}.`),
+    [{ label: 'Ride again', run: startMad }, { label: 'Main menu', run: showTitle }], { hint: 'Enter rides again, T goes to the main menu.' });
+}
+function readMadInput() {
+  const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR;
+  return { lean: (l ? -1 : 0) + (r ? 1 : 0), jump: runPress.jump, brake: keys.has('arrowdown') || keys.has('s') || touch.brake };
+}
+
+// Where the car is and how it's turned: on the rails (facing p.dir along them), or flying
+// (nose along its path, slowly turning upright)
+function madCarPose(dt) {
+  const p = mad.p, mw = madWorld;
+  if (p.on) {
+    const q = madAt(mad.T, p.s), fr = frameAt(q);
+    const f = fr.f.clone().multiplyScalar(p.dir), right = fr.right.clone().multiplyScalar(p.dir);
+    mw.airUp.copy(fr.up);
+    return { pos: new THREE.Vector3(q.x, q.z, q.y), f, up: fr.up.clone(), right };
+  }
+  const v = new THREE.Vector3(p.vel.x, p.vel.z, p.vel.y), f = v.lengthSq() > 1 ? v.normalize().multiplyScalar(p.nose) : camF.clone();
+  mw.airUp.lerp(new THREE.Vector3(0, 1, 0), 1 - Math.exp(-dt * 1.2)).normalize();
+  const right = new THREE.Vector3().crossVectors(f, mw.airUp);
+  if (right.lengthSq() < 1e-4) right.set(0, 0, 1);
+  right.normalize();
+  const up = new THREE.Vector3().crossVectors(right, f).normalize();
+  return { pos: new THREE.Vector3(p.pos.x, p.pos.z, p.pos.y), f, up, right };
+}
+function madCamera(dt, snap) {
+  const p = mad.p, pose = madCarPose(dt);
+  // look the way you're going (turns round when you're driving backwards for a while)
+  const fv = p.on ? p.v * p.dir : 1;
+  if (fv < -40) madWorld.dirView = -1; else if (fv > 10) madWorld.dirView = 1;
+  const look = pose.f.clone().multiplyScalar(madWorld.dirView);
+  camF.lerp(look, snap ? 1 : 1 - Math.exp(-dt * (p.on ? 6 : 2.5))).normalize();
+  camUp.lerp(pose.up, snap ? 1 : 1 - Math.exp(-dt * 4)).normalize();
+  const speedF = Math.min(1, Math.abs(p.on ? p.v : Math.hypot(p.vel.x, p.vel.y)) / MAD.cruise);
+  if (cam.view === 'seat') {
+    const eye = pose.pos.clone().addScaledVector(pose.up, 20).addScaledVector(pose.f, 3);
+    camera3.up.copy(camUp); camera3.position.copy(eye);
+    camera3.fov = 72 + 12 * speedF; camera3.updateProjectionMatrix();
+    camera3.lookAt(eye.clone().addScaledVector(camF, 100).addScaledVector(pose.up, -14));
+    return;
+  }
+  let minUp = 1;
+  if (p.on) for (const d of [-40, 0, 40, 80]) minUp = Math.min(minUp, madAt(mad.T, p.s + d * p.dir).uz);
+  cam.near += ((minUp < 0.75 ? 1 : 0) - cam.near) * (snap ? 1 : 1 - Math.exp(-dt * 3));
+  const back = (85 + 40 * speedF) * (1 - cam.near) + 50 * cam.near, high = 46 * (1 - cam.near) + 20 * cam.near;
+  const target = pose.pos.clone().addScaledVector(pose.up, 8);
+  const desired = target.clone().addScaledVector(camF, -back).addScaledVector(camUp, high);
+  cam.pos.lerp(desired, snap ? 1 : 1 - Math.exp(-dt * 7));
+  if (cam.near < 0.5) cam.pos.y = Math.max(cam.pos.y, 6);
+  cam.look.lerp(target.clone().addScaledVector(camF, 70).addScaledVector(camUp, 2), snap ? 1 : 1 - Math.exp(-dt * 8));
+  camera3.up.copy(camUp);
+  camera3.position.copy(cam.pos);
+  if (cam.shake > 0 && !reduceMotion.matches) {
+    camera3.position.x += (Math.random() - 0.5) * cam.shake * 14;
+    camera3.position.y += (Math.random() - 0.5) * cam.shake * 14;
+  }
+  camera3.fov = 62 + 10 * speedF; camera3.updateProjectionMatrix();
+  camera3.lookAt(cam.look);
+}
+function syncMadScene() {
+  syncSky();
+  applyZoneEnv(1 / 60, false);
+  const p = mad.p, pose = madCarPose(0), t = performance.now() / 1000;
+  if (!runWorld.groundAt || Math.hypot(camera3.position.x - runWorld.groundAt.x, camera3.position.z - runWorld.groundAt.y) > 1500) recentreGround(camera3.position.x, camera3.position.z);
+  followSun(pose.pos.x, pose.pos.z, pose.pos.y);
+  const car = runWorld.player;
+  car.g.visible = state !== 'crashed' && cam.view !== 'seat';
+  car.shadow.visible = false;
+  car.g.quaternion.setFromRotationMatrix(tmpM.makeBasis(pose.f, pose.up, pose.right));
+  car.g.position.copy(pose.pos);
+  car.g.translateY(8); car.g.rotateX(p.lean * (p.on ? 0.25 : 0.5)); car.g.translateY(-8);
+  // monster cars: one mesh each, facing the way they drive, bouncing a little
+  const seen = new Set();
+  for (const f of mad.foes) {
+    seen.add(f.id);
+    let m = madWorld.foes.get(f.id);
+    if (!m) { m = new THREE.Mesh(madWorld.geo[f.size], MAT.car); m.castShadow = true; runWorld.group.add(m); madWorld.foes.set(f.id, m); }
+    const q = madAt(mad.T, f.s), fr = frameAt(q), d = f.dir || 1;
+    m.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f.clone().multiplyScalar(d), fr.up, fr.right.clone().multiplyScalar(d)));
+    m.position.set(q.x, q.z, q.y).addScaledVector(fr.up, Math.abs(Math.sin(t * 7 + f.id)) * (f.size === 'big' ? 1.5 : 1));
+    // a growl when one gets close
+    const gap = Math.abs(madDiff(mad.T, f.s, p.lastS));
+    if (state === 'running' && gap < 700 && !madWorld.warned.has(f.id)) { madWorld.warned.add(f.id); SFX.play('monster'); }
+  }
+  for (const [id, m] of madWorld.foes) if (!seen.has(id)) { runWorld.group.remove(m); madWorld.foes.delete(id); }
+  syncSparks(runWorld.sparks);
+}
+
+function drawMadHud() {
+  if (!mad) return;
+  const p = mad.p, x = 12, y = 54;
+  ctx.font = '600 15px Fredoka, system-ui, sans-serif';
+  const t = Math.floor(mad.time), label = `💥 ${mad.kills}   ⏱ ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  const w = Math.max(170, ctx.measureText(label).width + 28);
+  roundRect(x, y, w, 52, 12);
+  ctx.globalAlpha = 0.92; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.strokeStyle = C.edge; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = C.text || '#20263A'; ctx.textAlign = 'left';
+  ctx.fillText(label, x + 14, y + 21);
+  ctx.font = '500 13px Fredoka, system-ui, sans-serif';
+  const fv = p.on ? p.v * p.dir : 0;
+  ctx.fillStyle = !p.on ? '#19a3d6' : fv < -5 ? '#e5484d' : C.muted;
+  ctx.fillText(!p.on ? (coarse ? 'In the air: Lean to steer' : 'In the air: ← → steer') : fv < -5 ? 'Reversing' : 'On the rails', x + 14, y + 41);
+  // the map: the circuit, you (your colour) and the monster cars (red; big ones bigger)
+  const mp = madWorld.map, ms = mp.sz, mx = W - ms - 14, my = 54;
+  roundRect(mx - 6, my - 6, ms + 12, ms + 12, 12);
+  ctx.globalAlpha = 0.8; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.drawImage(mp.c, mx, my, ms, ms);
+  const dot = (px, py, r, col) => { ctx.beginPath(); ctx.arc(mx + (px - mp.x0) * mp.k, my + (py - mp.y0) * mp.k, r, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); };
+  for (const f of mad.foes) { const q = madAt(mad.T, f.s); dot(q.x, q.y, f.size === 'big' ? 5 : 3.5, f.size === 'big' ? '#b3261e' : '#e5484d'); }
+  const me = madPlayerPos(mad);
+  dot(me.x, me.y, 5.5, '#ffffff'); dot(me.x, me.y, 4, profile.color);
+  // the nearest monster car on the track: how far, and what to do about it
+  let near = null;
+  for (const f of mad.foes) { const d = madDiff(mad.T, f.s, p.lastS); if (!near || Math.abs(d) < Math.abs(near.d)) near = { f, d }; }
+  if (near && Math.abs(near.d) < 900 && state === 'running') {
+    const ahead = near.d * (p.dir || 1) > 0, m = Math.round(Math.abs(near.d) * UNIT_M);
+    const text = near.f.size === 'big'
+      ? `BIG monster car ${ahead ? 'ahead' : 'behind'}, ${m} m: drop on it from a loop top`
+      : `Monster car ${ahead ? 'ahead' : 'behind'}, ${m} m: jump over it`;
+    ctx.font = '600 15px Fredoka, system-ui, sans-serif';
+    const bw = ctx.measureText(text).width + 28, bh = 32, bx = (W - bw) / 2, by = H - bh - 14;
+    roundRect(bx, by, bw, bh, bh / 2); ctx.fillStyle = near.f.size === 'big' ? '#b3261e' : '#e5484d'; ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.fillText(text, W / 2, by + 21);
+  }
+  const toast = madWorld.toast;
+  if (toast && performance.now() < toast.until) {
+    ctx.font = '600 16px Fredoka, system-ui, sans-serif';
+    const tw = ctx.measureText(toast.text).width + 32;
+    roundRect((W - tw) / 2, 64, tw, 38, 19); ctx.fillStyle = '#ffd23f'; ctx.fill();
+    ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'center'; ctx.fillText(toast.text, W / 2, 89);
+  }
+}
+
 let last = performance.now(), acc = 0;
 // Dynamic resolution: if frames get slow during a ride, the 3D view renders at a lower
 // resolution (never below 0.75 pixels per CSS pixel) and goes back up when there's room.
@@ -5771,6 +6157,7 @@ function loop(now) {
   if (state === 'running' && now > goUntil && countEl.textContent === 'Go!') countEl.textContent = '';
 
   if (mode === 'run' && state === 'crashed' && overlay.hidden && now - crashTime > 1200) showRunOver();
+  if (mode === 'mad' && state === 'crashed' && overlay.hidden && now - crashTime > 1200) showMadOver();
   if (mode === 'run' && state === 'won' && overlay.hidden && now - crashTime > 2200) showHuntWin();
   if (mode === 'maze' && state === 'crashed' && overlay.hidden && now - crashTime > 1200) {
     const t = elapsed.toFixed(2);
@@ -5790,6 +6177,14 @@ function loop(now) {
   if (garage) renderGarage(frame);
   if (cam.mode === 'map' && mode === 'maze') {
     drawMap(now);
+  } else if (mode === 'mad' && mad) {
+    updateCamera(frame, false);
+    syncScene();
+    renderer.render(scene, camera3);
+    adaptResolution(now);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (state !== 'ready' || overlay.hidden) drawMadHud();
   } else if (mode === 'run' && run) {
     updateCamera(frame, false);
     syncScene();
@@ -5822,7 +6217,7 @@ window.racerBack = () => {
   if (state === 'title') return false;
   if (state === 'building') return true;
   if (state === 'garage') { closeGarage(); showTitle(); return true; }
-  if (mode === 'run' || state === 'menu') { showTitle(); return true; }
+  if (mode === 'run' || mode === 'mad' || state === 'menu') { showTitle(); return true; }
   showMenu();
   return true;
 };

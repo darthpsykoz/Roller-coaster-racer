@@ -173,6 +173,39 @@ wrapper that shows that file offline.
   play clears every level using each boss's mechanic, armour hits never do damage, never shooting
   loses, determinism).
 
+- **Roller Madness** (fourth mode on the main menu, test branch `madness`; core: `MAD`, `madTrack`,
+  `madLoop`, `newMadness`, `madStep`, `madLand`, `madUnder`, `madFoes`; browser: `showMadReady`,
+  `buildMadWorld`, `syncMadScene`, `madCamera`, `drawMadHud`; version label `MAD_VERSION`, bump it
+  with each change): one giant closed circuit (`madTrack`, built once, `MAD_TRACK`), no finish, survive
+  for points (1 per second, 100 per small and 300 per big monster car smashed; best in
+  `rollercoasterracer.madness.best`). The circuit is a figure-8: straight 1 with two vertical loops
+  (`madLoop`: the top is right above the track it starts from, then the loop moves a car's width
+  sideways on the way down, so a jump at the top drops you on the track below), a 270° left turn, a
+  bridge over the crossing, a 630° right spiral; frames are computed per section (one twist over the
+  whole figure-8 left the track rolled everywhere), and straight 1 with its loops gets exact upright /
+  loop-centre frames. **Physics:** gravity along the track (`MAD.g` = maze gravity), a motor up to
+  `MAD.cruise` that only pushes on the flat (gravity rules the loops: too slow at a loop top and the
+  track lets go when it would have to pull, `MAD.stick`, using the curvature `kn`), light drag.
+  Hold Brake: brake, then drive backwards (`reverse`, `reverseMax`). Jump (`jumpV`, straight up off
+  flat or banked track, off the rails' top elsewhere, so at a loop top it throws you down). In the
+  air: ballistic, ← → steer (`airLean`); over a track (within 30 sideways, below you, `madUnder`) the
+  car turns with its bends, so a hop on a bend lands on the bend, but you can lean away onto another
+  track or off it. Landing (`madLand`): onto the top of any rail within `landLat`, keeping the speed
+  along it (either way); the car then faces that way (`p.dir`; `p.nose` = flying nose or tail first)
+  and the motor drives you that way. Too hard (`crashImpact`) breaks the car; from below = bounce;
+  the ground (z < 0) = fell. **Monster cars** (`MAD.foes`) come up from behind the way you're going:
+  small ones faster than you (jump as one reaches you and it passes underneath, then it drives on ahead
+  and is dropped 2500 ahead), big ones (64 tall: can't be jumped) about your speed, closing in when
+  loops slow you; both are smashed only by landing on them falling fast enough (`stompV`, i.e. from a
+  loop top), any other touch loses. Spawns get faster and bigger over 3 minutes (`spawnEvery`).
+  HUD: kills, time, on rails / in the air / reversing, a map of the circuit with you and the monster
+  cars, and a bar for the nearest monster car (how far, behind/ahead, what to do). Phone: Jump (big
+  button), hold Brake (reads Reverse when going backwards), Lean buttons steer in the air.
+  `node tools/test-madness.js` must pass (closed circuit, clearance, loops, hands-off ride, brake →
+  reverse, too slow at a loop top falls off, a loop-top jump lands backwards and the motor then drives
+  you round that way, stomps from a loop top vs a normal jump, jumping small ones (also from behind),
+  big ones can't be jumped, hops on bends land, leaning off a bend falls, determinism).
+
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
 - **Neighbouring loops can be joined:** east/west and north/south by lane-change
@@ -286,6 +319,7 @@ wrapper that shows that file offline.
   reach its aim 0.3 s late; portrait phone view): each level without upgrades, and whole campaigns.
   `HARD=1` for Hard mode, `TRIES=n`, `TUNE='{...}'` to try `HUNT` values without editing the game.
 - `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
+- `tools/test-madness.js`: Roller Madness checks (circuit, physics, jumps and landings, monster cars, determinism).
 - `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule, no
   track through towers). The bot never presses Jump while flying (that lands you).
 
