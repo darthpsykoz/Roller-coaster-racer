@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Roller Coaster Racer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -4459,7 +4460,7 @@ function showTitle() {
       card('Maze', 'Find your way through one-way loops to the finish. 15 levels and random mazes.', () => { mode = 'maze'; showMenu(); }),
       card('Coin Run', `An endless ride through plains, caves, sea, volcano, mountains, space and a sky city: grab coins to go faster, jump, lean and brake past obstacles.${loadRecord(RUN_BEST_KEY) ? ` Best: ${loadRecord(RUN_BEST_KEY)}` : ''}`, showRunReady),
       card('Monster Hunt', `Ride and shoot: aim at the monsters coming at you, then beat each zone’s boss. ${HUNT.levels.length} levels.${huntSave.cleared ? ` Cleared: ${huntSave.cleared}` : ''}`, () => showHuntReady()),
-      card('Roller Madness', `One giant braided circuit with real gravity: hop between its strands, drop from loop tops, and smash the monster cars by landing on them from above.${madBest !== null ? ` Best: ${madBest}` : ''}`, showMadReady),
+      card('Roller Madness', `One giant braided circuit with real gravity: hop between its strands, drop from loop tops, and smash the monster cars by landing on them from above. (${MAD_VERSION.split(' (')[0]})${madBest !== null ? ` Best: ${madBest}` : ''}`, showMadReady),
       card('Customize', 'Your coaster: size and colour. Your rider: boy or girl, clothes colour.', showGarage));
     const sound = document.createElement('div');
     sound.className = 'seg-row';
@@ -5937,7 +5938,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 4 (monster cars all one way, markers, JUMP NOW, loop-top drops aimed, brake turns you round)';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 5 (monster cars all one way, markers, JUMP NOW, loop-top drops aimed, brake turns you round)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 
