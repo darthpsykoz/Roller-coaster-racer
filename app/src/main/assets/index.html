@@ -133,6 +133,89 @@
   .studio img { width: 44px; height: 44px; border-radius: 9px; }
   .privacy-link { display: block; text-align: center; margin-top: 4px; font-size: 12px; color: var(--muted); }
   .hint[hidden], .actions:empty { display: none; }
+  /* main menu: modes 2 across, then small links; Guide pages */
+  .modes { grid-template-columns: 1fr 1fr; }
+  .menu-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .menu-links button { font: 600 13px "Fredoka", system-ui, sans-serif; padding: 5px 14px; border-radius: 999px; cursor: pointer;
+    border: 2px solid var(--panel-edge); background: transparent; color: var(--text); }
+  .guide { font-size: 14px; line-height: 1.4; }
+  .guide ul { margin: 4px 0 0; padding-left: 18px; }
+  .guide li { margin: 3px 0; }
+  .guide a { color: var(--accent); }
+  .lvl strong { white-space: nowrap; }
+  /* phones (and short screens): everything packed to fit without scrolling */
+  @media (max-height: 760px), (max-width: 560px) {
+    .overlay { padding: 8px; }
+    .card { padding: 14px 14px; border-radius: 14px; }
+    .card h2 { font-size: 20px; margin: 0 0 6px; }
+    .card p { font-size: 14px; line-height: 1.4; margin: 0 0 10px; }
+    .card .hint { margin-top: 8px; }
+    .actions { gap: 8px; }
+    .actions button { font-size: 15px; padding: 8px 16px; }
+    .tracks { gap: 7px; }
+    .seg-row { gap: 8px; }
+    .seg-row > span { width: 54px; font-size: 13px; }
+    .seg { gap: 4px; }
+    .seg button { padding: 6px 6px; font-size: 13.5px; }
+    .seg.wrap button { padding: 5px 6px; font-size: 13px; }
+    .mode-card { padding: 9px 11px; }
+    .mode-card strong { font-size: 16px; }
+    .mode-card span { font-size: 12px; line-height: 1.3; }
+    .levels { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+    .lvl:not(.mode-card) { padding: 6px 4px; align-items: center; text-align: center; border-radius: 10px; }
+    .lvl strong { font-size: 14px; }
+    .lvl:not(.mode-card) span:not(.rec) { display: none; }
+    .lvl .rec { font-size: 11px; }
+    .random-row { padding: 7px 9px; gap: 6px 8px; }
+    .random-label { font-size: 14px; }
+    .card canvas.garage-view { height: 130px; }
+    .swatch { width: 28px; height: 28px; }
+    .studio { margin-top: 4px; font-size: 12px; }
+    .studio img { width: 28px; height: 28px; border-radius: 6px; }
+    .guide { font-size: 13px; }
+  }
+  /* while a menu is open the ride buttons are hidden (more room, nothing to press by mistake) */
+  body[data-overlay] .pad { display: none !important; }
+  /* phones on their side: a slim title bar, the ride buttons over the bottom of the view instead of
+     below it, and menus that use the width instead of the height */
+  @media (orientation: landscape) and (max-height: 520px) {
+    header { padding: 3px 12px; }
+    .brand h1 { font-size: 17px; }
+    .brand span { font-size: 12px; }
+    .stats { gap: 14px; }
+    .stat .v { font-size: 15px; }
+    .stat .k { font-size: 10px; }
+    .pad { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; pointer-events: none; padding: 6px 10px 8px; }
+    .pad button { pointer-events: auto; opacity: 0.88; }
+    .overlay { padding: 6px; }
+    .card { max-width: 820px; padding: 10px 14px; }
+    .card h2 { font-size: 17px; margin-bottom: 4px; }
+    .card p { margin-bottom: 6px; }
+    .modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .levels { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+    .tracks { grid-template-columns: 1fr 1fr; column-gap: 14px; }
+    .tracks > .guide, .tracks > .seg.wrap[role="tablist"], .tracks > .modes, .tracks > .menu-links, .tracks > .studio, .tracks > .levels, .tracks > .random-row, .tracks > .run-best { grid-column: 1 / -1; }
+    .card canvas.garage-view { height: 110px; grid-row: span 4; }
+    .actions button { padding: 6px 14px; font-size: 14px; }
+    .seg.wrap { flex-wrap: nowrap; }
+    .seg.wrap button { flex: 1 1 0; min-width: 0; padding: 5px 3px; font-size: 12px; }
+    .lvl:not(.mode-card) { padding: 3px 4px; }
+    .random-row { padding: 5px 8px; }
+    .guide ul { columns: 2; column-gap: 22px; }
+    .guide li { break-inside: avoid; }
+  }
+  /* very short screens (small phones): a notch smaller still */
+  @media (max-height: 600px) and (orientation: portrait), (max-height: 400px) {
+    .guide { font-size: 12px; line-height: 1.3; }
+    .guide li { margin: 2px 0; }
+    .seg button, .seg.wrap button { padding: 4px 4px; font-size: 12px; }
+    .card canvas.garage-view { height: 96px; }
+    .swatch { width: 24px; height: 24px; }
+    .lvl:not(.mode-card) { padding: 2px 3px; }
+    .lvl:not(.mode-card) strong { font-size: 13px; }
+    .card p { font-size: 13px; }
+    .run-best { font-size: 12px; }
+  }
 
   .view-btn {
     position: absolute; left: 12px; top: 12px; z-index: 2; padding: 6px 14px; border-radius: 999px; cursor: pointer;
@@ -2706,6 +2789,8 @@ const overlay = $('overlay'), ovTitle = $('ov-title'), ovText = $('ov-text'), ov
 const labTime = $('lab-time'), labBest = $('lab-best');
 const countEl = $('count'), timeEl = $('time'), speedEl = $('speed'), bestEl = $('best'), trackNameEl = $('track-name');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+// the ride buttons hide while a menu is open (body[data-overlay])
+new MutationObserver(() => { if (overlay.hidden) delete document.body.dataset.overlay; else document.body.dataset.overlay = '1'; }).observe(overlay, { attributes: true, attributeFilter: ['hidden'] });
 const coarse = window.matchMedia('(pointer: coarse)').matches;
 
 /* ----- Sound: synthesised with Web Audio (no sound files, works offline) -----
@@ -4263,7 +4348,7 @@ const randomSeed = () => 1 + Math.floor(Math.random() * 99999);   // menu only, 
 let randomLevel = 1;                  // difficulty picked for random mazes
 
 const controlsText = coarse
-  ? 'You speed up on your own; hold Brake to slow down (without traffic, keep holding to reverse back the way you came). Tap a Lean button (or tilt the phone, see Settings) to take the left or right branch at the switches ahead (the blue hoop marks the next one, the glowing blue path shows where you’ll go); each tap moves one step (left, straight, right) and your choice stays until you change it. Red diamonds mark merges where trains may be crossing. Tap the minimap for the full map.'
+  ? 'Lean picks your way at the switches ahead (blue hoop = next one); hold Brake to slow (no traffic: keep holding to reverse). More in the Guide.'
   : 'You speed up on your own; hold ↓ to brake (without traffic, keep holding to reverse back the way you came). Tap ← or → to take the left or right branch at the switches ahead (the blue hoop marks the next one, the glowing blue path shows where you’ll go); each press moves one step (left, straight, right) and your choice stays until you change it; ↑ goes straight. Red diamonds mark merges where trains may be crossing. M shows the full map.';
 const levelName = () => randomMaze ? `Random maze, difficulty ${mazeLevel}` : `Level ${mazeLevel}`;
 const levelInfo = () => `${mazeLevel * LOOPS_PER_LEVEL} loops, ${maze3D ? `${track ? track.layers : ''} floors`.trim() : 'flat'}, ${traffic ? 'with traffic' : 'no traffic'}`;
@@ -4285,6 +4370,7 @@ function showOverlay(title, text, actions, opts = {}) {
   ovHint.textContent = opts.hint || '';
   ovHint.hidden = coarse || !opts.hint;
   overlay.hidden = false;
+  document.body.dataset.overlay = '1';
   ((opts.menu || opts.custom) && ovTracks.querySelector('.lvl') || ovActions.firstChild)?.focus({ preventScroll: true });
 }
 
@@ -4312,9 +4398,9 @@ function renderMenu() {
     b.className = 'lvl';
     const rec = loadRecord(recordKey(L, maze3D, fixedSeed(L, maze3D), traffic));
     b.innerHTML = '<strong></strong><span></span><span class="rec"></span>';
-    b.children[0].textContent = `Level ${L}`;
+    b.children[0].textContent = coarse ? `${L}` : `Level ${L}`;
     b.children[1].textContent = `${L * LOOPS_PER_LEVEL} loops`;
-    b.children[2].textContent = rec === null ? 'No time yet' : `Best ${rec.toFixed(2)} s`;
+    b.children[2].textContent = rec === null ? (coarse ? '–' : 'No time yet') : coarse ? `${rec.toFixed(1)} s` : `Best ${rec.toFixed(2)} s`;
     b.addEventListener('click', () => openLevel(L));
     grid.appendChild(b);
   }
@@ -4359,7 +4445,7 @@ function showMenu() {
   state = 'menu';
   countEl.textContent = '';
   cam.mode = 'follow';
-  showOverlay('Choose a level', 'Each level is a maze of one-way loops. Find a way from your start loop to the finish.', [{ label: 'Main menu', run: showTitle, cls: 'secondary' }], { menu: true });
+  showOverlay('Choose a level', coarse ? '' : 'Each level is a maze of one-way loops. Find a way from your start loop to the finish.', [{ label: 'Main menu', run: showTitle, cls: 'secondary' }], { menu: true });
 }
 
 // Building a big maze can take a second, so say so first
@@ -4585,12 +4671,90 @@ function showTitle() {
     const grid = document.createElement('div');
     grid.className = 'modes';
     grid.append(
-      card('Maze', 'Find your way through one-way loops to the finish. 15 levels and random mazes.', () => { mode = 'maze'; showMenu(); }),
-      card('Coin Run', `An endless ride through plains, caves, sea, volcano, mountains, space and a sky city: grab coins to go faster, jump, lean and brake past obstacles.${loadRecord(RUN_BEST_KEY) ? ` Best: ${loadRecord(RUN_BEST_KEY)}` : ''}`, showRunReady),
-      card('Monster Hunt', `Ride and shoot: aim at the monsters coming at you, then beat each zone’s boss. ${HUNT.levels.length} levels.${huntSave.cleared ? ` Cleared: ${huntSave.cleared}` : ''}`, () => showHuntReady()),
-      card('Roller Madness', `Ride, jump off cliffs, glide and dive on the monster cars to smash them. Campaign through 7 areas, or free ride. (${MAD_VERSION.split(' (')[0]})${madSave.cleared ? ` Cleared: ${madSave.cleared}` : ''}`, showMadReady),
-      card('Settings', 'Graphics, sky, sound, camera view, and your coaster and rider.', showSettings));
-    el.replaceChildren(grid, studio());
+      card('Maze', 'Find your way through one-way loops to the finish. 15 levels + random mazes.', () => { mode = 'maze'; showMenu(); }),
+      card('Coin Run', `Endless ride through 7 zones: grab coins, dodge and jump.${loadRecord(RUN_BEST_KEY) ? ` Best ${loadRecord(RUN_BEST_KEY)}` : ''}`, showRunReady),
+      card('Monster Hunt', `Ride and shoot the monsters, then beat each zone’s boss.${huntSave.cleared ? ` Cleared ${huntSave.cleared}/${HUNT.levels.length}` : ''}`, () => showHuntReady()),
+      card('Roller Madness', `Jump off cliffs, glide, dive and smash monster cars.${madSave.cleared ? ` Cleared ${madSave.cleared}/${MAD.zones.length}` : ''}`, showMadReady));
+    const links = document.createElement('div');
+    links.className = 'menu-links';
+    for (const [label, run] of [['Settings', showSettings], ['Guide', () => showGuide()], ['About', showAbout]]) {
+      const b = document.createElement('button'); b.textContent = label; b.addEventListener('click', run); links.appendChild(b);
+    }
+    el.replaceChildren(grid, links, studio());
+  } });
+}
+
+/* ----- Guide: how each mode works, its buttons and mechanics; About: the studio and credits ----- */
+const GUIDE = {
+  maze: ['Maze', [
+    'A maze of one-way looping tracks: find a route from your start loop to the finish.',
+    'You speed up on your own. Hold Brake (↓) to slow down; with traffic off, keep holding to reverse back the way you came.',
+    'Lean (◀ ▶ or ← →) picks your way at every switch ahead: left, straight or right. It stays until you change it. The blue hoop marks the next switch.',
+    'Gravity is real: too slow upside down in a loop and you fall off; stall on a steep climb and you crash.',
+    'Traffic: coaster trains run round their own loops. Red diamonds mark merges: wait for a gap.',
+    '15 fixed levels (best times saved), plus random mazes at any difficulty. 2D or 3D (stacked floors with ramps).']],
+  run: ['Coin Run', [
+    'An endless ride: grab coins (10 points each). Points make you faster; one hit ends the run.',
+    'Hold Lean (◀ ▶) to lean: reach coins at the side and lean away from beams. Your last lean picks the branch at a split; one branch is always blocked.',
+    'Jump (↑ or the big button) over blocks and critters. Brake (↓) when something starts to fall on a red ring, so it lands before you.',
+    'Gift boxes: Puncher (smash obstacles), Shooter, Jackpot (+500) or Fairy (Jump flies and lands).',
+    'Zones change every 100 coins: plains, cave, sea, volcano, then any of the 7.']],
+  hunt: ['Monster Hunt', [
+    'Ride and shoot. Point (mouse, or touch and drag) where to shoot: your gun fires on its own and locks onto monsters near your aim.',
+    'Jump (↑) over burning broken track, brake (↓) when something falls on a red ring, jump through the health pack (+2 ♥).',
+    'Clear a level’s monsters and its boss comes: find its weak spot (a hint shows). Some throws must be left alone (no-shoot sign).',
+    'Campaign: 7 levels; after each, pick Gun +1 (fires faster) or Life +1 (more hearts). Hard mode for experts.']],
+  mad: ['Roller Madness', [
+    'Ride one big circuit with real gravity and smash the monster cars.',
+    'Jump (↑ / big button) and a glider opens: you sink slowly; Lean turns it. Jump off a cliff top for a long glide. Blue columns are updrafts: fly in to rise.',
+    'When DIVE NOW shows, hold Jump to dive: you lock on and smash the monster car below. You must be flying along with it.',
+    'On the track, hop the small cars; trucks are too tall. Hit the ground, a truck or an obstacle and you lose.',
+    'Hold Brake to stop and turn round. Campaign: 7 areas, smash them all to clear one. Free ride: they keep coming.']],
+  controls: ['Controls', [
+    'Phone: the buttons at the bottom (Lean ◀ ▶, Brake, Jump). In Settings, Steering: Tilt phone lets you turn the phone like a wheel to lean.',
+    'Keyboard: ← → lean, ↑ / Space jump, ↓ brake, V seat view, R restart, T main menu, M full map (maze), Enter starts.',
+    'Settings: graphics (lower it if the game is slow), day or night sky, sound, camera, and your coaster’s colours (Customize).']],
+};
+function showGuide(tab = 'maze') {
+  leaveRun(); closeGarage();
+  mode = 'maze'; huntLevel = null;
+  document.body.dataset.mode = mode; delete document.body.dataset.hunt; delete document.body.dataset.mad;
+  state = 'settings';
+  showOverlay('Guide', '', [{ label: 'Back', run: showTitle }], { custom: el => {
+    const row = document.createElement('div');
+    row.className = 'seg wrap'; row.setAttribute('role', 'tablist');
+    for (const [k, [name]] of Object.entries(GUIDE)) {
+      const b = document.createElement('button');
+      b.textContent = name; b.setAttribute('aria-pressed', String(k === tab));
+      b.addEventListener('click', () => showGuide(k));
+      row.appendChild(b);
+    }
+    const body = document.createElement('div');
+    body.className = 'guide';
+    const ul = document.createElement('ul');
+    for (const t of GUIDE[tab][1]) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); }
+    body.appendChild(ul);
+    el.replaceChildren(row, body);
+  } });
+}
+const FEEDBACK_URL = 'https://github.com/darthpsykoz/Roller-coaster-racer/issues';
+function showAbout() {
+  leaveRun(); closeGarage();
+  mode = 'maze'; huntLevel = null;
+  document.body.dataset.mode = mode; delete document.body.dataset.hunt; delete document.body.dataset.mad;
+  state = 'settings';
+  showOverlay('About', '', [{ label: 'Back', run: showTitle }], { custom: el => {
+    const body = document.createElement('div');
+    body.className = 'guide';
+    body.innerHTML = '<p><strong>Roller Coaster Racer</strong>, a game by <strong>Vin or Lose Games</strong>.</p>' +
+      '<p>Created and designed by <strong>Vineeth Varma</strong>. Coded by <strong>Claude</strong> (Anthropic).</p>' +
+      '<p>Ideas, bugs or feedback? Tell us on GitHub: <a target="_blank" rel="noopener"></a></p>' +
+      '<p><a class="pp" target="_blank" rel="noopener">Privacy policy</a></p>';
+    const a = body.querySelector('a:not(.pp)'); a.href = FEEDBACK_URL; a.textContent = 'github.com/darthpsykoz/Roller-coaster-racer';
+    body.querySelector('a.pp').href = PRIVACY_URL;
+    for (const p of body.querySelectorAll('p')) p.style.margin = '0 0 8px';
+    const logo = studio(); logo.querySelector('.privacy-link')?.remove();
+    el.replaceChildren(body, logo);
   } });
 }
 
@@ -4730,7 +4894,7 @@ function showRunReady() {
     ? 'Hold a Lean button to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. Tap Jump to hop blocks, critters and coins in the air, Brake to slow down.'
     : 'Hold ← or → to lean (grab coins at the side, dodge beams); the last way you leaned picks the branch at the next split. ↑ or Space jumps over blocks, critters and to reach coins in the air; ↓ brakes.';
   runBest = loadRecord(runBestKey());
-  showOverlay('Coin Run', `Points make you faster (10 per coin, 1 per second). One branch of every split is blocked. Gift boxes hold a power: Puncher (smash obstacles), Shooter (shoots monsters), Jackpot (+500 points) or Fairy (fly). The zone changes every ${RUN.zoneCoins} coins; where a ring marks the track, something falls or rolls in: brake (3 s cooldown) when it starts, to let it land first. ${keys}`,
+  showOverlay('Coin Run', `Grab coins to go faster; one hit ends the run. Lean for coins and beams, jump blocks and critters, brake when something falls. More in the Guide.`,
     [{ label: 'Start run', run: startRun }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
       const row = document.createElement('div');
       row.className = 'seg-row';
@@ -6001,7 +6165,7 @@ function showHuntReady() {
     if (huntMode === 'campaign' && !huntCamp()) { huntSetCamp({ level: 1, gun: 0, life: 0, hearts: huntMaxHearts(0) }); saveHunt(); huntLevel = 1; }
     startRun();
   };
-  showOverlay('Monster Hunt', `Monsters come at you down the track and through the air. ${how}: your gun fires on its own, and it locks onto monsters near your aim. Jump (Space / ↑) over broken track (yellow), brake (↓) when something falls on a red ring, and jump for health packs (+2 ♥). Clear the level’s monsters and its boss comes out: find its weak spot.`,
+  showOverlay('Monster Hunt', `${how}: your gun fires on its own. Jump broken track, brake for falling things, then beat the boss. More in the Guide.`,
     [{ label: huntMode === 'campaign' && huntCamp() ? 'Continue' : 'Start', run: start }, { label: 'Main menu', run: showTitle }],
     { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
       const seg = (label, items, cur, pick, wrap) => {
@@ -6090,7 +6254,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 16 (tilt steers only; jump / brake on buttons)';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 17 (menus fit the screen, Guide, About)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 // Progress: campaign levels cleared, best time per level, best free-ride score per area
@@ -6274,9 +6438,9 @@ function showMadReady() {
     ? 'Jump: the big button (hold it in the air to dive). Hold Brake to stop and turn round. In the air, Lean turns the glider.'
     : '↑ or Space jumps (hold it in the air to dive). Hold ↓ to stop and turn round. In the air, ← → turn the glider.';
   const what = madMode === 'camp'
-    ? `Level ${madLevel}: ${MAD_ZONE_LABEL[MAD.zones[madLevel - 1]]}. Smash all ${2 + madLevel} monster cars to clear it.`
-    : `Free ride in the ${MAD_ZONE_LABEL[madZone]}: smashed monster cars come back, and every ${MAD.freeEvery} kills there's one more.`;
-  showOverlay('Roller Madness', `${what} Jump (off a cliff is best) and your glider opens; when DIVE NOW shows, hold Jump to dive: you lock on and smash the monster car below. Hop the small ones on the track; the trucks are too tall. Blue columns are updrafts. Hit the ground and you lose. ${keys}`,
+    ? `Smash all ${2 + madLevel} monster cars to clear level ${madLevel}.`
+    : `Free ride: smashed monster cars come back, one more every ${MAD.freeEvery} kills.`;
+  showOverlay('Roller Madness', `${what} Jump to glide, hold Jump on DIVE NOW to smash. More in the Guide.`,
     [{ label: 'Start', run: startMad }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
       const seg = (label, items, cur, pick, wrap) => {
         const row = document.createElement('div');
@@ -6742,7 +6906,7 @@ window.racerBack = () => {
   if (state === 'title') return false;
   if (state === 'building') return true;
   if (state === 'garage') { closeGarage(); showSettings(); return true; }
-  if (state === 'settings') { showTitle(); return true; }
+  if (state === 'settings') { showTitle(); return true; }   // Settings, Guide, About
   if (mode === 'run' || mode === 'mad' || state === 'menu') { showTitle(); return true; }
   showMenu();
   return true;

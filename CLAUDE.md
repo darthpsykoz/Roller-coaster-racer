@@ -9,9 +9,21 @@ wrapper that shows that file offline.
 
 ## Game rules (design decisions, keep these unless told otherwise)
 
-- **Two modes, chosen from the main menu** (`showTitle`, shown after the splash):
-  **Maze** (everything below unless marked Coin Run) and **Coin Run** (endless).
-  The menu also has **Settings** (`showSettings`, `state` 'settings'): Graphics, Sky, Sound, Camera
+- **Main menu** (`showTitle`, shown after the splash): the modes as cards 2 across (Maze, Coin Run,
+  Monster Hunt, Roller Madness; 4 across on a phone on its side; add new modes as more cards), then a
+  row of small links: Settings, **Guide** (`showGuide`, `GUIDE`: a tab per mode plus Controls, short
+  bullet points on what to do, the buttons and the mechanics; the mode start screens keep to a line or
+  two and point here) and **About** (`showAbout`: the game by Vin or Lose Games, created and designed by
+  Vineeth Varma, coded by Claude, GitHub link for feedback `FEEDBACK_URL`, privacy policy). **Every menu
+  must fit on a phone without scrolling** (checked in the browser on a Pixel 7 in portrait and landscape):
+  compact styles for phones / short screens (`@media (max-height: 760px), (max-width: 560px)`), maze
+  levels 5 across as just the number and best time on touch screens; on a phone on its side
+  (`orientation: landscape` and max-height 520px) a slim title bar, the ride buttons over the bottom of the
+  view instead of below it, and menus that use the width (two columns of settings, choices on one row, the
+  Guide in two columns); while a menu is open the ride buttons are taken out of the layout
+  (`body[data-overlay]`, set by `showOverlay` and a watcher on the overlay's `hidden`).
+  The modes: **Maze** (everything below unless marked otherwise), **Coin Run** (endless), Monster Hunt
+  and Roller Madness. The menu also has **Settings** (`showSettings`, `state` 'settings'): Graphics, Sky, Sound, Camera
   (chase/seat), Steering (Buttons / Tilt phone, `rollercoasterracer.steer`: `tiltSteer` from the
   `devicemotion` gravity, the angle the screen is turned from upright in portrait or landscape, 4° dead
   zone, full at 25°; iPhone asks permission; the Lean buttons are hidden while tilting; the maze maps it
