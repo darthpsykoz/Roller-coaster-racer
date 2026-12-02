@@ -12,7 +12,10 @@ wrapper that shows that file offline.
 - **Two modes, chosen from the main menu** (`showTitle`, shown after the splash):
   **Maze** (everything below unless marked Coin Run) and **Coin Run** (endless).
   The menu also has **Settings** (`showSettings`, `state` 'settings'): Graphics, Sky, Sound, Camera
-  (chase/seat), and **Customize** (`showGarage`, back to Settings when done): coaster size Small/Medium/Large
+  (chase/seat), Steering (Buttons / Tilt phone, `rollercoasterracer.steer`: `tiltSteer` from the
+  `devicemotion` gravity, the angle the screen is turned from upright in portrait or landscape, 4° dead
+  zone, full at 25°; iPhone asks permission; the Lean buttons are hidden while tilting; the maze maps it
+  to left/straight/right, Coin Run to holding a lean, Roller Madness to an analog glider turn), and **Customize** (`showGarage`, back to Settings when done): coaster size Small/Medium/Large
   (looks only; hitboxes never change so records stay fair), coaster colour, rider
   Boy/Girl and clothes colour, saved as `rollercoasterracer.profile` and used in both
   modes (`playerCarMesh`, `riderParts`; your colour is also your dot on the maps). The
@@ -351,7 +354,11 @@ wrapper that shows that file offline.
   on-screen button), remembered in localStorage.
 - **Maps** (minimap and full map) always show the plain rectangular schematic, not
   the cosmetic shapes. 3D mazes show one panel per floor.
-- **Controls:** throttle is always on; the player only brakes (↓ / Brake button).
+- **Controls:** throttle is always on; the player only brakes (↓ / Brake button). Without traffic, still
+  holding Brake once stopped is a reverse gear (`PLAYER.reverse`, `reverseMax`; testers found a missed
+  turn annoying): you drive slowly backwards the way you came (`p.hist`, the edges you came along,
+  `advanceBack`; at the start of your trail you just stop), the camera keeps facing forward, the speed
+  reads 'R …'; let go and you stop going backwards; with traffic Brake only stops you.
   Lean (← → / ◀ ▶ buttons): each press moves one step, left ↔ straight ↔ right (from
   right, ← goes straight, ← again left); pressing the side you have keeps it. The choice
   is used at every switch until changed (no reset after a switch); ↑ or tapping the lean

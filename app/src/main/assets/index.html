@@ -170,6 +170,7 @@
   body:not([data-mode="run"]) .run-only { display: none; }
   body[data-hunt] #lean-left, body[data-hunt] #lean-right, body[data-hunt] .run-keys, body:not([data-hunt]) .hunt-keys { display: none !important; }
   body[data-hunt] #hud { cursor: none; }
+  body[data-tilt] #lean-left, body[data-tilt] #lean-right { display: none !important; }
   body[data-mad] .run-keys, body:not([data-mad]) .mad-keys { display: none !important; }
   .link-btn { background: none; border: none; color: var(--muted); text-decoration: underline; font: inherit; font-size: 14px; cursor: pointer; padding: 4px 0; }
   .pad button.cool { opacity: 0.45; }
@@ -209,7 +210,7 @@
   </div>
 
   <div class="keys maze-keys" aria-hidden="true">
-    <span><kbd>↓</kbd> hold to brake</span>
+    <span><kbd>↓</kbd> hold to brake (then reverse, no traffic)</span>
     <span><kbd>←</kbd><kbd>→</kbd> lean at next switch</span>
     <span><kbd>↑</kbd> straighten</span>
     <span><kbd>M</kbd> full map</span>
@@ -926,7 +927,8 @@ const POD_LEN = 30;
 const UNIT = 60;                       // world units per second for speed 1
 // Top speed 4.5 units (270 world units/s, shown as 180 km/h). The throttle is always on;
 // you only brake. AI pods cruise at exactly this top speed.
-const PLAYER = { maxSpeed: 4.5 * UNIT, accel: 65, brake: 260, drag: 4, airDrag: 0.0004, hardCap: 8 * UNIT };
+const PLAYER = { maxSpeed: 4.5 * UNIT, accel: 65, brake: 260, drag: 4, airDrag: 0.0004, hardCap: 8 * UNIT,
+                 reverse: 60, reverseMax: 1.6 * UNIT };   // hold Brake once stopped (no traffic): reverse gear, back the way you came
 // Gravity acts on your pod only (AI pods are motorised and keep their speed).
 // It's stronger than your engine, so steep climbs cost speed and descents let you
 // go past your engine's top speed. Upside down you need speed or you fall off.
@@ -951,7 +953,7 @@ const TRAIN_GAP = 700;                 // free track kept between trains on one 
 
 function makePlayer() {
   return { id: 0, player: true, edge: track.start.outs[0], s: 0, v: 0, tilt: 0, bank: 0, trail: [], finished: false,
-           fell: null, tookSwitch: false, len: POD_LEN, cars: 1 };
+           fell: null, tookSwitch: false, len: POD_LEN, cars: 1, hist: [] };   // hist: the edges you came along (for reversing)
 }
 
 // Where car i of pod p is (0 = front car). Cars behind the front wrap round its loop.
@@ -1082,8 +1084,20 @@ function advance(p, dist) {
     }
     if (p.player && node.outs.length === 2) p.tookSwitch = true;   // lets the lean reset after each switch
     p.s -= p.edge.length;
+    if (p.player) { p.hist.push(p.edge); if (p.hist.length > 64) p.hist.shift(); }   // remember the way back
     p.edge = nextEdgeFor(p, node);
     if (!p.player) p.choices.delete(node.id);
+  }
+}
+
+// Reversing: back along the edges you came (a switch or merge is undone the way you took it); at the
+// very start of your trail you just stop
+function advanceBack(p, dist) {
+  p.s -= dist;
+  while (p.s < 0) {
+    if (!p.hist.length) { p.s = 0; p.v = 0; return; }
+    p.edge = p.hist.pop();
+    p.s += p.edge.length;
   }
 }
 
@@ -1095,14 +1109,16 @@ function updateLean(p, input, dt) {
 function updatePlayer(input, dt) {
   const p = player;
   const pt0 = pointAt(p.edge, p.s);
-  let a = -GRAVITY * pt0.fz - PLAYER.drag - PLAYER.airDrag * p.v * p.v;
+  let a = -GRAVITY * pt0.fz - Math.sign(p.v) * (PLAYER.drag + PLAYER.airDrag * p.v * p.v);
   if (input.gas && p.v < PLAYER.maxSpeed) a += PLAYER.accel;
-  if (input.brake) a -= PLAYER.brake;
-  p.v = clamp(p.v + a * dt, 0, PLAYER.hardCap);
-  if (pt0.uz < -0.2 && p.v < MIN_INVERTED) p.fell = 'inverted';
-  else if (pt0.fz > 0.6 && p.v < 6) p.fell = 'stalled';
+  // Brake: slow down; still holding it once stopped (and allowed: no traffic), drive slowly backwards
+  const rev = input.brake && input.reverse;
+  if (input.brake) { if (p.v > 0.5 || !rev) a -= PLAYER.brake; else if (p.v > -PLAYER.reverseMax) a -= PLAYER.reverse; }
+  p.v = clamp(p.v + a * dt, rev ? -PLAYER.hardCap : 0, PLAYER.hardCap);   // let go of Brake: you stop going backwards
+  if (pt0.uz < -0.2 && Math.abs(p.v) < MIN_INVERTED) p.fell = 'inverted';
+  else if (pt0.fz > 0.6 && p.v >= 0 && p.v < 6 && !rev) p.fell = 'stalled';
   updateLean(p, input, dt);
-  advance(p, p.v * dt);
+  if (p.v >= 0) advance(p, p.v * dt); else advanceBack(p, -p.v * dt);
   const pt = pointAt(p.edge, p.s);
   p.trail.push({ x: pt.x, y: pt.y });
   if (p.trail.length > 16) p.trail.shift();
@@ -2814,11 +2830,38 @@ const keys = new Set();
 const touch = { brake: false, leanL: false, leanR: false, jump: false };
 let lean = 0;
 function setLean(v) { lean = v; }
+// Tilt steering (Settings: Steering = Tilt): turn the phone like a steering wheel. From the motion
+// sensor's gravity, the angle the screen is turned from upright (portrait or landscape); 4° dead zone,
+// full lean at 25°. null when steering with buttons or the phone has no sensor.
+let steerMode = 'buttons';
+try { if (localStorage.getItem('rollercoasterracer.steer') === 'tilt') steerMode = 'tilt'; } catch (_) {}
+const tiltState = { steer: 0, seen: false };
+window.addEventListener('devicemotion', e => {
+  const g = e.accelerationIncludingGravity;
+  if (!g || g.x === null) return;
+  const a = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * Math.PI / 180;
+  const sx = g.x * Math.cos(a) + g.y * Math.sin(a), sy = -g.x * Math.sin(a) + g.y * Math.cos(a);   // gravity across the screen
+  if (Math.hypot(sx, sy) < 3) return;                                // lying flat: keep the last value
+  const deg = -Math.atan2(sx, sy) * 180 / Math.PI;                   // turned clockwise = steer right
+  tiltState.steer = Math.sign(deg) * clamp((Math.abs(deg) - 4) / 21, 0, 1);
+  tiltState.seen = true;
+});
+const tiltSteer = () => steerMode === 'tilt' && tiltState.seen ? tiltState.steer : null;
+function setSteerMode(v) {
+  steerMode = v;
+  try { localStorage.setItem('rollercoasterracer.steer', v); } catch (_) {}
+  if (v === 'tilt' && typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) DeviceMotionEvent.requestPermission().catch(() => {});   // iPhone asks first
+  syncSteer();
+}
+const syncSteer = () => { if (steerMode === 'tilt') document.body.dataset.tilt = '1'; else delete document.body.dataset.tilt; };
+syncSteer();
 function readInput() {
   if (mode === 'run') return readRunInput();
   if (mode === 'mad') return readMadInput();
+  const tl = tiltSteer();                                              // maze: tilt sets the lean (left / straight / right)
+  if (tl !== null) { if (tl > 0.5) setLean(1); else if (tl < -0.5) setLean(-1); else if (Math.abs(tl) < 0.2) setLean(0); }
   const brake = keys.has('arrowdown') || keys.has('s') || touch.brake;
-  return { gas: !brake, brake, tilt: lean };
+  return { gas: !brake, brake, tilt: lean, reverse: !traffic };   // reverse gear only without traffic
 }
 window.addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
@@ -4217,8 +4260,8 @@ const randomSeed = () => 1 + Math.floor(Math.random() * 99999);   // menu only, 
 let randomLevel = 1;                  // difficulty picked for random mazes
 
 const controlsText = coarse
-  ? 'You speed up on your own; hold Brake to slow down. Tap a Lean button to take the left or right branch at the switches ahead (the blue hoop marks the next one, the glowing blue path shows where you’ll go); each tap moves one step (left, straight, right) and your choice stays until you change it. Red diamonds mark merges where trains may be crossing. Tap the minimap for the full map.'
-  : 'You speed up on your own; hold ↓ to brake. Tap ← or → to take the left or right branch at the switches ahead (the blue hoop marks the next one, the glowing blue path shows where you’ll go); each press moves one step (left, straight, right) and your choice stays until you change it; ↑ goes straight. Red diamonds mark merges where trains may be crossing. M shows the full map.';
+  ? 'You speed up on your own; hold Brake to slow down (without traffic, keep holding to reverse back the way you came). Tap a Lean button (or tilt the phone, see Settings) to take the left or right branch at the switches ahead (the blue hoop marks the next one, the glowing blue path shows where you’ll go); each tap moves one step (left, straight, right) and your choice stays until you change it. Red diamonds mark merges where trains may be crossing. Tap the minimap for the full map.'
+  : 'You speed up on your own; hold ↓ to brake (without traffic, keep holding to reverse back the way you came). Tap ← or → to take the left or right branch at the switches ahead (the blue hoop marks the next one, the glowing blue path shows where you’ll go); each press moves one step (left, straight, right) and your choice stays until you change it; ↑ goes straight. Red diamonds mark merges where trains may be crossing. M shows the full map.';
 const levelName = () => randomMaze ? `Random maze, difficulty ${mazeLevel}` : `Level ${mazeLevel}`;
 const levelInfo = () => `${mazeLevel * LOOPS_PER_LEVEL} loops, ${maze3D ? `${track ? track.layers : ''} floors`.trim() : 'flat'}, ${traffic ? 'with traffic' : 'no traffic'}`;
 
@@ -4430,7 +4473,7 @@ function updateHUD() {
   }
   labTime.textContent = 'Time';
   timeEl.textContent = `${elapsed.toFixed(2)} s`;
-  speedEl.textContent = `${Math.round(player.v * KMH)} km/h`;
+  speedEl.textContent = player.v < -0.5 ? `R ${Math.round(-player.v * KMH)} km/h` : `${Math.round(player.v * KMH)} km/h`;   // R: reversing
   bestEl.textContent = best === null ? '–' : `${best.toFixed(2)} s`;
 }
 
@@ -4554,7 +4597,7 @@ function showSettings() {
   mode = 'maze'; huntLevel = null;
   document.body.dataset.mode = mode; delete document.body.dataset.hunt; delete document.body.dataset.mad;
   state = 'settings';
-  showOverlay('Settings', '', [{ label: 'Customize your coaster', run: showGarage }, { label: 'Back', run: showTitle }], { hint: 'Your choices are saved on this device.', custom: el => {
+  showOverlay('Settings', '', [{ label: 'Customize your coaster', run: showGarage }, { label: 'Back', run: showTitle }], { hint: steerMode === 'tilt' ? (tiltState.seen ? 'Tilt: turn the phone like a steering wheel to lean; the Lean buttons are hidden.' : 'Tilt: turn the phone like a steering wheel (no motion sensor found yet on this device).') : 'Your choices are saved on this device.', custom: el => {
     const seg = (label, items, cur, pick) => {
       const row = document.createElement('div');
       row.className = 'seg-row';
@@ -4575,7 +4618,8 @@ function showSettings() {
         applySky();
       }),
       seg('Sound', [[true, 'On'], [false, 'Off']], SFX.on, v => { SFX.set(v); if (v) SFX.play('coin'); }),
-      seg('Camera', [['chase', 'Chase'], ['seat', 'Seat']], cam.view, v => { if (v !== cam.view) toggleView(); }));
+      seg('Camera', [['chase', 'Chase'], ['seat', 'Seat']], cam.view, v => { if (v !== cam.view) toggleView(); }),
+      seg('Steering', [['buttons', 'Buttons'], ['tilt', 'Tilt phone']], steerMode, v => setSteerMode(v)));
   } });
 }
 
@@ -4773,8 +4817,8 @@ function readRunInput() {
     return { lean: 0, jump: runPress.jump, brake: runPress.brake, aim: huntAim(),
              view: { v, h: Math.atan(Math.tan(v) * camera3.aspect), cam: { x: cp.x, y: cp.z, z: cp.y, fx: cf.x, fy: cf.z, fz: cf.y, ux: cu.x, uy: cu.z, uz: cu.y } } };
   }
-  const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR;
-  return { lean: (l ? -1 : 0) + (r ? 1 : 0), jump: runPress.jump, brake: runPress.brake };
+  const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR, tl = tiltSteer();
+  return { lean: (l ? -1 : 0) + (r ? 1 : 0) || (tl !== null && Math.abs(tl) > 0.35 ? Math.sign(tl) : 0), jump: runPress.jump, brake: runPress.brake };
 }
 
 /* ----- Coin Run: 3D world (built per piece as the course streams past) ----- */
@@ -6395,8 +6439,8 @@ function showMadWin() {
     { hint: 'Enter goes on.' });
 }
 function readMadInput() {
-  const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR;
-  return { lean: (l ? -1 : 0) + (r ? 1 : 0), jump: runPress.jump, brake: keys.has('arrowdown') || keys.has('s') || touch.brake,
+  const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR, tl = tiltSteer();
+  return { lean: (l ? -1 : 0) + (r ? 1 : 0) || (tl !== null ? tl : 0), jump: runPress.jump, brake: keys.has('arrowdown') || keys.has('s') || touch.brake,
            dive: keys.has('arrowup') || keys.has('w') || keys.has(' ') || touch.jump };   // held in the air: dive
 }
 
