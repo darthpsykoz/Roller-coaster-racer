@@ -2227,7 +2227,7 @@ const MAD = {
   },
   // diving on a monster car: in reach when within base + k × your height over it (max), ahead (cone);
   // a locked-on dive steers onto it (steer, units/s²; flying up to maxSpeed)
-  lock: { base: 100, k: 0.9, max: 550, cone: 1.3, steer: 1100, maxSpeed: 560, dock: 70 },
+  lock: { base: 170, k: 0.9, max: 550, cone: 1.3, steer: 1600, maxSpeed: 900, dock: 70, match: 170 },   // match: your flying velocity within this of the car's
   // the circuit: 3 laps round an oval ring (R, oval), weaving round it 5 times (rh sideways, rv up and
   // down) on a hill; vertical loops at the braid's tops (which of the q tops, radius)
   // the circuits: like a maze, a path through a grid of cells (C apart, corners rounded r), with cliffs
@@ -2237,18 +2237,20 @@ const MAD = {
   // monster cars (2 small + 1 big on level 1, one more each level)
   zones: ['plains', 'cave', 'sea', 'volcano', 'mountains', 'city', 'space'],
   levels: [
-    { grid: [3, 4], cliffs: 2, loops: 1, cliffH: [340, 400] },
-    { grid: [4, 4], cliffs: 3, loops: 2, cliffH: [340, 430, 380] },
-    { grid: [5, 4], cliffs: 3, loops: 2, cliffH: [380, 450, 400] },
-    { grid: [4, 6], cliffs: 4, loops: 2, cliffH: [380, 470, 420, 450] },
-    { grid: [5, 6], cliffs: 4, loops: 3, cliffH: [420, 500, 450, 480] },
-    { grid: [6, 6], cliffs: 5, loops: 3, cliffH: [420, 520, 460, 500, 480] },
-    { grid: [7, 6], cliffs: 6, loops: 3, cliffH: [450, 540, 480, 520, 500, 530] },
+    // updrafts: plenty early on, fewer later; the last levels have obstacles to glide round instead
+    // (kind, how many, radius, height or (asteroids) how high they float)
+    { grid: [3, 4], cliffs: 2, loops: 1, cliffH: [340, 400], drafts: 5 },
+    { grid: [4, 4], cliffs: 3, loops: 2, cliffH: [340, 430, 380], drafts: 4 },
+    { grid: [5, 4], cliffs: 3, loops: 2, cliffH: [380, 450, 400], drafts: 3 },
+    { grid: [4, 6], cliffs: 4, loops: 2, cliffH: [380, 470, 420, 450], drafts: 3 },
+    { grid: [5, 6], cliffs: 4, loops: 3, cliffH: [420, 500, 450, 480], drafts: 2, obstacles: { kind: 'spire', n: 6, r: [70, 110], h: [380, 620] } },
+    { grid: [6, 6], cliffs: 5, loops: 3, cliffH: [420, 520, 460, 500, 480], drafts: 1, obstacles: { kind: 'tower', n: 9, r: [70, 100], h: [450, 800] } },
+    { grid: [7, 6], cliffs: 6, loops: 3, cliffH: [450, 540, 480, 520, 500, 530], drafts: 1, obstacles: { kind: 'rock', n: 14, r: [45, 90], z: [180, 620] } },
   ],
   foeV: 280,                       // every monster car drives at this speed (never bump into each other)
   freeStart: 3, freeEvery: 5, respawn: 3,   // free ride: 3 to start, one more every 5 kills, a smashed one back after 3 s
   // updrafts: one over the middle of the ring, four round the outside (radius, how far out)
-  drafts: { mid: 220, r: 170, inside: 330 },
+  drafts: { r: 170 },
 };
 
 // The circuit: a figure of eight (a bridge crossing over the first straight), with vertical
@@ -2407,22 +2409,35 @@ function madTrack(level = 2) {
   rp.forEach((p, i) => { const k = `${Math.floor(p.x / 40)},${Math.floor(p.y / 40)}`; (grid2.get(k) || grid2.set(k, []).get(k)).push(i); });
   const grid = new Map(), G = 40;
   rp.forEach((p, i) => { const k = `${Math.floor(p.x / G)},${Math.floor(p.y / G)},${Math.floor(p.z / G)}`; (grid.get(k) || grid.set(k, []).get(k)).push(i); });
-  // updraft columns (where you can glide up): the ring's middle and round the outside
-  // updrafts: one over the middle, and one just inside the foot of each cliff's drop (glide off the top,
-  // turn into it and climb)
-  const D = MAD.drafts, drafts = [{ x: 0, y: 0, r: D.mid }], Lr = cum[n - 1], crests = [];
-  for (let i = 0; i < m; i += 5) {                                            // the cliff tops: highest for 600 either way
+  // the cliff tops (highest for 600 either way)
+  const Lr = cum[n - 1], crests = [];
+  for (let i = 0; i < m; i += 5) {
     const z = rp[i].z;
     if (z < B.z + 150 || rp[i].la !== undefined) continue;
     let top = true;
     for (let j = -200; j <= 200 && top; j += 5) if (j && rp[(i + j + m) % m].z > z) top = false;
     if (top && !crests.some(c => Math.abs(c - cum[i]) < 1000)) crests.push(cum[i]);
   }
-  for (const c of crests) {
-    const q = pointAt(edge, (c + B.drop) % Lr), r = Math.hypot(q.x, q.y);
-    drafts.push({ x: q.x * (1 - D.inside / r), y: q.y * (1 - D.inside / r), r: D.r });
+  // updrafts and obstacles stand in the gaps between the track's rows: the grid's inner corners.
+  // Updrafts (more on early levels) first at the corners nearest the cliffs' feet; obstacles (the last
+  // levels) on others, kept clear of all track
+  const D = MAD.drafts, spots = [], rs = mulberry32(level * 7919 + 3);
+  for (let c = 0; c < cols - 1; c++) for (let r = 0; r < rows - 1; r++) spots.push({ x: (c + 0.5 - (cols - 1) / 2) * B.C, y: (r + 0.5 - (rows - 1) / 2) * B.C, k: rs() });
+  const feet = crests.map(c => pointAt(edge, (c + B.drop) % Lr));
+  spots.sort((a, b) => Math.min(...feet.map(q => Math.hypot(a.x - q.x, a.y - q.y)), 1e9) - Math.min(...feet.map(q => Math.hypot(b.x - q.x, b.y - q.y)), 1e9));
+  const drafts = [];
+  for (const sp of spots.splice(0, Lv.drafts)) drafts.push({ x: sp.x, y: sp.y, r: D.r });
+  const clear = (x, y, r) => { for (let i = 0; i < m; i += 4) if (Math.hypot(rp[i].x - x, rp[i].y - y) < r) return false; return true; };
+  const obstacles = [], O = Lv.obstacles;
+  if (O) for (const sp of spots.sort((a, b) => a.k - b.k)) {
+    if (obstacles.length >= O.n) break;
+    const r = O.r[0] + rs() * (O.r[1] - O.r[0]);
+    if (O.kind === 'rock') {                                               // a floating asteroid, at gliding height
+      const z = O.z[0] + rs() * (O.z[1] - O.z[0]);
+      if (clear(sp.x, sp.y, r + 70)) obstacles.push({ kind: 'rock', x: sp.x, y: sp.y, z, r });
+    } else if (clear(sp.x, sp.y, r + 70)) obstacles.push({ kind: O.kind, x: sp.x, y: sp.y, r, h: O.h[0] + rs() * (O.h[1] - O.h[0]) });
   }
-  return { edge, L: edge.length, grid, G, grid2, drafts, crests, level, cols, rows };
+  return { edge, L: edge.length, grid, G, grid2, drafts, crests, obstacles, level, cols, rows };
 }
 // How much an updraft lifts you here (0 outside, 1 in the middle of one), below its ceiling
 function madDraft(T, pos) {
@@ -2461,6 +2476,8 @@ function madDiveTarget(m) {
     const dx = q.x - p.pos.x, dy = q.y - p.pos.y, d = Math.hypot(dx, dy);
     if (d > Math.min(MAD.lock.max, MAD.lock.base + MAD.lock.k * dz)) continue;
     if (d > 80 && (dx * p.vel.x + dy * p.vel.y) / (d * hs) < Math.cos(MAD.lock.cone)) continue;   // roughly ahead
+    const fv = madAt(m.T, f.s + 3), fx = (fv.x - q.x) / 3 * f.dir * f.v, fy = (fv.y - q.y) / 3 * f.dir * f.v;
+    if (Math.hypot(p.vel.x - fx, p.vel.y - fy) > MAD.lock.match) continue;   // only flying along with it: not across or the other way
     if (!best || d < best.d) best = { id: f.id, d, size: f.size };
   }
   return best;
@@ -2566,6 +2583,12 @@ function madStep(m, input, dt) {
     if (p.lock) madHome(m, dt);
     if ((m.tick = (m.tick || 0) + 1) % 6 === 0) p.diveAt = madDiveTarget(m);   // one to dive on (HUD: DIVE NOW)
     if (p.pos.z < 0) { p.dead = 'fell'; m.events.push({ type: 'fell' }); return; }
+    for (const o of T.obstacles) {                                     // flying into a skyscraper, a rock spire or an asteroid
+      const d = Math.hypot(p.pos.x - o.x, p.pos.y - o.y);
+      const hit = o.kind === 'rock' ? Math.hypot(d, p.pos.z - o.z) < o.r + 6
+        : p.pos.z < o.h && d < (o.kind === 'spire' ? o.r * (1 - p.pos.z / o.h) : o.r) + 6;
+      if (hit) { p.dead = o.kind; m.events.push({ type: 'crash', kind: o.kind }); return; }
+    }
     if (p.airT > 0.08) madLand(m, a);
   }
   if (p.dead) return;
@@ -2802,7 +2825,7 @@ window.addEventListener('keydown', e => {
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) e.preventDefault();
   keys.add(key);
   if (e.repeat) return;
-  if (state === 'menu' || state === 'building' || state === 'title' || state === 'garage') return;
+  if (state === 'menu' || state === 'building' || state === 'title' || state === 'garage' || state === 'settings') return;
   if (mode === 'run' || mode === 'mad') {        // Coin Run, Hunt, Madness: hold ← → to lean, ↑ / Space jumps
     if ((key === ' ' || key === 'enter') && !overlay.hidden) { if (e.target.tagName !== 'BUTTON') ovActions.firstChild?.click(); }
     else if (key === 'arrowup' || key === 'w' || key === ' ') runPress.jump = true;
@@ -4267,12 +4290,6 @@ function renderMenu() {
   ovTracks.replaceChildren(
     seg('Maze', [[false, '2D'], [true, '3D']], maze3D, v => { maze3D = v; }),
     seg('Traffic', [[false, 'Off'], [true, 'On']], traffic, v => { traffic = v; }),
-    seg('Graphics', [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], scenery, v => { if (v !== scenery) setScenery(v); }),
-    seg('Sky', [['day', 'Day'], ['night', 'Night'], ['auto', 'Auto']], skyMode, v => {
-      skyMode = v;
-      try { localStorage.setItem('rollercoasterracer.sky', v); } catch (_) {}
-      applySky();
-    }),
     grid, rnd);
 }
 const PRIVACY_URL = 'https://darthpsykoz.github.io/Roller-coaster-racer/privacy.html';
@@ -4526,16 +4543,39 @@ function showTitle() {
       card('Coin Run', `An endless ride through plains, caves, sea, volcano, mountains, space and a sky city: grab coins to go faster, jump, lean and brake past obstacles.${loadRecord(RUN_BEST_KEY) ? ` Best: ${loadRecord(RUN_BEST_KEY)}` : ''}`, showRunReady),
       card('Monster Hunt', `Ride and shoot: aim at the monsters coming at you, then beat each zone’s boss. ${HUNT.levels.length} levels.${huntSave.cleared ? ` Cleared: ${huntSave.cleared}` : ''}`, () => showHuntReady()),
       card('Roller Madness', `Ride, jump off cliffs, glide and dive on the monster cars to smash them. Campaign through 7 areas, or free ride. (${MAD_VERSION.split(' (')[0]})${madSave.cleared ? ` Cleared: ${madSave.cleared}` : ''}`, showMadReady),
-      card('Customize', 'Your coaster: size and colour. Your rider: boy or girl, clothes colour.', showGarage));
-    const sound = document.createElement('div');
-    sound.className = 'seg-row';
-    sound.innerHTML = '<span>Sound</span><div class="seg" role="group" aria-label="Sound"><button>On</button><button>Off</button></div>';
-    const [bOn, bOff] = sound.children[1].children;
-    const mark = () => { bOn.setAttribute('aria-pressed', String(SFX.on)); bOff.setAttribute('aria-pressed', String(!SFX.on)); };
-    bOn.addEventListener('click', () => { SFX.set(true); mark(); SFX.play('coin'); });
-    bOff.addEventListener('click', () => { SFX.set(false); mark(); });
-    mark();
-    el.replaceChildren(grid, sound, studio());
+      card('Settings', 'Graphics, sky, sound, camera view, and your coaster and rider.', showSettings));
+    el.replaceChildren(grid, studio());
+  } });
+}
+
+/* ----- Settings: graphics, sky, sound, camera view, and Customize (your coaster) ----- */
+function showSettings() {
+  leaveRun(); closeGarage();
+  mode = 'maze'; huntLevel = null;
+  document.body.dataset.mode = mode; delete document.body.dataset.hunt; delete document.body.dataset.mad;
+  state = 'settings';
+  showOverlay('Settings', '', [{ label: 'Customize your coaster', run: showGarage }, { label: 'Back', run: showTitle }], { hint: 'Your choices are saved on this device.', custom: el => {
+    const seg = (label, items, cur, pick) => {
+      const row = document.createElement('div');
+      row.className = 'seg-row';
+      row.innerHTML = `<span>${label}</span><div class="seg" role="group" aria-label="${label}"></div>`;
+      for (const [k, text] of items) {
+        const b = document.createElement('button');
+        b.textContent = text; b.setAttribute('aria-pressed', String(k === cur));
+        b.addEventListener('click', () => { pick(k); showSettings(); });
+        row.children[1].appendChild(b);
+      }
+      return row;
+    };
+    el.replaceChildren(
+      seg('Graphics', [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], scenery, v => { if (v !== scenery) setScenery(v); }),
+      seg('Sky', [['day', 'Day'], ['night', 'Night'], ['auto', 'Auto']], skyMode, v => {
+        skyMode = v;
+        try { localStorage.setItem('rollercoasterracer.sky', v); } catch (_) {}
+        applySky();
+      }),
+      seg('Sound', [[true, 'On'], [false, 'Off']], SFX.on, v => { SFX.set(v); if (v) SFX.play('coin'); }),
+      seg('Camera', [['chase', 'Chase'], ['seat', 'Seat']], cam.view, v => { if (v !== cam.view) toggleView(); }));
   } });
 }
 
@@ -4543,7 +4583,7 @@ function showTitle() {
 let garage = null;
 function showGarage() {
   state = 'garage';
-  showOverlay('Customize', '', [{ label: 'Done', run: () => { closeGarage(); showTitle(); } }], { custom: el => {
+  showOverlay('Customize', '', [{ label: 'Done', run: () => { closeGarage(); showSettings(); } }], { custom: el => {
     const view = document.createElement('canvas');
     view.className = 'garage-view';
     view.setAttribute('aria-label', 'Preview of your coaster and rider');
@@ -6003,7 +6043,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 13 (campaign, free ride, kill effects)';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 14 (lock only flying along, fewer updrafts later, obstacles, settings)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 // Progress: campaign levels cleared, best time per level, best free-ride score per area
@@ -6106,6 +6146,34 @@ function buildMadWorld() {
       (g.userData.rings = g.userData.rings || []).push(ring);
     }
   }
+  // obstacles on the last levels: rock spires, skyscrapers (window texture), floating asteroids
+  if (T.obstacles.length) {
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d746a, roughness: 0.95, flatShading: true });
+    let towerMat = null;
+    for (const ob of T.obstacles) {
+      let mesh;
+      if (ob.kind === 'spire') { mesh = new THREE.Mesh(new THREE.ConeGeometry(ob.r, ob.h, 7, 4), rockMat); mesh.position.set(ob.x, ob.h / 2, ob.y); }
+      else if (ob.kind === 'tower') {
+        if (!towerMat) {
+          const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+          x.fillStyle = '#5d6a7c'; x.fillRect(0, 0, 64, 64);
+          for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i * 7 + j * 3) % 5 ? '#a9c4e0' : '#ffe08a'; x.fillRect(i * 16 + 3, j * 16 + 3, 10, 10); }
+          const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.encoding = THREE.sRGBEncoding;
+          towerMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35, metalness: 0.3 });
+        }
+        const w = ob.r * 1.6, geo = new THREE.BoxGeometry(w, ob.h, w), uv = geo.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 40, uv.getY(i) * ob.h / 40);   // windows 40 units apart
+        mesh = new THREE.Mesh(geo, towerMat); mesh.position.set(ob.x, ob.h / 2, ob.y);
+      } else {
+        const geo = new THREE.IcosahedronGeometry(ob.r, 1), pa = geo.attributes.position, rr = mulberry32(Math.round(ob.x * 7 + ob.y));
+        for (let i = 0; i < pa.count; i++) { const k = 0.8 + rr() * 0.4; pa.setXYZ(i, pa.getX(i) * k, pa.getY(i) * k, pa.getZ(i) * k); }
+        geo.computeVertexNormals();
+        mesh = new THREE.Mesh(geo, rockMat); mesh.position.set(ob.x, ob.z, ob.y); mesh.userData.spin = 0.2 + rr() * 0.4;
+        (g.userData.rocks = g.userData.rocks || []).push(mesh);
+      }
+      mesh.castShadow = true; g.add(mesh);
+    }
+  }
   // the glider that opens over your car in the air: a delta wing in two colours with a mast
   { const gp = [], gc = [], col = (hex) => new THREE.Color(hex).convertSRGBToLinear();
     const tri = (a, b, c, hex) => { gp.push(...a, ...b, ...c); const k = col(hex); for (let i = 0; i < 3; i++) gc.push(k.r, k.g, k.b); };
@@ -6133,6 +6201,8 @@ function buildMadWorld() {
   mg.beginPath(); e.pts.forEach((p, i) => i ? mg.lineTo(p.x, p.y) : mg.moveTo(p.x, p.y)); mg.stroke();
   mg.fillStyle = 'rgba(80, 170, 230, 0.35)';
   for (const d of T.drafts) { mg.beginPath(); mg.arc(d.x, d.y, d.r * 0.85, 0, Math.PI * 2); mg.fill(); }   // updrafts
+  mg.fillStyle = 'rgba(60, 60, 70, 0.75)';
+  for (const o of T.obstacles) { mg.beginPath(); mg.arc(o.x, o.y, o.r, 0, Math.PI * 2); mg.fill(); }   // obstacles
   madWorld = { g, level: mad.level, trees: g.children.filter(o => o.isInstancedMesh && o.geometry.userData.tree), fx: [], pops: [], foes: new Map(), geo: { small: madFoeGeometry(false), big: madFoeGeometry(true).scale(0.7, 0.7, 0.7) },   // the truck model is 64 tall: shown at its 44
                map: { c: mapc, sz, k, x0: x0 - (sz - (x1 - x0) * k) / 2 / k, y0: y0 - (sz - (y1 - y0) * k) / 2 / k },
                airUp: new THREE.Vector3(0, 1, 0), warned: new Set(), dirView: 1,
@@ -6300,13 +6370,15 @@ function madEvent(ev) {
   else if (ev.type === 'land') { SFX.play(ev.impact > 200 ? 'crack' : 'land'); cam.shake = Math.max(cam.shake, Math.min(0.6, ev.impact / 500)); }
   else if (ev.type === 'bonk') SFX.play('clank');
   else if (ev.type === 'lock') SFX.play('whoosh');
+  else if (ev.type === 'crash') SFX.play('boom');
   else if (ev.type === 'turn') { SFX.play('brake'); madWorld.toast = { text: 'Turned round', until: performance.now() + 1200 }; }
   else if (ev.type === 'spawn') { SFX.play('monster'); madWorld.toast = { text: ev.size === 'big' ? 'A monster TRUCK joined the circuit' : 'A monster car joined the circuit', until: performance.now() + 2000 }; }
   else if (ev.type === 'stomp') madKillFx(ev);}
 function showMadOver() {
   const why = { fell: 'You missed the track and fell.', smash: 'You landed too hard.',
                 small: 'A small monster car got you: hop over the small ones on the track.',
-                big: 'A truck got you: they are too tall to hop. Glide over and dive on them.' }[mad.p.dead];
+                big: 'A truck got you: they are too tall to hop. Glide over and dive on them.',
+                spire: 'You flew into a rock spire.', tower: 'You flew into a skyscraper.', rock: 'You flew into an asteroid.' }[mad.p.dead];
   const t = Math.floor(mad.time), mmss = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
   if (mad.mode === 'camp') {
     showOverlay(`Level ${mad.level} failed`, `${why} You smashed ${mad.kills} of ${mad.total} monster cars.`,
@@ -6396,6 +6468,7 @@ function syncMadScene() {
   car.g.translateY(8); car.g.rotateX(p.lean * (p.on ? 0.25 : 0.55)); car.g.translateY(-8);   // banks into its turns in the air
   const gl = madWorld.g.userData.glider;
   if (gl) gl.visible = !p.on && state !== 'crashed';
+  for (const r of madWorld.g.userData.rocks || []) r.rotation.y = r.rotation.x = t * r.userData.spin;
   for (const r of madWorld.g.userData.rings || []) r.position.y = ((t * 90 + r.userData.k * MAD.glide.ceiling / 6) % MAD.glide.ceiling);
   if (state === 'running' || state === 'countdown') for (const d of mad.T.drafts) {
     if (Math.hypot(d.x - camera3.position.x, d.y - camera3.position.z) > 2200 || Math.random() > 0.6) continue;
@@ -6621,7 +6694,8 @@ window.racerBack = () => {
   if (cam.mode === 'map') { cam.mode = 'follow'; return true; }
   if (state === 'title') return false;
   if (state === 'building') return true;
-  if (state === 'garage') { closeGarage(); showTitle(); return true; }
+  if (state === 'garage') { closeGarage(); showSettings(); return true; }
+  if (state === 'settings') { showTitle(); return true; }
   if (mode === 'run' || mode === 'mad' || state === 'menu') { showTitle(); return true; }
   showMenu();
   return true;

@@ -11,7 +11,8 @@ wrapper that shows that file offline.
 
 - **Two modes, chosen from the main menu** (`showTitle`, shown after the splash):
   **Maze** (everything below unless marked Coin Run) and **Coin Run** (endless).
-  The menu also has **Customize** (`showGarage`): coaster size Small/Medium/Large
+  The menu also has **Settings** (`showSettings`, `state` 'settings'): Graphics, Sky, Sound, Camera
+  (chase/seat), and **Customize** (`showGarage`, back to Settings when done): coaster size Small/Medium/Large
   (looks only; hitboxes never change so records stay fair), coaster colour, rider
   Boy/Girl and clothes colour, saved as `rollercoasterracer.profile` and used in both
   modes (`playerCarMesh`, `riderParts`; your colour is also your dot on the maps). The
@@ -197,9 +198,13 @@ wrapper that shows that file offline.
   top is right above where it starts, then it moves 64 outwards on the way down, so a drop from the top
   lands on the track below (earlier versions: a 3500-wide ring, and before that a braid with strands
   stacked over each other, which made monster cars hard to reach). Frames: upright and banked into turns, exact loop-centre frames in loops (`la`, `lx`/`ly`
-  carried through `resample`), no banking near loops. **Updrafts** (`T.drafts`, `MAD.drafts`): one over
-  the ring's middle and one beside the foot of each cliff's drop (`T.crests` are the cliff tops),
-  shown as see-through blue columns with rings and sparkles drifting up, and as blue circles on the map.
+  carried through `resample`), no banking near loops. **Updrafts and obstacles** stand at the grid's inner
+  corners (the gaps between the track's rows). Updrafts (`T.drafts`, radius `MAD.drafts.r`; how many per
+  level, `drafts`: 5 on the plains down to 1 in space; first at the corners nearest the cliffs' feet,
+  `T.crests` are the cliff tops) are see-through blue columns with rings and sparkles drifting up (blue
+  circles on the map). The last three levels have obstacles instead (`obstacles`, `T.obstacles`, clear of
+  all track, dark dots on the map): rock spires (mountains), skyscrapers with windows (city), floating
+  spinning asteroids (space); flying into one loses (`p.dead` 'spire' / 'tower' / 'rock', a boom).
   **Physics on the rails:** gravity along the track (`MAD.g` = maze gravity), a motor up to
   `MAD.cruise` (450; `motor` 100: the user asked for 1.5× the speed and 2× the acceleration) that only
   pushes on the flat, light drag. The wheels hold you on crests and steep drops; only nearly upside down
@@ -230,12 +235,14 @@ wrapper that shows that file offline.
   a shockwave ring, a flash, a shake, and '+100' / '+300' with SMASHED! / TRUCK SMASHED! floating up;
   in the campaign a 'n to go' toast. **DIVE NOW and lock-on:** every 6 steps in the air the core looks for a monster
   car you can dive on (`madDiveTarget`, `p.diveAt`): its roof at least 15 under you, within `MAD.lock`
-  reach (`base` + `k` × your height over it, up to `max`) and roughly ahead (`cone`); the HUD shows a big
+  reach (`base` + `k` × your height over it, up to `max`), roughly ahead (`cone`), and only while you
+  fly along with it (your flying velocity within `match` of the car's: not across it or the other way,
+  which the user found too easy); the HUD shows a big
   green DIVE NOW and that car's marker turns green (it stays up for seconds while you glide towards one:
   an earlier version only showed it when the dive's exact path hit the car, which flashed for ~100 ms
   and the user got no kills in 10 minutes). Diving while it shows locks on (`p.lock`, event 'lock',
   whoosh; HUD 'LOCKED ON') and the dive steers to where the car will be when you get down to it
-  (`madHome`, `steer`, up to `maxSpeed`; within `dock` of it, right overhead, it holds you on it:
+  (`madHome`, `steer`, up to `maxSpeed` 900: a swoop that catches a car driving away; within `dock` of it, right overhead, it holds you on it:
   docked); letting go of dive drops the lock. A miss just lands you on
   the track. Each new monster car comes with an alert and a growl. Every monster car has
   a marker over it that shows through everything and keeps its size on screen (red; dark red for trucks;
@@ -256,8 +263,10 @@ wrapper that shows that file offline.
   + one per level, evenly spaced at one speed and still exactly as far apart after a minute, smashing them
   all clears the level; free ride respawns, one more every 5 kills, every 3rd new one a truck; diving from a loop top smashes small
   ones and trucks, hopping into a truck loses, catching a small one up and hopping it, DIVE NOW shows
-  over a truck below (≥ 80% of spots) and the locked-on dive smashes it (≥ 85%), DIVE NOW stays up for
-  ~2 s while gliding towards one, you're faster than them, running into one loses, all go
+  when gliding behind and above a moving one and the locked-on dive smashes it (≥ 90%), DIVE NOW stays up
+  over a second gliding along with one, lock-on only flying along with it (not the other way or across),
+  updrafts fewer each level and obstacles on the last three, flying into one loses, obstacles clear of
+  the track, you're faster than them, running into one loses, all go
   determinism; its test `pilot` turns to fly along the track below it).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
@@ -316,13 +325,13 @@ wrapper that shows that file offline.
   terrain, trees and houses stay Lambert (cheap). Track tubes, ties and pillars are
   split into map tiles (`tileKey`, `tiledMatrices`) so the renderer and the shadow pass
   can skip off-screen tiles; keep big new geometry tiled too.
-- **Graphics setting** (menu, stored as `rollercoasterracer.scenery`): **High** = sun
+- **Graphics setting** (Settings screen, stored as `rollercoasterracer.scenery`): **High** = sun
   shadows (1024 map, box that follows the player, blob shadows off), **Medium** = same
   without shadows, **Low** = fewer trees, shorter fog, lower resolution, no shadows.
   **Dynamic resolution** (`adaptResolution`) lowers the 3D view's pixel ratio during
   a ride when frames take over 24 ms (down to 0.75 px per CSS px) and raises it again
   under 13 ms; the HUD canvas always stays sharp.
-- **Sky: Day / Night / Auto** (menu, stored as `rollercoasterracer.sky`, default Day):
+- **Sky: Day / Night / Auto** (Settings screen, stored as `rollercoasterracer.sky`, default Day):
   sets `data-theme` on the page (`applySky`), which picks the light/dark CSS and
   `PALETTE.light` / `PALETTE.dark`; Auto follows the device's light/dark setting.
 - **Studio logo (Vin or Lose Games):** embedded once as a WebP data URI in the
@@ -332,7 +341,7 @@ wrapper that shows that file offline.
   block so the logo appears immediately.
 - **Sound** (`SFX`): every sound is synthesised with Web Audio (oscillators, filtered
   noise, distortion), no audio files, so the game stays one offline file. The audio
-  context starts on the first tap/key (browser rule). Sound On/Off on the main menu,
+  context starts on the first tap/key (browser rule). Sound On/Off on the Settings screen,
   stored as `rollercoasterracer.sound`. Coin Run: coin tink-tink, gift ding (jackpot
   coin cascade, fairy shimmer), jump, brake screech, critter chitter / monster growl
   ~1.5 s before you reach them (warning), falling whistle / rising wave, landing boom /

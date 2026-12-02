@@ -10,7 +10,7 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newMadness, madStep, madAt, madWrap, madDiff, madPlayerPos, madDraft, MAD };')();
+const G = new Function(src + 'return { newMadness, madStep, madAt, madWrap, madDiff, madPlayerPos, madDraft, madDiveTarget, MAD };')();
 const { MAD } = G, STEP = 1 / 120;
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) { fails++; process.exitCode = 1; } };
@@ -153,39 +153,30 @@ const stompTest = (size, how) => {
     return { jump: j, ...pilot(mm), dive: jumped && !mm.p.on && mm.p.airT > 0.9 }; });
   ok(jumped && !m.p.dead && m.p.on, `catching up a small monster car: hop it and it passes underneath (${m.p.dead || 'on the rails'})`); }
 
-// DIVE NOW: gliding above a monster car, the HUD says when a dive would smash it, and that dive does.
-// Glide from each hill once, note spots where the track you glide along is well below you, then put a
-// truck there and glide again.
-{ const cands = [];
-  for (const h of hills) {
-    const g = quiet(G.newMadness(1)); g.p.s = h.s; g.p.lastS = h.s; g.p.v = 150; let j0 = false, next = 1.2;
-    ride(g, 14, mm => { const j = !j0 && mm.p.on; if (j) j0 = true; return { jump: j, ...pilot(mm) }; }, mm => {
-      if (!mm.p.on && mm.time > next) {
-        next = mm.time + 0.4;
-        // the track right under you (the one you're gliding along), well below
-        let bi = -1, bd = 1e9; for (let i = 0; i < P0.length; i += 2) { const q = P0[i]; if (q.uz < 0.85 || q.z > mm.p.pos.z) continue; const d = (q.x - mm.p.pos.x) ** 2 + (q.y - mm.p.pos.y) ** 2; if (d < bd) { bd = d; bi = i; } }
-        if (bi >= 0 && bd < 15 * 15 && P0[bi].z < mm.p.pos.z - 60 - MAD.foes.big.h) cands.push({ hs: h.s, at: C0[bi] });
-      }
-      return mm.p.dead || (j0 && mm.p.on && mm.time > 0.3);
-    });
+// DIVE NOW: gliding along behind and above a moving monster car, DIVE NOW comes up, stays up, and the
+// locked-on dive smashes it (from places all round the circuit, small cars and trucks)
+const glideBehind = (m, f, back, up) => {
+  const q = G.madAt(m.T, f.s), q2 = G.madAt(m.T, f.s + 3), tx = (q2.x - q.x) / 3, ty = (q2.y - q.y) / 3, n = Math.hypot(tx, ty);
+  Object.assign(m.p, { on: false, airT: 1, diveOk: false, pos: { x: q.x - tx / n * back, y: q.y - ty / n * back, z: q.z + up }, vel: { x: tx / n * MAD.glide.speed, y: ty / n * MAD.glide.speed, z: -MAD.glide.sink } });
+};
+{ let tried = 0, shown = 0, kills = 0, longest = 0;
+  for (let s0 = 300; s0 < L0 && tried < 24; s0 += 431) {
+    if (G.madAt(T0, s0).uz < 0.97 || G.madAt(T0, s0 + 300).uz < 0.97 || loopDist(s0) < 600) continue;
+    for (const size of ['small', 'big']) {
+      const m = quiet(G.newMadness(1)); m.foes.push({ id: 90, size, s: s0, v: MAD.foeV, t: 0, dir: 1 });
+      glideBehind(m, m.foes[0], 200, 180); tried++;
+      let saw = false, up = 0;
+      ride(m, 5, mm => { if (mm.p.diveAt) { saw = true; up += STEP; longest = Math.max(longest, up); } else up = 0; return { lean: 0, dive: saw }; }, mm => mm.kills > 0 || mm.p.on);
+      if (saw) shown++; if (m.kills === 1 && !m.p.dead) kills++;
+    }
   }
-  let shown = 0, kills = 0;
-  for (const c of cands) {
-    const m = quiet(G.newMadness(1)); m.p.s = c.hs; m.p.lastS = c.hs; m.p.v = 150; let j1 = false, saw = false;
-    m.foes.push({ id: 97, size: 'big', s: c.at, v: 0, t: 0, dir: 1 });
-    ride(m, 14, mm => { mm.foes.forEach(f => { f.v = 0; }); const j = !j1 && mm.p.on; if (j) j1 = true; if (mm.p.diveAt) saw = true;
-      return { jump: j, ...(saw ? { lean: mm.p.lean } : pilot(mm)), dive: saw }; }, mm => mm.kills > 0 || (j1 && mm.p.on && mm.time > 0.3));   // dive, holding the lean you have
-    if (saw) { shown++; if (m.kills === 1 && !m.p.dead) kills++; }
-    if (process.env.DBG && saw) console.log('    dive', c.hs, c.at, 'kills', m.kills, 'dead', m.p.dead, 'on', m.p.on);
-  }
-  ok(shown >= cands.length * 0.8 && kills >= shown * 0.85, `DIVE NOW shows over a truck below you (${shown} of ${cands.length} spots) and the locked-on dive smashes it (${kills} of ${shown}; a miss just lands you on the track)`); }
+  ok(tried >= 8 && shown === tried && kills >= shown * 0.9, `DIVE NOW comes up gliding along behind and above a monster car (${shown} of ${tried}) and the locked-on dive smashes it (${kills} of ${shown})`);
+  let s0 = 300; while (!(G.madAt(T0, s0).uz > 0.99 && G.madAt(T0, s0 + 400).uz > 0.99 && G.madAt(T0, s0 + 800).uz > 0.99 && loopDist(s0) > 900)) s0 += 30;
+  const m = quiet(G.newMadness(1));
+  m.foes.push({ id: 91, size: 'big', s: s0, v: MAD.foeV, t: 0, dir: 1 }); glideBehind(m, m.foes[0], 150, 200);
+  let up = 0, best = 0; ride(m, 3, mm => { if (mm.p.diveAt) { up += STEP; best = Math.max(best, up); } else up = 0; return { lean: pilot(mm).lean }; }, mm => mm.p.on);   // steering along with it
+  ok(best > 0.8, `DIVE NOW stays up while you glide along with it (${best.toFixed(1)} s at a time)`); }
 
-{ const m = quiet(G.newMadness(1)), h = hills[0], q0 = G.madAt(T0, h.s + 900);
-  // gliding off a hilltop with a truck ahead below: DIVE NOW stays up long enough to react to
-  m.p.s = h.s; m.p.lastS = h.s; m.p.v = 150; m.foes.push({ id: 94, size: 'big', s: h.s + 900, v: 0, t: 0, dir: 1 });
-  let jumped = false, up = 0, best = 0;
-  ride(m, 6, mm => { mm.foes.forEach(f => { f.v = 0; }); const j = !jumped && mm.p.on; if (j) jumped = true; if (mm.p.diveAt) { up += STEP; best = Math.max(best, up); } else up = 0; return { jump: j, ...pilot(mm) }; }, mm => jumped && mm.p.on && mm.time > 0.3);
-  ok(best > 0.8, `DIVE NOW stays up while you glide towards a monster car below (${best.toFixed(1)} s at a time)`); }
 ok(MAD.foeV < MAD.cruise, 'you are faster than the monster cars');
 { const m = quiet(G.newMadness(1)), q = G.madAt(T0, flat + 400);
   m.foes.push({ id: 95, size: 'big', s: flat + 400, v: 0, t: 0, dir: 1 });
@@ -234,6 +225,29 @@ ok(MAD.foeV < MAD.cruise, 'you are faster than the monster cars');
     if (m.kills > k0) counts.push(m.foes.length);
   }
   ok(m.zone === 'volcano' && m.kills === 11 && counts.join(',') === '3,3,3,3,4,4,4,4,4,5,5' && sizes.join('').startsWith('ssbssbssbssbss'), `free ride: smashed ones come back, one more every 5 kills (${counts.join(',')}), every 3rd new one a truck (${sizes.join('')})`); }
+
+// lock-on only when you fly along with the monster car: same spot above it, flying its way = DIVE NOW;
+// flying across or the other way = no lock
+{ const m = G.newMadness(1, { mode: 'free', zone: 'plains' }), f = m.foes[0]; m.foes = [f]; f.s = spots.length && 0 || f.s;
+  for (let s0 = 0; s0 < m.T.L; s0 += 50) if (G.madAt(m.T, s0).uz > 0.99 && G.madAt(m.T, s0 + 200).uz > 0.99 && G.madAt(m.T, s0 - 200).uz > 0.99) { f.s = s0; break; }
+  const q = G.madAt(m.T, f.s), q2 = G.madAt(m.T, f.s + 3);
+  const tx = (q2.x - q.x) / 3, ty = (q2.y - q.y) / 3, try_ = (vx, vy) => { Object.assign(m.p, { on: false, airT: 1, pos: { x: q.x - tx * 150, y: q.y - ty * 150, z: q.z + 200 }, vel: { x: vx, y: vy, z: -MAD.glide.sink } }); return !!G.madDiveTarget(m); };
+  const along = try_(tx * MAD.glide.speed, ty * MAD.glide.speed), back = try_(-tx * MAD.glide.speed, -ty * MAD.glide.speed), across = try_(-ty * MAD.glide.speed, tx * MAD.glide.speed);
+  ok(along && !back && !across, `lock-on only when flying along with it (along: ${along}, the other way: ${back}, across: ${across})`); }
+// updrafts: more on the early levels; the last three have obstacles to glide round; flying into one loses
+{ const T = l => G.newMadness(1, { mode: 'camp', level: l }).T, drafts = MAD.zones.map((z, i) => T(i + 1).drafts.length), obs = MAD.zones.map((z, i) => T(i + 1).obstacles.length);
+  ok(drafts.every((d, i) => !i || d <= drafts[i - 1]) && drafts[0] > drafts[6] && obs.slice(0, 4).every(n => !n) && obs.slice(4).every(n => n >= 4), `updrafts per level ${drafts.join(' ')}, obstacles ${obs.join(' ')}`);
+  let hits = [];
+  for (const lv of [5, 6, 7]) {
+    const m = quiet(G.newMadness(1, { mode: 'camp', level: lv })), o = m.T.obstacles[0];
+    Object.assign(m.p, { on: false, airT: 1, pos: { x: o.x - 200, y: o.y, z: o.kind === 'rock' ? o.z : 150 }, vel: { x: MAD.glide.speed, y: 0, z: 0 } });
+    ride(m, 2, {}); hits.push(m.p.dead);
+  }
+  ok(hits.join(',') === 'spire,tower,rock', `gliding into a rock spire, a skyscraper or an asteroid loses (${hits.join(', ')})`); }
+{ let clearAll = true;
+  for (const lv of [5, 6, 7]) { const T = G.newMadness(1, { mode: 'camp', level: lv }).T;
+    for (const o of T.obstacles) for (const p of T.edge.pts) if (Math.hypot(p.x - o.x, p.y - o.y) < o.r + 40) clearAll = false; }
+  ok(clearAll, 'obstacles stand clear of the track'); }
 
 // the same inputs replay the same run
 const play = seed => { const m = G.newMadness(seed); let k = 0;
