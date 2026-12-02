@@ -1583,8 +1583,11 @@ function genRunPiece(run) {
     if (run.hunt) {
       // Monster Hunt: the zone's height, reached gently, and low hills (none in a boss fight)
       dz = arena ? 0 : huntZoneZ(zone) - run.pz;   // boss fight: level
-      dz = Math.sign(dz) * Math.min(Math.abs(dz), 0.05 * L);   // height changes slowly (up/down throws the view off)
-      if (!arena && type !== 'intro' && rng() < 0.5) { wave = (4 + 1.2 * run.hunt.level) * (rng() < 0.5 ? -1 : 1); wk = 1; }   // only gentle hills (under ~8°)
+      dz = Math.sign(dz) * Math.min(Math.abs(dz), 0.08 * L);   // height changes gently
+      if (!arena && type !== 'intro' && rng() < 0.55) {     // hills you can turn the camera over: up to ~6° → 13° with the level
+        const H = (25 + 7 * run.hunt.level) * (0.7 + 0.3 * rng()), down = run.pz > 150 && rng() < 0.5 ? -1 : 1;   // dips only where there's room under the track
+        zf = s => dz * smooth01(s / L) + down * H * Math.sin(Math.PI * s / L) ** 2;
+      }
     } else if (zone === 'space' && type !== 'intro') {
       dz = run.pz < 220 ? 220 - run.pz + rng() * 300 : (rng() * 2 - 1) * Math.min(0.5 * L, 650);
       dz = clamp(run.pz + dz, 220, 1600) - run.pz;
@@ -1624,15 +1627,18 @@ function genRunPiece(run) {
     const feats = zone === 'sea' ? ['dip', 'dip', 'diploop', 'diploop', 'bigloop', 'cork']
       : zone === 'cave' ? ['bigloop', 'bigloop', 'cork', 'hloop', 'camel']
       : zone === 'city' ? ['tower', 'tower', 'tower', 'helix', 'helix', 'bigloop', 'cork'] : ['bigloop', 'bigloop', 'bigloop', 'cork', 'camel', 'hloop'];
-    let feat = feats[Math.floor(rng() * feats.length)];
+    // Monster Hunt (free look): only gentle shapes: twists, flat loops, one low hump, a splash dip; wide
+    // vertical loops from level 3
+    const huntFeats = run.hunt && ['cork', 'hloop', 'hloop', 'camel', ...(zone === 'sea' ? ['dip'] : []), ...(run.hunt.level >= 3 ? ['bigloop'] : [])];
+    let feat = (huntFeats || feats)[Math.floor(rng() * (huntFeats || feats).length)];
     if (feat === 'tower' && run.pz > 600) feat = 'helix';              // high up already: spiral down instead
     L = Math.round(1000 + rng() * 300);
     let pts, cork = null, R = 0, loopSo = null, marks = null;
     if (feat === 'tower') ({ pts, L, marks } = runTowerClimb(run, piece));
     else if (feat === 'helix') ({ pts, L, marks } = runHelix(run, piece));
     else if (feat === 'camel') {
-      const H = 90 + 45 * rng();
-      pts = runLocal(L, null, x => (x > 180 && x < L - 180 ? H * Math.sin(Math.PI * 2 * (x - 180) / (L - 360)) ** 2 : 0), null, run.pz);
+      const H = run.hunt ? 55 + 25 * rng() : 90 + 45 * rng(), k = run.hunt ? 1 : 2;     // Monster Hunt: one long low hump (~15°)
+      pts = runLocal(L, null, x => (x > 180 && x < L - 180 ? H * Math.sin(Math.PI * k * (x - 180) / (L - 360)) ** 2 : 0), null, run.pz);
     } else if (feat === 'dip' || feat === 'diploop') {
       // a splash dip: down under the sea and back up
       pts = runLocal(L, null, x => -34 * smooth01((x - 150) / 220) * smooth01((L - 150 - x) / 220), null, run.pz);
@@ -1813,18 +1819,19 @@ function runStep(run, input, dt) {
    ===================================================================== */
 const HUNT = {
   levels: ['plains', 'cave', 'sea', 'volcano', 'mountains', 'city', 'space'],
-  speed: 2,                                 // × RUN.base: a steady ride at twice Coin Run's starting speed
+  speed: 1.5,                               // × RUN.base: a steady ride (slower since free look: time to turn round on a phone)
   hearts: 5, hurtT: 0.6,                    // hits you can take; no further hits for this long after one
   gunStep: 0.5, lifeStep: 2,                // upgrades: each Gun level fires 0.5× faster; each Life level adds 2 hearts
   // balance (tuned with tools/hunt-reaction.js, a 300 ms reaction-time player turning its view at 3 rad/s)
   hpGrow: 0, speedGrow: 0.05,               // monster health / speed: × (1 + grow × (level − 1)) (health is set per zone in HUNT_FOES)
-  spawnAvg: [2.2, 2.8, 3, 3.2, 3, 2.9, 3],  // average seconds between spawns, by level (× ramp × 0.6..1.4); slow, as they come from all sides
+  spawnAvg: [2.6, 3.1, 3.3, 3.5, 3.4, 3.3, 3.4],  // average seconds between spawns, by level (× ramp × 0.6..1.4); slow, as they come from all sides
   maxAlive: [2, 0.4],                       // at most a + b × level monsters at once
   pair: 0.15,                               // chance of a second monster spawning at the same time
   bossHpGrow: 0.2,                          // boss health × (1 + grow × (level − 1))
   volley: 0.26,                             // boss throws come in volleys: about volley × level extra things at once
-  foeSpeed: 1.5,                            // all monsters' base speed × this
-  fire: 0.11, bulletV: 2400, bulletLife: 0.45,
+  foeSpeed: 1.1,                            // all monsters' base speed × this
+  fire: 0.11, bulletV: 4000, bulletLife: 0.3,   // fast shots: what's in the crosshair is hit at once
+  leadCone: 0.07,                           // a shot aimed within this (rad) of something leads it (aims where it'll be)
   quota: level => 20 + 10 * level,          // kills before the boss comes
   // track hazards (jump over broken track, brake for falling things) and health packs (jump to grab)
   hazEvery: [0, 11, 10, 9, 8, 7.5, 7],      // seconds between hazards in the monster phase, by level (0 = none)
@@ -1834,13 +1841,14 @@ const HUNT = {
   hazAhead: 3.4,                            // hazards appear this many seconds of riding ahead
   hazGap: 3.3,                              // and at least this many seconds of riding apart
   spawnRamp: [1.4, 0.8],
+  walkAhead: [1100, 400], walkBehind: [420, 200],   // walkers start this far ahead / behind you along the track (+ up to the 2nd number)
   fromBehind: 0.3,                          // share of walkers that come from behind you (faster than you)
   walkSpread: [120, 60],                    // walkers start up to a + b × level to the side of the track                    // spawn gaps × this at the level's start → near the boss
   // Hard mode: hazards this many times as often (level 1 too), boss fights keep the weaving
-  // track (no level stretch), and the gun fires half as often at every upgrade level
-  hard: { haz: 3.5, hazL1: 11, hazGap: 2.2, dropGap: 3.4, gun: 0.5 },
+  // track (no level stretch), and the gun fires 0.7× as often at every upgrade level
+  hard: { haz: 2.5, hazL1: 11, hazGap: 2.6, dropGap: 3.4, gun: 0.7 },   // (eased from 3.5× hazards and a half-speed gun for phone play)
   curve: [0.1, 0.18, 0.28, 0.38, 0.48, 0.58, 0.68],  // how much the track bends, by level (no loops: they'd hide monsters)
-  show: [0, 0, 0, 0, 0, 0, 0],                       // no loops or corkscrews (they hide monsters)
+  show: [0.15, 0.2, 0.25, 0.28, 0.3, 0.32, 0.35],   // share of show pieces (gentle twists, flat loops, a low hump; wide loops from level 3)
   gunH: 20,                                 // the gun is this high above the track
   big: 2, bossBig: 1.6,                     // monsters and bosses are drawn (and hit) this much bigger than their models
   bossGap: 420,                             // the boss keeps this far ahead of you (far enough for it and its parts to fit on screen)
@@ -1938,7 +1946,7 @@ function huntSpawn(run, view) {
     // ahead (walking at you) or behind (running after you); anywhere across the ground beside
     // the track, closing in on it as they come. Some dodge your shots by jumping (from level 2).
     m.back = rng() < HUNT.fromBehind;
-    m.cs = m.back ? p.cs - 420 - rng() * 200 : p.cs + 750 + rng() * 300;
+    m.cs = m.back ? p.cs - HUNT.walkBehind[0] - rng() * HUNT.walkBehind[1] : p.cs + HUNT.walkAhead[0] + rng() * HUNT.walkAhead[1];
     m.lat0 = (rng() * 2 - 1) * Math.min(HUNT.walkSpread[0] + HUNT.walkSpread[1] * L, 650); m.lat = m.lat0;
     m.dodger = rng() < Math.min(0.5, 0.1 * (L - 1)); m.jumpT = -1; m.jumpCd = 0;
   } else {
@@ -1989,6 +1997,7 @@ function huntAddHazard(run, kind, src) {
   const H = run.hunt, p = run.p, V = HUNT_V();
   let cs = Math.max(p.cs + HUNT.hazAhead * V, H.freeCs);
   if (kind === 'drop') cs = Math.max(cs, (H.lastDropCs ?? -1e9) + HUNT.hard.dropGap * V);   // a brake needs its cooldown back
+  for (const pc of run.pieces) if (pc.type === 'show' && cs > pc.s0 - 60 && cs < pc.s0 + pc.len + 60) cs = pc.s0 + pc.len + 60;   // never in a loop or twist
   const bd = HUNT_BOSS[H.zone], style = src === 'boss' && bd.drop ? bd.drop : RUN_DROP[H.zone] || 'boulder';
   const hz = { id: H.nextId++, kind, cs, style, t0: -1, src };
   H.hazards.push(hz); H.freeCs = cs + (H.hard ? HUNT.hard.hazGap : HUNT.hazGap) * V;
@@ -2101,9 +2110,27 @@ function huntStep(run, input, dt) {
   H.ink = Math.max(0, (H.ink || 0) - dt);
   // your gun: fires on its own along your aim
   H.fireT -= dt;
+  const leadOn = huntLeadTargets(run);
   if (input.aim && H.fireT <= 0) {
     const a = input.aim, n = Math.hypot(a.dx, a.dy, a.dz) || 1;
-    H.bullets.push({ x: g.x, y: g.y, z: g.z, vx: a.dx / n * HUNT.bulletV, vy: a.dy / n * HUNT.bulletV, vz: a.dz / n * HUNT.bulletV, t: 0 });
+    // shots start on the crosshair's line (a.from: the point on the camera's ray next to your gun) and
+    // carry your speed, so on screen they fly straight out of the crosshair
+    const o = a.from && Math.hypot(a.from.x - g.x, a.from.y - g.y, a.from.z - g.z) < 120 ? a.from : g;
+    let d = { x: a.dx / n, y: a.dy / n, z: a.dz / n }, best = null, bestA = HUNT.leadCone;
+    // pointing at something: aim where it will be when the shot gets there (lead), so what's under the
+    // crosshair is hit even when it's moving along with you beside or behind you
+    for (const tg of leadOn) {
+      const c = tg.c, m = Math.hypot(c.x - o.x, c.y - o.y, c.z - o.z) || 1;
+      const ang = Math.acos(clamp(((c.x - o.x) * d.x + (c.y - o.y) * d.y + (c.z - o.z) * d.z) / m, -1, 1));
+      if (ang < bestA) { bestA = ang; best = tg; }
+    }
+    if (best && best.v) {                                   // lead it by its speed relative to you (the shot has your speed too)
+      const rv = { x: best.v.x - pv.x, y: best.v.y - pv.y, z: best.v.z - pv.z };
+      let q = best.c;
+      for (let i = 0, tt = 0; i < 3; i++) { tt = Math.hypot(q.x - o.x, q.y - o.y, q.z - o.z) / HUNT.bulletV; q = { x: best.c.x + rv.x * tt, y: best.c.y + rv.y * tt, z: best.c.z + rv.z * tt }; }
+      const m = Math.hypot(q.x - o.x, q.y - o.y, q.z - o.z) || 1; d = { x: (q.x - o.x) / m, y: (q.y - o.y) / m, z: (q.z - o.z) / m };
+    }
+    H.bullets.push({ x: o.x, y: o.y, z: o.z, vx: d.x * HUNT.bulletV + pv.x, vy: d.y * HUNT.bulletV + pv.y, vz: d.z * HUNT.bulletV + pv.z, t: 0, ox: g.x - o.x, oy: g.y - o.y, oz: g.z - o.z });   // o*: the gun's offset (only for drawing)
     H.fireT = huntFireEvery(H.gun, H.hard);
     H.events.push({ type: 'fire' });
   }
@@ -2132,6 +2159,16 @@ function huntStep(run, input, dt) {
   H.bullets = H.bullets.filter(b => !b.dead);
   H.foes = H.foes.filter(m => !m.dead);
   H.shots = H.shots.filter(s => !s.dead);
+  H.prevPos = new Map(huntLeadTargets(run).map(tg => [tg.ref, tg.c])); H.lastDt = dt;   // for next step's velocities
+}
+// What a shot can be aimed at, with where it is and how fast it's going (from last step's position)
+function huntLeadTargets(run) {
+  const H = run.hunt, prev = H.prevPos || new Map(), out = [], k = 1 / (H.lastDt || 1 / 120);
+  const add = (ref, c) => { const p = prev.get(ref); out.push({ ref, c, v: p ? { x: (c.x - p.x) * k, y: (c.y - p.y) * k, z: (c.z - p.z) * k } : null }); };
+  for (const m of H.foes) if (!m.dead) add(m, huntPos(run, m));
+  for (const s of H.shots) if (!s.dead) out.push({ ref: s, c: { x: s.x, y: s.y, z: s.z }, v: { x: s.vx, y: s.vy, z: s.vz } });
+  if (H.boss) for (const pt of huntBossParts(run)) if (pt.kind !== 'trap') add(pt, { ...pt.c });
+  return out;
 }
 
 // The boss's frame: f towards you (level), u up, r to its right
@@ -4925,7 +4962,7 @@ function resetRun() {
   for (const pc of runWorld.pieces.keys()) dropRunPiece(pc);
   runWorld.occ.clear(); runWorld.trk.clear(); runWorld.terrains = [];
   huntClear();
-  huntLook.yaw = 0; huntLook.pitch = 0.06; huntLook.drag = null; huntLook.tip0 = null;
+  huntLook.yaw = 0; huntLook.pitch = 0.06; huntLook.drag = null; huntLook.tip0 = null; huntLook.base.set(0, 0, 0);
   run = huntLevel ? newHunt(randomSeed(), huntLevel, { ...(huntMode === 'campaign' && huntCamp() ? huntCamp() : huntSave.practice), hard: !!huntSave.hard }) : newRun(randomSeed(), runStart);
   runPress.jump = false;
   elapsed = 0; particles = []; cam.shake = 0;
@@ -5759,7 +5796,7 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
-const HUNT_VERSION = 'Monster Hunt test 16 (tilt the phone to keep turning)';   // shown on the start screen, to tell which version you have
+const HUNT_VERSION = 'Monster Hunt test 17 (shots fly out of the crosshair; gentle hills, twists and wide loops; easier on phones)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',
@@ -5897,12 +5934,16 @@ const v3 = (q, out = new THREE.Vector3()) => out.set(q.x, q.z, q.y);    // map �
 // goes. The gun always shoots at the crosshair in the middle of the screen. Aim help: a monster or
 // throw near the crosshair is aimed at exactly (wider on touch screens, where the camera is also
 // pulled gently towards it).
-const huntLook = { yaw: 0, pitch: 0.06, drag: null, tip0: null };
+const huntLook = { yaw: 0, pitch: 0.06, drag: null, tip0: null, base: new THREE.Vector3() };
 const HUNT_LOOK = { mouse: 0.0024, touch: 2.6, keys: 2.2, tilt: { yaw: 2.4, pitch: 1.3, deadRoll: 4, deadTip: 6, full: 28 }, pitchMin: -0.5, pitchMax: 0.9,
                     help: { mouse: 34, touch: 90 }, pull: { touch: 2.4, mouse: 0 } };
 function huntCamera(dt, snap) {
   const pose = riderPose(), pt = pointAt(pose.e, pose.s), fr = frameAt(pt);
-  camF.lerp(fr.f, snap ? 1 : 1 - Math.exp(-dt * 4)).normalize();
+  // the way the track goes, flat: followed smoothly, but not while the track points up, down or back
+  // (in a loop), so the view doesn't spin round at the top of one
+  const hf = new THREE.Vector3(fr.f.x, 0, fr.f.z), hn = hf.length();
+  if (snap || huntLook.base.lengthSq() < 0.5) huntLook.base.copy(hn > 1e-3 ? hf.divideScalar(hn) : new THREE.Vector3(1, 0, 0));
+  else if (hn > 0.35 && hf.dot(huntLook.base) > 0.2 * hn) huntLook.base.lerp(hf.divideScalar(hn), 1 - Math.exp(-dt * 4)).normalize();
   const sp = run.hunt.zone === 'space';
   if (state === 'running') {
     const kt = (keys.has('arrowright') || keys.has('d') ? 1 : 0) - (keys.has('arrowleft') || keys.has('a') ? 1 : 0);
@@ -5917,9 +5958,7 @@ function huntCamera(dt, snap) {
   }
   huntLook.pitch = clamp(huntLook.pitch, sp ? -1.3 : HUNT_LOOK.pitchMin, sp ? 1.3 : HUNT_LOOK.pitchMax);
   huntLook.yaw = Math.atan2(Math.sin(huntLook.yaw), Math.cos(huntLook.yaw));
-  const f0 = new THREE.Vector3(camF.x, 0, camF.z);
-  if (f0.lengthSq() < 1e-6) f0.set(1, 0, 0);
-  f0.normalize();
+  const f0 = huntLook.base;
   const right = new THREE.Vector3(-f0.z, 0, f0.x), cy = Math.cos(huntLook.yaw), sy = Math.sin(huntLook.yaw);
   const flat = new THREE.Vector3().addScaledVector(f0, cy).addScaledVector(right, sy);
   const dir = flat.clone().multiplyScalar(Math.cos(huntLook.pitch)); dir.y = Math.sin(huntLook.pitch);
@@ -5967,9 +6006,12 @@ function huntAim() {
   const hw = huntWorld(), g = huntGun(run);
   const best = huntNearCross(HUNT_LOOK.help[coarse ? 'touch' : 'mouse']);
   hw.lock = best && best.c;
-  if (best) return { dx: best.c.x - g.x, dy: best.c.y - g.y, dz: best.c.z - g.z };
-  const d = camera3.getWorldDirection(new THREE.Vector3()), o = camera3.position, k = 700;
-  return { dx: o.x + d.x * k - g.x, dy: o.z + d.z * k - g.y, dz: o.y + d.y * k - g.z };
+  // shots start on the camera's ray next to your gun, so they fly straight out of the crosshair
+  const d = camera3.getWorldDirection(new THREE.Vector3()), o = camera3.position;
+  const k = (g.x - o.x) * d.x + (g.y - o.z) * d.z + (g.z - o.y) * d.y;
+  const from = { x: o.x + d.x * k, y: o.z + d.z * k, z: o.y + d.y * k };
+  if (best) return { dx: best.c.x - from.x, dy: best.c.y - from.y, dz: best.c.z - from.z, from };
+  return { dx: d.x, dy: d.z, dz: d.y, from };
 }
 const huntLooking = () => mode === 'run' && run && run.hunt && state === 'running';
 canvas.addEventListener('pointerdown', e => {
@@ -6086,8 +6128,10 @@ function syncHunt() {
   // your shots: short glowing bolts along their flight
   const o = new THREE.Object3D();
   hw.bolts.count = Math.min(64, H.bullets.length);
+  const rvx = gun.tx * run.p.v, rvy = gun.ty * run.p.v, rvz = gun.tz * run.p.v;
   H.bullets.slice(0, 64).forEach((b, i) => {
-    o.position.set(b.x, b.z, b.y); o.lookAt(b.x + b.vx, b.z + b.vz, b.y + b.vy); o.updateMatrix(); hw.bolts.setMatrixAt(i, o.matrix);
+    const k = Math.max(0, 1 - b.t / 0.1), x = b.x + (b.ox || 0) * k, y = b.y + (b.oy || 0) * k, z = b.z + (b.oz || 0) * k;   // drawn leaving the gun, merging into the crosshair's line
+    o.position.set(x, z, y); o.lookAt(b.x + b.vx - rvx, b.z + b.vz - rvz, b.y + b.vy - rvy); o.updateMatrix(); hw.bolts.setMatrixAt(i, o.matrix);   // pointed the way it moves as you see it (shots carry your speed)
   });
   hw.bolts.instanceMatrix.needsUpdate = true;
   // what happened this step: sparks, sounds, a shake when you're hit
@@ -6260,7 +6304,7 @@ function showHuntReady() {
       const p = t => { const e = document.createElement('p'); e.className = 'run-best'; e.textContent = t; return e; };
       const rows = [seg('Play', [['campaign', 'Campaign'], ['practice', 'Practice']], huntMode, k => { huntMode = k; showHuntReady(); }),
                     seg('Difficulty', [[false, 'Normal'], [true, 'Hard']], !!huntSave.hard, k => { huntSave.hard = k; saveHunt(); showHuntReady(); })];
-      if (huntSave.hard) rows.push(p('Hard: jumps and drops come 3-4 times as often, the track keeps weaving during boss fights, and your gun fires half as fast.'));
+      if (huntSave.hard) rows.push(p('Hard: falling things (and broken track in boss fights) come 2.5 times as often, the track keeps weaving during boss fights, and your gun is slower.'));
       if (huntMode === 'campaign') {
         const c = huntCamp();
         if (c) {

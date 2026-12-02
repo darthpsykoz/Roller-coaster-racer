@@ -112,8 +112,8 @@ wrapper that shows that file offline.
 - **Monster Hunt** (third mode on the main menu, test branch `hunt`; core: `HUNT`, `HUNT_FOES`,
   `HUNT_BOSS`, `newHunt`, `huntStep`; browser: `showHuntReady`, `syncHunt`, `huntAim`, `drawHuntHud`):
   a Coin Run course (`newRun(seed, zone, { level })`, `run.hunt`) with no coins, obstacles or
-  splits, at a steady `HUNT.speed` (2) × `RUN.base`, twice Coin Run's starting speed, while monsters come at you **from all sides** (test 14, the user's design): walkers along the ground towards
-  the track, from ahead or from behind (`HUNT.fromBehind` 0.3, faster than you; up to `walkSpread` 120 + 60 × level to
+  splits, at a steady `HUNT.speed` (1.5) × `RUN.base` (was 2; slowed for free look on phones), while monsters come at you **from all sides** (test 14, the user's design): walkers along the ground towards
+  the track, from ahead (`walkAhead` 1100-1500 along the track: they close in at your speed plus theirs) or from behind (`HUNT.fromBehind` 0.3, `walkBehind`, faster than you; up to `walkSpread` 120 + 60 × level to
   the side), flyers from any bearing round you, a little above you (never below 40, i.e. above the ground; any height
   in space), closing in and weaving. **Free look:** the mouse (pointer lock after a click; Esc frees it; one huge
   movement on locking is ignored), dragging a finger, ← → or tilting the phone **as a joystick** (test 16; the user found a
@@ -123,26 +123,36 @@ wrapper that shows that file offline.
   `huntLook.tip0`) = keep looking down/up, up to `pitch` 1.3 rad/s; dead zones 4° / 6°, full at 28°, ^1.5 curve; top
   tipped towards you = look up; Settings "Hunt aim": Drag + tilt phone (default) / Drag, `rollercoasterracer.gyroaim`,
   touch screens only; iPhone asks permission) turn the camera (`huntLook` yaw/pitch
-  relative to the track's heading, `huntCamera`: behind and over your gun, pitch −0.5..0.9, ±1.3 in space). Your gun
+  relative to the track's flat heading `huntLook.base`, which isn't updated while the track points up, down or back,
+  so loops don't spin the view; `huntCamera`: behind and over your gun, pitch −0.5..0.9, ±1.3 in space). Your gun
   (`HUNT.gunH` above the track) fires on its own every `HUNT.fire` s along `input.aim`, which the browser points
-  through the **fixed crosshair in the middle of the screen** (`huntAim`), or straight at a monster/thrown thing near
+  through the **fixed crosshair in the middle of the screen** (`huntAim`). **Shots fly out of the crosshair** (test 17;
+  the user saw an offset): they start on the camera's ray next to the gun (`aim.from`, used if within 120 of the gun),
+  carry your speed, and are fast (`bulletV` 4000, `bulletLife` 0.3); they're drawn leaving the gun and merging into the
+  crosshair's line in 0.1 s (`ox/oy/oz`, visual only). **Lead:** a shot aimed within `leadCone` (0.07 rad) of a
+  monster/throw/boss part aims where it will be (its velocity from last step, `H.prevPos`, `huntLeadTargets`, relative
+  to yours): without it, things pacing you beside or behind were never hit. The browser aims straight at a monster/thrown thing near
   it (aim help, `huntNearCross`: 34 px mouse, 90 px touch; on touch screens the camera is also pulled gently towards
   it, `huntPull`); never at 'leave it' throws or boss armour. **Red arrows** at the screen's edge point to monsters
   you can't see (yellow for throws), bigger and pulsing as they get close. 7 levels = the zones in order
   plains, cave, sea, volcano, mountains, city, space (`HUNT.levels`). The track weaves left and right more with the
   level (mostly zig-zags; `HUNT.curve` 0.1 → 0.68, about 16° → 92° of turning per 1000 units) but stays nearly level:
   each zone has one height (`huntZoneZ`, where the level starts too), only low hills (4 + 1.2 × level), slopes under
-  ~8°; no loops/corkscrews (`HUNT.show` all 0). Some walkers dodge shots by jumping (`dodger`: min(0.5, 0.1 × (level − 1))).
+  ~6° → 13° with the level (`huntZoneZ` climbs ≤ 0.08 × piece length; dips only above 150); show pieces again since
+  free look (`HUNT.show` 0.15 → 0.35 by level): corkscrews, flat loops, one low hump (~15°), splash dips at sea, wide
+  vertical loops (R 180-250) from level 3; no hazards on show pieces (moved past them). Some walkers dodge shots by jumping (`dodger`: min(0.5, 0.1 × (level − 1))).
   Later levels may need upgrades (planned) rather than be beatable with perfect aim alone.
   Monsters get tougher with the zone, health set per zone in `HUNT_FOES` (walker/flyer: plains 1/1,
   cave 3/2, sea 3/2, volcano 4/3, mountains 4/3, city 5/3, space 5/4; `hpGrow` 0, an earlier
   shrinking multiplier made Space the easiest) and a little faster with the level.
   **Balance** (all in `HUNT`, tuned with `tools/hunt-reaction.js`, a 300 ms reaction-time
-  player that turns its view at `TURN` 3 rad/s and has the touch aim help `HELP` 0.14 rad; free look made spawns
-  much slower: `spawnAvg` 2.2-3.2 s, `maxAlive` 2 + 0.4 × level, `pair` 0.15, so levels last ~1.5-5 minutes): `spawnAvg` per level, `pair` (two at once), `maxAlive`, `foeSpeed`, `speedGrow`,
+  player, **tuned for phones** (test 17): 0.35 s reaction, turning its view at `TURN` 2 rad/s, touch aim help `HELP`
+  0.14 rad, sticking with a target until it's down, taking off ~0.25 s before broken track; free look made spawns much
+  slower: `spawnAvg` 2.6-3.5 s, `maxAlive` 2 + 0.4 × level, `pair` 0.15, `foeSpeed` 1.1, so levels last ~1.5-5.5
+  minutes; it also reports hearts lost by cause): `spawnAvg` per level, `pair` (two at once), `maxAlive`, `foeSpeed`, `speedGrow`,
   `bossHpGrow`, boss `volley` (extra throws at once: the damage a faster gun can't stop, which
-  is what makes Life worth taking). Targets: levels 1-2 ~0-1 hearts lost, 3 ~1, 4 often lost, 5-7 need
-  upgrades; campaigns mixing Gun and Life finish, losing hearts in 6-7; all-Gun or all-Life often lose level 7. The test player jumps and brakes perfectly (300 ms late), so real
+  is what makes Life worth taking). Targets (`node tools/hunt-reaction.js 0.35`): levels 1-2 no hearts lost, 3 0-2, 4 about half lost without
+  upgrades, 6-7 need upgrades; campaigns mixing Gun and Life finish ~3 in 4; all-Life finishes, all-Gun doesn't. The test player jumps and brakes perfectly (300 ms late), so real
   players lose more to hazards, which is damage only Life protects against. After `HUNT.quota(level)` = 20 + 10 × level
   kills the boss comes in from far ahead and stays `HUNT.bossGap` (420) ahead, swaying ±35; the
   track ahead is rebuilt level (`runRebuildAhead` returns where, `hunt.arenaCs`) and the boss waits
@@ -185,12 +195,12 @@ wrapper that shows that file offline.
   for testing). `newHunt(seed, level, { gun, life, hearts })`. Version label `HUNT_VERSION` on
   that screen (bump it with each change so testers can tell which build they have).
   **Hard mode** (Difficulty Normal/Hard on the Monster Hunt screen, `huntSave.hard`, `up.hard`,
-  `hunt.hard`, `HUNT.hard`): jumps and drops 3.5× as often (level 1 too; hazards 2.2 s of riding
-  apart, two drops at least 3.4 s apart so the brake is back), boss fights keep the weaving track
-  (no level stretch), the gun fires half as often at every upgrade level. Normal and Hard keep
+  `hunt.hard`, `HUNT.hard`): hazards 2.5× as often (level 1 too; 2.6 s of riding apart, two drops at least
+  3.4 s apart so the brake is back), boss fights keep the weaving track (no level stretch), the gun fires 0.7× as
+  often at every upgrade level (eased in test 17 from 3.5× and 0.5× for phone play). Normal and Hard keep
   separate campaigns, furthest level and best times (`huntCamp`/`huntSetCamp`, `huntBest`,
-  `huntCampBest`); a HARD tag shows next to the hearts. `HARD=1 node tools/hunt-reaction.js 0.15`
-  measures it (free look, test 14): a 200 ms player finishes the Hard campaign alternating Gun/Life 3 times in 5, taking only Gun 0/5. Progress/best times in `rollercoasterracer.hunt`; `HUNT_ALL_OPEN` (testing)
+  `huntCampBest`); a HARD tag shows next to the hearts.
+  `HARD=1 node tools/hunt-reaction.js 0.3`: mixed campaigns finish about 1-2 in 4. Progress/best times in `rollercoasterracer.hunt`; `HUNT_ALL_OPEN` (testing)
   opens every level. Monsters glow in the cave. `node tools/test-hunt.js` must pass (perfect
   play clears every level using each boss's mechanic, armour hits never do damage, never shooting
   loses, monsters come from all sides and flyers above the ground, no broken track before the boss, determinism).

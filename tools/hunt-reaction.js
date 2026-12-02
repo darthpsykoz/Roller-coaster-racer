@@ -17,12 +17,17 @@ const VIEW = { h: 0.27, v: 0.54 };            // a portrait phone
 // Free look: the player turns the camera towards its target at most TURN rad/s (a quick drag or
 // turn of the phone); the gun shoots at the crosshair, and the aim help takes anything within HELP
 // rad of it (about the 90 px touch-screen aim help on a portrait phone)
-const TURN = +(process.env.TURN || 3), HELP = +(process.env.HELP || 0.14);
-// What the player wants to shoot right now (a reference, so it can be followed later)
-function choose(run) {
+const TURN = +(process.env.TURN || 2), HELP = +(process.env.HELP || 0.14);
+// What the player wants to shoot right now (a reference, so it can be followed later). Like a person,
+// it sticks with the monster it's turning towards until it's down, unless another gets much closer
+function choose(run, cur) {
   const H = run.hunt, g = G.huntGun(run), dist = c => Math.hypot(c.x - g.x, c.y - g.y, c.z - g.z);
   const threats = [...H.shots.filter(s => !s.bad).map(s => ({ ref: s, pos: () => s })), ...H.foes.map(m => ({ ref: m, pos: () => G.huntPos(run, m) }))]
     .filter(t => dist(t.pos()) < 900).sort((a, b) => dist(a.pos()) - dist(b.pos()));
+  if (cur && !cur.part && alive(run, cur)) {
+    const d = dist(cur.pos());
+    if (d < 900 && !(threats.length && threats[0].ref !== cur.ref && dist(threats[0].pos()) < 0.5 * d)) return cur;
+  }
   if (threats.length && dist(threats[0].pos()) < 520) return threats[0];
   if (H.boss) {
     const parts = G.huntBossParts(run);
@@ -45,16 +50,16 @@ function moves(run) {
   for (const hz of H.hazards) {
     if (hz.done) continue;
     const d = hz.cs - p.cs;
-    if ((hz.kind === 'gap' || hz.kind === 'pack') && d > 0 && d <= v * RUN.jumpT / 2 + 3 && p.jump < 0 && p.cool <= 0) jump = true;
+    if ((hz.kind === 'gap' || hz.kind === 'pack') && d > 0 && d <= v * (REACT + 0.25) && p.jump < 0 && p.cool <= 0) jump = true;   // sees it coming: takes off ~0.25 s before it
     if (hz.kind === 'drop' && hz.t0 >= 0 && !hz.landed && p.brakeCool <= 0 && p.brakeT <= 0) brake = true;
   }
   return { jump, brake };
 }
 function play(level, seed, up = {}) {
   const run = G.newHunt(seed, level, { ...up, hard: HARD }), H = run.hunt, queue = [], mq = [];
-  let steps = 0, cam = null;
+  let steps = 0, cam = null, last = null;
   for (; steps < 1500 * 120 && !run.p.dead && !H.won; steps++) {
-    queue.push(choose(run)); mq.push(moves(run));
+    queue.push(last = choose(run, last)); mq.push(moves(run));
     const t = queue.length > DELAY ? queue.shift() : null;    // what it decided REACTION ago
     const mv = mq.length > DELAY ? mq.shift() : { jump: false, brake: false };
     const g = G.huntGun(run);
@@ -73,11 +78,14 @@ function play(level, seed, up = {}) {
       const n = Math.hypot(c.x - g.x, c.y - g.y, c.z - g.z) || 1, a = Math.acos(Math.max(-1, Math.min(1, ((c.x - g.x) * cam.x + (c.y - g.y) * cam.y + (c.z - g.z) * cam.z) / n)));
       if (a < bestA) { bestA = a; aim = { dx: c.x - g.x, dy: c.y - g.y, dz: c.z - g.z }; }
     }
+    const h0 = H.hearts;
     G.runStep(run, { lean: 0, jump: mv.jump, brake: mv.brake, aim, view: VIEW }, STEP);
+    if (H.hearts < h0) { const ev = H.events.map(e => e.type); const why = ev.includes('crushed') ? 'falling thing' : ev.includes('fellin') ? 'broken track' : H.boss ? 'boss' : 'monster'; LOSS[why] = (LOSS[why] || 0) + h0 - H.hearts; }
     run.added.length = 0; run.removed.length = 0; run.events.length = 0; H.events.length = 0;
   }
   return { won: H.won, t: +(steps / 120).toFixed(0), hearts: H.hearts, max: H.maxHearts, kills: H.kills, quota: H.quota, boss: H.boss ? Math.round(100 * H.boss.hp / H.boss.maxHp) : null };
 }
+const LOSS = {};   // hearts lost, by cause (all games together)
 const fmt = r => r.won ? `won, ${r.hearts}/${r.max} ♥ left (${r.t} s)` : `LOST at ${r.boss !== null ? `the boss (${r.boss}% health left)` : `${r.kills}/${r.quota} kills`} (${r.t} s)`;
 console.log(`${HARD ? 'HARD MODE. ' : ''}Reaction time ${REACT * 1000} ms, portrait phone view\n\nEach level on its own, no upgrades (5 hearts), ${TRIES} tries:`);
 for (let level = 1; level <= HUNT.levels.length; level++) {
@@ -98,3 +106,4 @@ for (const [name, pick] of [['takes Life when below half its hearts, else Gun', 
     console.log(`  try ${seed}: ` + log.join('  ') + `   (Gun ${c.gun}, Life ${c.life})`);
   }
 }
+console.log('\nHearts lost by cause (all games): ' + JSON.stringify(LOSS));
