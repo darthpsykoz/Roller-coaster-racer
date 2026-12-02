@@ -116,9 +116,13 @@ wrapper that shows that file offline.
   the track, from ahead or from behind (`HUNT.fromBehind` 0.3, faster than you; up to `walkSpread` 120 + 60 × level to
   the side), flyers from any bearing round you, a little above you (never below 40, i.e. above the ground; any height
   in space), closing in and weaving. **Free look:** the mouse (pointer lock after a click; Esc frees it; one huge
-  movement on locking is ignored), dragging a finger, ← → or turning the phone (gyro, `rotationRate` round the world's
-  up and the screen's left-right axis, `HUNT_LOOK.gyro`; Settings "Hunt aim": Drag + turn phone (default) / Drag,
-  `rollercoasterracer.gyroaim`, touch screens only; iPhone asks permission) turn the camera (`huntLook` yaw/pitch
+  movement on locking is ignored), dragging a finger, ← → or tilting the phone **as a joystick** (test 16; the user found a
+  1:1 gyro, where the view followed the phone's angle, didn't work: the tilt angle sets how fast the view keeps turning,
+  `HUNT_LOOK.tilt`: turned like a steering wheel (`tiltState.roll`, the same reading as tilt steering) = keep turning
+  that way, up to `yaw` 2.4 rad/s; tipped forward/back from how you held it when the ride started (`tiltState.tip`,
+  `huntLook.tip0`) = keep looking down/up, up to `pitch` 1.3 rad/s; dead zones 4° / 6°, full at 28°, ^1.5 curve; top
+  tipped towards you = look up; Settings "Hunt aim": Drag + tilt phone (default) / Drag, `rollercoasterracer.gyroaim`,
+  touch screens only; iPhone asks permission) turn the camera (`huntLook` yaw/pitch
   relative to the track's heading, `huntCamera`: behind and over your gun, pitch −0.5..0.9, ±1.3 in space). Your gun
   (`HUNT.gunH` above the track) fires on its own every `HUNT.fire` s along `input.aim`, which the browser points
   through the **fixed crosshair in the middle of the screen** (`huntAim`), or straight at a monster/thrown thing near

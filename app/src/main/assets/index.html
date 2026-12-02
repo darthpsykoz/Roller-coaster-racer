@@ -2909,25 +2909,19 @@ window.addEventListener('devicemotion', e => {
   if (!g || g.x === null) return;
   const a = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * Math.PI / 180;
   let sx = g.x * Math.cos(a) + g.y * Math.sin(a), sy = -g.x * Math.sin(a) + g.y * Math.cos(a);   // gravity across the screen
-  if (sy < 0) { sx = -sx; sy = -sy; }                        // iPhones report it the other way round (held upright, it reads down)
+  const flip = sy < 0 ? -1 : 1;
+  if (flip < 0) { sx = -sx; sy = -sy; }                        // iPhones report it the other way round (held upright, it reads down)
+  tiltState.tip = Math.atan2((IS_IOS ? -1 : 1) * g.z, Math.hypot(sx, sy)) * 180 / Math.PI;   // Monster Hunt: + = top tipped away (screen facing up)
   if (Math.hypot(sx, sy) < 3) return;                                // lying flat: keep the last value
   const deg = -Math.atan2(sx, sy) * 180 / Math.PI;                   // turned clockwise = steer right
   tiltState.steer = Math.sign(deg) * clamp((Math.abs(deg) - 4) / 21, 0, 1);
   tiltState.seen = true;
-  // Monster Hunt: turning the phone turns the camera (gyro aim), like a window into the world
-  const r = e.rotationRate, now = performance.now(), dt = Math.min(0.1, (now - (tiltState.t || now)) / 1000);
-  tiltState.t = now;
-  if (r && r.alpha !== null && gyroAim && mode === 'run' && run && run.hunt && state === 'running') {
-    const gn = Math.hypot(g.x, g.y, g.z) || 1, k = (IS_IOS ? -1 : 1) / gn, D = Math.PI / 180;
-    const wx = r.beta * D, wy = r.gamma * D, wz = r.alpha * D;          // rad/s round the phone's x, y, z
-    const yawRate = (wx * g.x + wy * g.y + wz * g.z) * k;              // round the world's up (anticlockwise seen from above)
-    const pitchRate = wx * Math.cos(a) + wy * Math.sin(a);             // round the screen's left-right axis (top towards you = look down)
-    huntLook.yaw -= yawRate * HUNT_LOOK.gyro * dt;
-    huntLook.pitch -= pitchRate * HUNT_LOOK.gyro * dt;
-  }
+  // Monster Hunt: the phone's tilt is a joystick for the camera: turned like a steering wheel = keep
+  // turning that way, tipped forward / back from how you held it at the start = keep looking down / up
+  tiltState.roll = deg;
 });
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-// Monster Hunt aiming with the phone's gyro (Settings: Aim with phone, on by default)
+// Monster Hunt: tilt the phone to turn the camera (Settings: Hunt aim, on by default)
 let gyroAim = true;
 try { if (localStorage.getItem('rollercoasterracer.gyroaim') === 'off') gyroAim = false; } catch (_) {}
 function setGyroAim(v) {
@@ -4704,7 +4698,7 @@ const GUIDE = {
     'Gift boxes: Puncher (smash obstacles), Shooter, Jackpot (+500) or Fairy (Jump flies and lands).',
     'Zones change every 100 coins: plains, cave, sea, volcano, then any of the 7.']],
   hunt: ['Monster Hunt', [
-    'Ride and shoot. Monsters come from all sides: turn the camera to find them (mouse, ← →, drag a finger, or turn the phone). Your gun fires on its own at the crosshair in the middle and locks onto monsters near it.',
+    'Ride and shoot. Monsters come from all sides: turn the camera to find them (mouse, ← →, drag a finger, or tilt the phone: turned like a wheel or tipped forward/back, it keeps turning while tilted). Your gun fires on its own at the crosshair in the middle and locks onto monsters near it.',
     'Red arrows at the edge of the screen point to monsters you can’t see (yellow: things thrown at you).',
     'Brake (↓) when something falls on a red ring. In boss fights also jump (↑) over burning broken track. Jump through the health pack (+2 ♥).',
     'Clear a level’s monsters and its boss comes: find its weak spot (a hint shows). Some throws must be left alone (no-shoot sign).',
@@ -4792,7 +4786,7 @@ function showSettings() {
       seg('Sound', [[true, 'On'], [false, 'Off']], SFX.on, v => { SFX.set(v); if (v) SFX.play('coin'); }),
       seg('Camera', [['chase', 'Chase'], ['seat', 'Seat']], cam.view, v => { if (v !== cam.view) toggleView(); }),
       seg('Steering', [['buttons', 'Buttons'], ['tilt', 'Tilt phone']], steerMode, v => setSteerMode(v)),
-      ...(coarse ? [seg('Hunt aim', [['on', 'Drag + turn phone'], ['off', 'Drag']], gyroAim ? 'on' : 'off', v => setGyroAim(v))] : []));
+      ...(coarse ? [seg('Hunt aim', [['on', 'Drag + tilt phone'], ['off', 'Drag']], gyroAim ? 'on' : 'off', v => setGyroAim(v))] : []));
   } });
 }
 
@@ -4931,7 +4925,7 @@ function resetRun() {
   for (const pc of runWorld.pieces.keys()) dropRunPiece(pc);
   runWorld.occ.clear(); runWorld.trk.clear(); runWorld.terrains = [];
   huntClear();
-  huntLook.yaw = 0; huntLook.pitch = 0.06; huntLook.drag = null;
+  huntLook.yaw = 0; huntLook.pitch = 0.06; huntLook.drag = null; huntLook.tip0 = null;
   run = huntLevel ? newHunt(randomSeed(), huntLevel, { ...(huntMode === 'campaign' && huntCamp() ? huntCamp() : huntSave.practice), hard: !!huntSave.hard }) : newRun(randomSeed(), runStart);
   runPress.jump = false;
   elapsed = 0; particles = []; cam.shake = 0;
@@ -5765,7 +5759,7 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
-const HUNT_VERSION = 'Monster Hunt test 15 (free look; broken track only in boss fights)';   // shown on the start screen, to tell which version you have
+const HUNT_VERSION = 'Monster Hunt test 16 (tilt the phone to keep turning)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',
@@ -5899,12 +5893,12 @@ function huntClear() {
 }
 const v3 = (q, out = new THREE.Vector3()) => out.set(q.x, q.z, q.y);    // map → three.js
 // Free look: the mouse (locked to the game once you click), a finger dragged on the screen, ← → or
-// turning the phone (gyro) turn the camera round you; yaw/pitch are relative to the way the track
+// tilting the phone (a joystick: the angle sets how fast it keeps turning) turn the camera round you; yaw/pitch are relative to the way the track
 // goes. The gun always shoots at the crosshair in the middle of the screen. Aim help: a monster or
 // throw near the crosshair is aimed at exactly (wider on touch screens, where the camera is also
 // pulled gently towards it).
-const huntLook = { yaw: 0, pitch: 0.06, drag: null };
-const HUNT_LOOK = { mouse: 0.0024, touch: 2.6, keys: 2.2, gyro: 1.4, pitchMin: -0.5, pitchMax: 0.9,
+const huntLook = { yaw: 0, pitch: 0.06, drag: null, tip0: null };
+const HUNT_LOOK = { mouse: 0.0024, touch: 2.6, keys: 2.2, tilt: { yaw: 2.4, pitch: 1.3, deadRoll: 4, deadTip: 6, full: 28 }, pitchMin: -0.5, pitchMax: 0.9,
                     help: { mouse: 34, touch: 90 }, pull: { touch: 2.4, mouse: 0 } };
 function huntCamera(dt, snap) {
   const pose = riderPose(), pt = pointAt(pose.e, pose.s), fr = frameAt(pt);
@@ -5913,6 +5907,12 @@ function huntCamera(dt, snap) {
   if (state === 'running') {
     const kt = (keys.has('arrowright') || keys.has('d') ? 1 : 0) - (keys.has('arrowleft') || keys.has('a') ? 1 : 0);
     huntLook.yaw += kt * HUNT_LOOK.keys * dt;
+    if (gyroAim && coarse && tiltState.seen) {                 // tilt joystick (Settings: Hunt aim)
+      const T = HUNT_LOOK.tilt, f = (d, dead) => Math.sign(d) * Math.pow(clamp((Math.abs(d) - dead) / (T.full - dead), 0, 1), 1.5);
+      if (huntLook.tip0 === null) huntLook.tip0 = tiltState.tip;  // how you hold the phone at the start = level
+      huntLook.yaw += f(tiltState.roll, T.deadRoll) * T.yaw * dt;
+      huntLook.pitch -= f(tiltState.tip - huntLook.tip0, T.deadTip) * T.pitch * dt;
+    }
     huntPull(dt);
   }
   huntLook.pitch = clamp(huntLook.pitch, sp ? -1.3 : HUNT_LOOK.pitchMin, sp ? 1.3 : HUNT_LOOK.pitchMax);
@@ -6237,7 +6237,7 @@ function showHuntReady() {
   resetRun();
   state = 'ready';
   trackNameEl.textContent = 'Monster Hunt';
-  const how = coarse ? (gyroAim ? 'Drag or turn the phone to look round' : 'Drag to look round') : 'Click, then move the mouse to look round';
+  const how = coarse ? (gyroAim ? 'Tilt the phone (it keeps turning while tilted) or drag to look round' : 'Drag to look round') : 'Click, then move the mouse to look round';
   const start = () => {
     if (huntMode === 'campaign' && !huntCamp()) { huntSetCamp({ level: 1, gun: 0, life: 0, hearts: huntMaxHearts(0) }); saveHunt(); huntLevel = 1; }
     startRun();
