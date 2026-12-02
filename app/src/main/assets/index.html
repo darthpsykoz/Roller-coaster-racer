@@ -2395,20 +2395,21 @@ const MAD = {
   // down) on a hill; vertical loops at the braid's tops (which of the q tops, radius)
   // the circuits: like a maze, a path through a grid of cells (C apart, corners rounded r), with cliffs
   // (a ramp of climb, a drop of drop) and vertical loops of radius loopR
-  grid: { C: 560, r: 260, z: 45, climb: 750, drop: 380, loopR: 130 },
+  grid: { z: 45, climb: 750, drop: 380, loopR: 130, helixR: 230, helixTurns: 2, helixH: 360, hump: 300, humpH: 75, bridge: 110, bridgeW: 420 },
   // the levels (campaign) = the zones in order; each a bigger grid with more cliffs and loops, and more
   // monster cars (2 small + 1 big on level 1, one more each level)
   zones: ['plains', 'cave', 'sea', 'volcano', 'mountains', 'city', 'space'],
   levels: [
     // updrafts: plenty early on, fewer later; the last levels have obstacles to glide round instead
     // (kind, how many, radius, height or (asteroids) how high they float)
-    { grid: [3, 4], cliffs: 2, loops: 1, cliffH: [340, 400], drafts: 5 },
-    { grid: [4, 4], cliffs: 3, loops: 2, cliffH: [340, 430, 380], drafts: 4 },
-    { grid: [5, 4], cliffs: 3, loops: 2, cliffH: [380, 450, 400], drafts: 3 },
-    { grid: [4, 6], cliffs: 4, loops: 2, cliffH: [380, 470, 420, 450], drafts: 3 },
-    { grid: [5, 6], cliffs: 4, loops: 3, cliffH: [420, 500, 450, 480], drafts: 2, obstacles: { kind: 'spire', n: 6, r: [70, 110], h: [380, 620] } },
-    { grid: [6, 6], cliffs: 5, loops: 3, cliffH: [420, 520, 460, 500, 480], drafts: 1, obstacles: { kind: 'tower', n: 9, r: [70, 100], h: [450, 800] } },
-    { grid: [7, 6], cliffs: 6, loops: 3, cliffH: [450, 540, 480, 520, 500, 530], drafts: 1, obstacles: { kind: 'rock', n: 14, r: [45, 90], z: [180, 620] } },
+    // len: the shape's length (features add to it); helix: spiral climbs (each ends in a plunge); humps: rows of camelbacks
+    { len: 6000, cliffs: 2, loops: 1, helix: 0, humps: 1, cliffH: [340, 400], drafts: 5 },
+    { len: 9000, cliffs: 3, loops: 2, helix: 0, humps: 1, cliffH: [340, 430, 380], drafts: 4 },
+    { len: 9500, cliffs: 3, loops: 2, helix: 1, humps: 1, cliffH: [380, 450, 400], drafts: 3 },
+    { len: 11500, cliffs: 3, loops: 2, helix: 1, humps: 2, cliffH: [380, 470, 420, 450], drafts: 3 },
+    { len: 14000, cliffs: 4, loops: 3, helix: 1, humps: 2, cliffH: [420, 500, 450, 480], drafts: 2, obstacles: { kind: 'spire', n: 6, r: [70, 110], h: [380, 620] } },
+    { len: 16000, cliffs: 4, loops: 3, helix: 2, humps: 2, cliffH: [420, 520, 460, 500, 480], drafts: 1, obstacles: { kind: 'tower', n: 9, r: [70, 100], h: [450, 800] } },
+    { len: 19000, cliffs: 5, loops: 3, helix: 2, humps: 3, cliffH: [450, 540, 480, 520, 500, 530], drafts: 1, obstacles: { kind: 'rock', n: 14, r: [45, 90], z: [180, 620] } },
   ],
   foeV: 280,                       // every monster car drives at this speed (never bump into each other)
   freeStart: 3, freeEvery: 5, respawn: 3,   // free ride: 3 to start, one more every 5 kills, a smashed one back after 3 s
@@ -2441,81 +2442,171 @@ function madLoop(pts, k, side, R, Wd = 34, rec = 260) {
   after[0].lx = th.x; after[0].ly = th.y;
   return [...pts.slice(0, k), { ...pts[k], la: 0, lx: th.x, ly: th.y }, ...loop, ...after];
 }
+// Each level's circuit seen from above (t: 0 → 2π once round, unscaled): a different shape on every level,
+// twistier as they go: a kidney (plains), a figure of eight (cave), a wavy oval (sea), three lobes
+// (volcano), switchbacks (mountains), a five-pointed star (city), a trefoil knot (space). Where the track
+// crosses itself, one strand goes over the other on a bridge.
+const MAD_SHAPES = [
+  t => ({ x: 1.6 * Math.cos(t) + 0.2 * Math.cos(2 * t), y: Math.sin(t) - 0.45 * Math.sin(t) ** 4 * Math.sign(Math.sin(t)) * (Math.sin(t) > 0 ? 1 : 0) + 0.1 * Math.sin(2 * t) }),
+  t => ({ x: 2 * Math.sin(t), y: 0.9 * Math.sin(2 * t) }),
+  t => ({ x: 2 * Math.cos(t), y: 1.1 * Math.sin(t) + 0.22 * Math.sin(6 * t) * Math.sin(t) }),
+  t => { const r = 1 + 0.42 * Math.cos(3 * t); return { x: r * Math.cos(t), y: r * Math.sin(t) }; },
+  t => ({ x: 2.4 * Math.cos(t), y: 1.2 * Math.sin(t) + 0.75 * Math.sin(6 * t) * Math.max(0, Math.sin(t)) }),
+  t => { const r = 1 + 0.5 * Math.cos(5 * t); return { x: r * Math.cos(t), y: r * Math.sin(t) }; },
+  t => ({ x: Math.sin(t) + 2 * Math.sin(2 * t), y: Math.cos(t) - 2 * Math.cos(2 * t) }),
+];
+// A spiral climb (helix) spliced in at pts[k]: `turns` flat circles of radius R beside the track (side:
+// +1 left, −1 right), back to where it started; its points are marked (hx: which helix, hf: 0 → 1 round it)
+function madHelix(pts, k, side, R, turns, id) {
+  const P = pts[k], th = V.norm({ x: pts[k + 1].x - pts[k - 1].x, y: pts[k + 1].y - pts[k - 1].y, z: 0 });
+  const lat = { x: -th.y * side, y: th.x * side }, C = { x: P.x + lat.x * R, y: P.y + lat.y * R };
+  const a0 = Math.atan2(P.y - C.y, P.x - C.x), sg = (-Math.sin(a0) * th.x + Math.cos(a0) * th.y) > 0 ? 1 : -1;
+  const N = Math.ceil(turns * 2 * Math.PI * R / 3), hel = [];
+  for (let j = 1; j < N; j++) { const a = a0 + sg * 2 * Math.PI * turns * j / N; hel.push({ x: C.x + R * Math.cos(a), y: C.y + R * Math.sin(a), hx: id, hf: j / N }); }
+  return [...pts.slice(0, k), { ...P, hx: id, hf: 0 }, ...hel, { ...P, hx: id, hf: 1 }, ...pts.slice(k + 1)];
+}
 function madTrack(level = 2) {
-  // One track laid out like a maze: it snakes through a grid of cells (bigger with the level: straights
-  // and rounded 90° corners, never over or beside itself closer than a cell), with cliffs (a ramp up to
-  // a crest, then a steep drop) and vertical loops on the long straights
-  const B = MAD.grid, Lv = MAD.levels[clamp(level, 1, MAD.levels.length) - 1], [cols, rows] = Lv.grid, pts = [];
-  // the cells in order round the grid: along the bottom row, snaking back and forth over the rest, home up
-  // the first column (rows is even, so the snake ends next to it)
-  const cells = [];
-  for (let c = 0; c < cols; c++) cells.push([c, 0]);
-  for (let r = 1; r < rows; r++) for (let k = 0; k < cols - 1; k++) cells.push([r % 2 ? cols - 1 - k : 1 + k, r]);
-  for (let r = rows - 1; r >= 1; r--) cells.push([0, r]);
-  const corners = [];
-  for (let i = 0; i < cells.length; i++) {
-    const a = cells[(i - 1 + cells.length) % cells.length], b = cells[i], c = cells[(i + 1) % cells.length];
-    if (b[0] - a[0] !== c[0] - b[0] || b[1] - a[1] !== c[1] - b[1]) corners.push({ x: (b[0] - (cols - 1) / 2) * B.C, y: (b[1] - (rows - 1) / 2) * B.C });
-  }
-  const nC = corners.length, straights = [];
-  for (let i = 0; i < nC; i++) {                                              // each corner rounded with radius B.r
-    const a = corners[(i - 1 + nC) % nC], b = corners[i], c = corners[(i + 1) % nC];
-    const ua = V.norm({ x: b.x - a.x, y: b.y - a.y, z: 0 }), uc = V.norm({ x: c.x - b.x, y: c.y - b.y, z: 0 });
-    const p0 = { x: b.x - ua.x * B.r, y: b.y - ua.y * B.r }, p1 = { x: b.x + uc.x * B.r, y: b.y + uc.y * B.r };
-    if (pts.length) {                                                         // the straight from the last corner
-      const last = pts[pts.length - 1], L = Math.hypot(p0.x - last.x, p0.y - last.y), n = Math.ceil(L / 3);
-      straights.push({ i0: pts.length - 1, i1: pts.length - 1 + n, L });
-      for (let k = 1; k <= n; k++) pts.push({ x: last.x + (p0.x - last.x) * k / n, y: last.y + (p0.y - last.y) * k / n });
-    } else pts.push({ ...p0 });
-    for (let k = 1; k <= 40; k++) {                                           // the rounded corner (quadratic through b)
-      const t = k / 40, u = 1 - t;
-      pts.push({ x: u * u * p0.x + 2 * u * t * b.x + t * t * p1.x, y: u * u * p0.y + 2 * u * t * b.y + t * t * p1.y });
+  // One closed track in the level's own shape, with spiral climbs that end in a plunge, cliffs (a ramp up
+  // to a crest, then a steep drop), camelback humps, vertical loops on the straights, and bridges where it
+  // crosses itself
+  const B = MAD.grid, Lv = MAD.levels[clamp(level, 1, MAD.levels.length) - 1], shape = MAD_SHAPES[clamp(level, 1, MAD_SHAPES.length) - 1];
+  const rs = mulberry32(level * 7919 + 3);
+  // the shape, scaled to the level's length, a point every 3 units
+  const M = 6000, shp = [];
+  for (let k = 0; k < M; k++) shp.push(shape(2 * Math.PI * k / M));
+  let len = 0;
+  for (let k = 0; k < M; k++) len += Math.hypot(shp[(k + 1) % M].x - shp[k].x, shp[(k + 1) % M].y - shp[k].y);
+  const sc = Lv.len / len;
+  let pts = [];
+  { let acc = 0, next = 0;
+    for (let k = 0; k < M; k++) {
+      const a = shp[k], b = shp[(k + 1) % M], d = Math.hypot(b.x - a.x, b.y - a.y) * sc;
+      while (next < acc + d && next < Lv.len - 1.5) { const f = (next - acc) / d; pts.push({ x: (a.x + (b.x - a.x) * f) * sc, y: (a.y + (b.y - a.y) * f) * sc }); next += 3; }
+      acc += d;
+    } }
+  // where the track crosses itself (seen from above): pairs of points far apart along it
+  const crossPairs = P => {
+    const n = P.length, cum = [0], g = new Map(), out = [];
+    for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y));
+    const Lc = cum[n - 1];
+    P.forEach((p, i) => { const k = `${Math.floor(p.x / 60)},${Math.floor(p.y / 60)}`; (g.get(k) || g.set(k, []).get(k)).push(i); });
+    for (let i = 0; i < n; i += 2) {
+      const cx = Math.floor(P[i].x / 60), cy = Math.floor(P[i].y / 60);
+      for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (const j of g.get(`${cx + ox},${cy + oy}`) || []) {
+        if (j <= i) continue;
+        const da = Math.min(cum[j] - cum[i], Lc - (cum[j] - cum[i]));
+        if (da > 400 && Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y) < 70) out.push([i, j]);
+      }
     }
+    return { pairs: out, cum, L: Lc };
+  };
+  // start where it's far from any crossing
+  { const { pairs, cum, L: Lc } = crossPairs(pts);
+    if (pairs.length) {
+      const xs = pairs.flatMap(([i, j]) => [cum[i], cum[j]]);
+      let bi = 0, bd = -1;
+      for (let i = 0; i < pts.length; i += 10) { const d = Math.min(...xs.map(c => { const e = Math.abs(c - cum[i]); return Math.min(e, Lc - e); })); if (d > bd) { bd = d; bi = i; } }
+      pts = [...pts.slice(bi), ...pts.slice(0, bi)];
+    } }
+  // spiral climbs: on the outside of the circuit, where the circle is clear of all other track
+  const cx0 = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy0 = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+  { const want = [], n0 = pts.length;
+    for (let h = 0; h < (Lv.helix || 0); h++) {
+      for (let d = 0; d < n0 / 2; d += 15) for (const sg of [1, -1]) {
+        if (want.length > h) break;
+        const k = (((Math.round(n0 * (h + 0.4) / Lv.helix) + sg * d) % n0) + n0) % n0;
+        if (k < 400 || k > n0 - 150 || want.some(w => Math.abs(w.k - k) < 900)) continue;
+        const P = pts[k], th = V.norm({ x: pts[k + 1].x - pts[k - 1].x, y: pts[k + 1].y - pts[k - 1].y, z: 0 });
+        const out = (P.x - cx0) * -th.y + (P.y - cy0) * th.x > 0 ? 1 : -1, R = B.helixR;   // side pointing away from the middle
+        const C = { x: P.x - th.y * out * R, y: P.y + th.x * out * R };
+        let clear = true;
+        for (let i = 0; i < n0 && clear; i += 3) { const di = Math.min(Math.abs(i - k), n0 - Math.abs(i - k)); if (di > 120 && Math.hypot(pts[i].x - C.x, pts[i].y - C.y) < R + 170) clear = false; }
+        if (clear) want.push({ k, side: out });
+      }
+    }
+    want.sort((a, b) => b.k - a.k).forEach((w, h) => { pts = madHelix(pts, w.k, w.side, B.helixR, B.helixTurns, h); });
   }
-  { const first = pts[0], last = pts[pts.length - 1], L = Math.hypot(first.x - last.x, first.y - last.y), n = Math.ceil(L / 3);
-    straights.push({ i0: pts.length - 1, i1: pts.length - 1 + n - 1, L });
-    for (let k = 1; k < n; k++) pts.push({ x: last.x + (first.x - last.x) * k / n, y: last.y + (first.y - last.y) * k / n }); }
   const N = pts.length;
   pts.forEach((p, i) => { p.z = B.z; p.so = i; });
   const cum0 = [0];
   for (let i = 1; i < N; i++) cum0.push(cum0[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
   const L0 = cum0[N - 1] + Math.hypot(pts[0].x - pts[N - 1].x, pts[0].y - pts[N - 1].y);
   const gap = (a, b) => { const d = Math.abs(a - b) % L0; return Math.min(d, L0 - d); };
-  // loops in the middle of the longest straights, spread out (not the first stretch: you start there)
-  const loopAt = [];
-  for (const st of straights.slice().sort((a, b) => b.L - a.L)) {
-    if (loopAt.length >= Lv.loops) break;
-    const mid = (cum0[Math.min(N - 1, st.i0)] + cum0[Math.min(N - 1, st.i1)]) / 2;
-    if (mid < 900 || mid > L0 - 300 || loopAt.some(l => gap(l, mid) < 1800)) continue;
-    loopAt.push(mid);
+  const busy = [];                                                             // [from, to] along the track: features already there
+  const free = (a, b, pad) => a > 400 && b < L0 - 200 && !busy.some(([u, v]) => a < v + pad && b > u - pad);
+  // spiral climbs: up as they go round, then a plunge straight after
+  const hx = new Map();
+  pts.forEach((p, i) => { if (p.hx !== undefined) { const h = hx.get(p.hx) || { a: cum0[i], b: cum0[i] }; h.a = Math.min(h.a, cum0[i]); h.b = Math.max(h.b, cum0[i]); hx.set(p.hx, h); } });
+  for (const [, h] of hx) {
+    const H = B.helixH;
+    pts.forEach((p, i) => {
+      if (p.hx !== undefined && cum0[i] >= h.a && cum0[i] <= h.b) p.z += H * p.hf;
+      const d = cum0[i] - h.b;
+      if (d > 0 && d < B.drop) p.z += H * (1 + Math.cos(Math.PI * d / B.drop)) / 2;
+    });
+    busy.push([h.a, h.b + B.drop]);
   }
-  // cliffs: crests spread evenly round the circuit, clear of the loops, the start and each other
-  const span = B.climb + B.drop, cliffAt = [];
+  const crossAt = crossPairs(pts).pairs.flatMap(([i, j]) => [cum0[i], cum0[j]]);
+  const nearCross = (a, b, pad) => crossAt.some(c => c > a - pad && c < b + pad);
+  // vertical loops on straight, level stretches, away from crossings and other track
+  const loopAt = [];
+  { const head = i => { const a = pts[Math.max(0, i - 2)], b = pts[Math.min(N - 1, i + 2)]; return Math.atan2(b.y - a.y, b.x - a.x); };
+    const idxAt = c => Math.min(N - 1, Math.max(0, cum0.findIndex(x => x >= c)));
+    const cand = [];
+    for (let c = 900; c < L0 - 400; c += 40) {
+      const i = idxAt(c), i0 = idxAt(c - 240), i1 = idxAt(c + 240);
+      let dh = Math.abs(head(i1) - head(i0)); if (dh > Math.PI) dh = 2 * Math.PI - dh;
+      if (dh > 0.45 || Math.abs(pts[i0].z - pts[i].z) > 4 || Math.abs(pts[i1].z - pts[i].z) > 4 || !free(c - 260, c + 260, 60) || nearCross(c, c, 620)) continue;
+      let room = true;
+      for (let q = 0; q < N && room; q += 4) if (gap(cum0[q], c) > 600 && Math.hypot(pts[q].x - pts[i].x, pts[q].y - pts[i].y) < 220) room = false;
+      if (room) cand.push({ c, dh });
+    }
+    cand.sort((a, b) => a.dh - b.dh);
+    for (const cd of cand) { if (loopAt.length >= Lv.loops) break; if (!loopAt.some(l => gap(l, cd.c) < 1300)) { loopAt.push(cd.c); busy.push([cd.c - 260, cd.c + 260]); } }
+  }
+  // cliffs: crests spread round the circuit, clear of the other features and the start
   for (let k = 0; k < Lv.cliffs; k++) {
     const want = L0 * (k + 0.5) / Lv.cliffs;
-    let best = null;
-    for (let d = 0; d < L0 / 2; d += 30) for (const sg of [1, -1]) {
-      const c = ((want + sg * d) % L0 + L0) % L0;
-      if (c - B.climb < 400 || c + B.drop > L0 - 200) continue;                   // not across the start
-      if (loopAt.some(l => gap(l, c) < span + 450) || cliffAt.some(o => gap(o, c) < span + 250)) continue;
-      best = c; break;
+    for (let d = 0; d < L0 / 2; d += 30) {
+      const c = [want + d, want - d].find(c => c > 0 && c < L0 && free(c - B.climb, c + B.drop, 250) && !nearCross(c - B.climb, c + B.drop, 150));
+      if (c === undefined) continue;
+      const h = Lv.cliffH[k % Lv.cliffH.length];
+      pts.forEach((p, i) => {
+        const e = cum0[i] - c;
+        if (e > -B.climb && e <= 0) p.z += h * (1 - Math.cos(Math.PI * (1 + e / B.climb))) / 2;
+        else if (e > 0 && e < B.drop) p.z += h * (1 + Math.cos(Math.PI * e / B.drop)) / 2;
+      });
+      busy.push([c - B.climb, c + B.drop]);
+      break;
     }
-    if (best !== null) cliffAt.push(best);
   }
-  cliffAt.forEach((top, k) => {                                                // ramp up (eases into a crest), steep drop
-    const h = Lv.cliffH[k % Lv.cliffH.length];
-    pts.forEach((p, i) => {
-      let d = cum0[i] - top; if (d > L0 / 2) d -= L0; if (d < -L0 / 2) d += L0;
-      if (d > -B.climb && d <= 0) p.z += h * (1 - Math.cos(Math.PI * (1 + d / B.climb))) / 2;
-      else if (d > 0 && d < B.drop) p.z += h * (1 + Math.cos(Math.PI * d / B.drop)) / 2;
-    });
-  });
+  // camelback humps: a row of three little hills to hop from
+  for (let k = 0; k < (Lv.humps || 0); k++) {
+    const len = 3 * B.hump, want = L0 * (k + 0.25) / Lv.humps;
+    for (let d = 0; d < L0 / 2; d += 30) {
+      const c = [want + d, want - d].find(c => c > 0 && c < L0 && free(c, c + len, 200) && !nearCross(c, c + len, 150));
+      if (c === undefined) continue;
+      const H = B.humpH * (0.85 + 0.3 * rs());
+      pts.forEach((p, i) => { const e = cum0[i] - c; if (e > 0 && e < len) p.z += H * Math.sin(Math.PI * e / B.hump) ** 2; });
+      busy.push([c, c + len]);
+      break;
+    }
+  }
+  // bridges: where the track crosses itself, one strand goes up over the other (a hill of its own)
+  for (let it = 0; it < 24; it++) {
+    const bad = crossPairs(pts).pairs.filter(([i, j]) => Math.abs(pts[i].z - pts[j].z) < B.bridge && !(pts[i].hx !== undefined && pts[i].hx === pts[j].hx));   // (a spiral's own turns are already apart)
+    if (!bad.length) break;
+    const [i, j] = bad[0], up = pts[i].hx !== undefined ? j : pts[j].hx !== undefined ? i : pts[i].z >= pts[j].z ? i : j;
+    const A = B.bridge + 25 - Math.abs(pts[i].z - pts[j].z), c = cum0[up], W = B.bridgeW;
+    pts.forEach((p, q) => { const e = Math.abs(cum0[q] - c); if (e < W) p.z += A * Math.cos(Math.PI * e / (2 * W)) ** 2; });
+    busy.push([c - W, c + W]);
+  }
   // vertical loops on the straights, moving outwards on the way down
   const sites = loopAt.map(c => cum0.findIndex(x => x >= c)).sort((a, b) => b - a);
   let out = pts;
   for (const k of sites) {
     const P = out[k], th = V.norm(V.sub(out[k + 1], out[k - 1])), lat = V.norm(V.cross(th, UP));
-    out = madLoop(out, k, lat.x * P.x + lat.y * P.y > 0 ? 1 : -1, B.loopR, 64);   // way out 64 to the side: clear of the landing margin
+    out = madLoop(out, k, lat.x * (P.x - cx0) + lat.y * (P.y - cy0) > 0 ? 1 : -1, B.loopR, 64);   // way out 64 to the side: clear of the landing margin
   }
   out.push({ ...out[0], so: N });                                              // back to the start
   const rp = resample(out, 3), n = rp.length, m = n - 1;                        // rp[m] is rp[0] again
@@ -2581,26 +2672,28 @@ function madTrack(level = 2) {
     for (let j = -200; j <= 200 && top; j += 5) if (j && rp[(i + j + m) % m].z > z) top = false;
     if (top && !crests.some(c => Math.abs(c - cum[i]) < 1000)) crests.push(cum[i]);
   }
-  // updrafts and obstacles stand in the gaps between the track's rows: the grid's inner corners.
-  // Updrafts (more on early levels) first at the corners nearest the cliffs' feet; obstacles (the last
-  // levels) on others, kept clear of all track
-  const D = MAD.drafts, spots = [], rs = mulberry32(level * 7919 + 3);
-  for (let c = 0; c < cols - 1; c++) for (let r = 0; r < rows - 1; r++) spots.push({ x: (c + 0.5 - (cols - 1) / 2) * B.C, y: (r + 0.5 - (rows - 1) / 2) * B.C, k: rs() });
-  const feet = crests.map(c => pointAt(edge, (c + B.drop) % Lr));
-  spots.sort((a, b) => Math.min(...feet.map(q => Math.hypot(a.x - q.x, a.y - q.y)), 1e9) - Math.min(...feet.map(q => Math.hypot(b.x - q.x, b.y - q.y)), 1e9));
+  // updrafts and obstacles stand in open ground near the track (not over it): updrafts (more on early
+  // levels) first near the feet of the big drops; obstacles (the last levels) elsewhere, clear of all track
+  const D = MAD.drafts, xs = rp.map(p => p.x), ys = rp.map(p => p.y);
+  const x0 = Math.min(...xs) - 400, x1 = Math.max(...xs) + 400, y0 = Math.min(...ys) - 400, y1 = Math.max(...ys) + 400;
+  const dTrack = (x, y) => { let d = 1e9; for (let i = 0; i < m; i += 4) d = Math.min(d, Math.hypot(rp[i].x - x, rp[i].y - y)); return d; };
+  const spots = [];
+  for (let x = x0; x <= x1; x += 150) for (let y = y0; y <= y1; y += 150) { const d = dTrack(x, y); if (d < 700) spots.push({ x, y, d, k: rs() }); }
+  const feet = crests.map(c => pointAt(edge, (c + B.drop) % Lr)), farFrom = (sp, list, r) => list.every(o => Math.hypot(o.x - sp.x, o.y - sp.y) > r);
   const drafts = [];
-  for (const sp of spots.splice(0, Lv.drafts)) drafts.push({ x: sp.x, y: sp.y, r: D.r });
-  const clear = (x, y, r) => { for (let i = 0; i < m; i += 4) if (Math.hypot(rp[i].x - x, rp[i].y - y) < r) return false; return true; };
+  for (const sp of spots.filter(sp => sp.d > D.r + 90).sort((a, b) => Math.min(...feet.map(q => Math.hypot(a.x - q.x, a.y - q.y)), 1e9) - Math.min(...feet.map(q => Math.hypot(b.x - q.x, b.y - q.y)), 1e9))) {
+    if (drafts.length >= Lv.drafts) break;
+    if (farFrom(sp, drafts, 700)) drafts.push({ x: sp.x, y: sp.y, r: D.r });
+  }
   const obstacles = [], O = Lv.obstacles;
   if (O) for (const sp of spots.sort((a, b) => a.k - b.k)) {
     if (obstacles.length >= O.n) break;
     const r = O.r[0] + rs() * (O.r[1] - O.r[0]);
-    if (O.kind === 'rock') {                                               // a floating asteroid, at gliding height
-      const z = O.z[0] + rs() * (O.z[1] - O.z[0]);
-      if (clear(sp.x, sp.y, r + 70)) obstacles.push({ kind: 'rock', x: sp.x, y: sp.y, z, r });
-    } else if (clear(sp.x, sp.y, r + 70)) obstacles.push({ kind: O.kind, x: sp.x, y: sp.y, r, h: O.h[0] + rs() * (O.h[1] - O.h[0]) });
+    if (sp.d < r + 90 || !farFrom(sp, obstacles, 380) || !farFrom(sp, drafts, D.r + r + 100)) continue;
+    if (O.kind === 'rock') obstacles.push({ kind: 'rock', x: sp.x, y: sp.y, z: O.z[0] + rs() * (O.z[1] - O.z[0]), r });   // a floating asteroid, at gliding height
+    else obstacles.push({ kind: O.kind, x: sp.x, y: sp.y, r, h: O.h[0] + rs() * (O.h[1] - O.h[0]) });
   }
-  return { edge, L: edge.length, grid, G, grid2, drafts, crests, obstacles, level, cols, rows };
+  return { edge, L: edge.length, grid, G, grid2, drafts, crests, obstacles, level };
 }
 // How much an updraft lifts you here (0 outside, 1 in the middle of one), below its ceiling
 function madDraft(T, pos) {
@@ -6463,7 +6556,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Glide\'n\'dive test 18 (renamed from Roller Madness; Hard mode: tighter lock-on)';         // shown on the start screen
+const MAD_VERSION = 'Glide\'n\'dive test 19 (a different circuit on every level: spirals, bridges, humps)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 // Progress: campaign levels cleared, best time per level, best free-ride score per area

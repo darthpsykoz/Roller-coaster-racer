@@ -238,19 +238,24 @@ wrapper that shows that file offline.
   the lock-on needs you twice as close, in place and in speed (`MAD.lock.hard` 0.5 × the reach and × `match`).
   `newMadness(seed, { mode, level, zone, hard })`.
   Each level's circuit is built once (`madTrackFor`, `MAD_TRACKS`). Points: 1 per second, 100 per small
-  and 300 per big monster car smashed. **The circuits are laid out like a maze** (`madTrack(level)`,
-  `MAD.grid`, `MAD.levels`; the user asked for a smaller area like the 2D maze, one track with cliffs
-  and fewer loops): one track snaking through a grid of cells (`C` 560 apart, corners rounded `r` 260)
-  that grows with the level (3×4 → 7×6: ~7k to ~28k long), never over or beside itself closer than a
-  cell: along the bottom row, snaking back and forth over the rest, home up the first column. Cliffs
-  (`cliffs` per level, heights `cliffH`): a ramp (`climb` 750) easing into a crest, then a steep drop
-  (`drop` 380) back to the ground, spread evenly round the circuit clear of the loops and the start;
-  vertical loops (`loops` per level, R `loopR` 130) in the middle of the longest straights: the loop's
-  top is right above where it starts, then it moves 64 outwards on the way down, so a drop from the top
-  lands on the track below (earlier versions: a 3500-wide ring, and before that a braid with strands
-  stacked over each other, which made monster cars hard to reach). Frames: upright and banked into turns, exact loop-centre frames in loops (`la`, `lx`/`ly`
-  carried through `resample`), no banking near loops. **Updrafts and obstacles** stand at the grid's inner
-  corners (the gaps between the track's rows). Updrafts (`T.drafts`, radius `MAD.drafts.r`; how many per
+  and 300 per big monster car smashed. **Every level has its own circuit shape** (test 19, the user's call: the grid
+  circuits all looked alike; `madTrack(level)`, `MAD_SHAPES`, `MAD.levels[].len`, `MAD.grid`): a closed curve seen
+  from above, twistier with the level: a kidney (plains), a figure of eight (cave), a wavy oval (sea), three lobes
+  (volcano), switchbacks (mountains), a five-pointed star (city), a trefoil knot (space); scaled to the level's length
+  (~7k → ~30k round with its features), starting far from any crossing. On it, in this order: **spiral climbs**
+  (`helix` per level, `madHelix`: `helixTurns` 2 flat turns of radius `helixR` beside the track on the outside, where
+  the circle is clear of other track, climbing `helixH` 360, then a plunge straight after), **vertical loops** (`loops`
+  per level, R `loopR` 130, on straight-ish level stretches (≤ 0.45 rad of turning over ±240) away from crossings and
+  other track; the loop's top is right above where it starts, then it moves 64 outwards on the way down, so a drop
+  from the top lands on the track below), **cliffs** (`cliffs` per level, heights `cliffH`: a ramp (`climb` 750)
+  easing into a crest, then a steep drop (`drop` 380), spread round the circuit clear of the other features and the
+  start), **camelback humps** (`humps` rows of three hills `humpH` ~75 high, `hump` 300 long, to hop from) and
+  **bridges** wherever the track crosses itself (the strand that isn't a spiral is raised on a hill of its own,
+  ≥ `bridge` 110 apart; a spiral's own turns are already 180 apart). Earlier versions: a grid like the 2D maze (all
+  levels alike), a 3500-wide ring, and a braid with strands stacked over each other.
+  Frames: upright and banked into turns, exact loop-centre frames in loops (`la`, `lx`/`ly`
+  carried through `resample`), no banking near loops. **Updrafts and obstacles** stand in open ground near the
+  track (within 700 of it, never over it). Updrafts (`T.drafts`, radius `MAD.drafts.r`; how many per
   level, `drafts`: 5 on the plains down to 1 in space; first at the corners nearest the cliffs' feet,
   `T.crests` are the cliff tops) are see-through blue columns with rings and sparkles drifting up (blue
   circles on the map). The last three levels have obstacles instead (`obstacles`, `T.obstacles`, clear of
@@ -305,7 +310,8 @@ wrapper that shows that file offline.
   for the nearest one within 1500 (how far, coming at you (brake to turn round) / ahead / behind, what to
   do). Phone: Jump (big button; reads Dive in the air, hold it to dive), hold Brake (stop and turn round),
   Lean buttons turn the glider.
-  `node tools/test-madness.js` must pass (closed circuit, clearance, never underground, big hills /
+  `node tools/test-madness.js` must pass (every level: its own longer circuit, closed, never running into itself or
+  underground, all its loops, spiral climbs and climbs/drops, a hands-off ride gets round it; closed circuit, clearance, never underground, big hills /
   cliffs, updrafts, the loops, hands-off ride, brake → stop → turn round → drive off, too slow at a loop top falls
   off; the glider sinks slowly, dives, no dive while still holding Jump from take-off, a short dive keeps
   dropping you, the glider flies at about monster-car speed, a slow landing on a roof bounces, turns, an updraft

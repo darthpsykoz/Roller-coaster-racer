@@ -51,6 +51,23 @@ const pilot = (mm, diveAbove = 0) => {
   ok(z1 - z0 > 350, `big hills to glide from (the track's upright parts span ${z0.toFixed(0)}–${z1.toFixed(0)})`);
   ok(T.drafts.length >= 3, `updrafts: ${T.drafts.length}`); }
 
+// every level: its own circuit shape, closed, never running into itself or underground, with its loops,
+// spiral climbs and climbs/drops to jump from, and a hands-off rider gets round it
+{ const lens = [];
+  for (let lv = 1; lv <= MAD.levels.length; lv++) {
+    const m = quiet(G.newMadness(1, { mode: 'camp', level: lv })), T = m.T, P = T.edge.pts, C = T.edge.cum, Lv = MAD.levels[lv - 1];
+    let minD = 1e9;
+    for (let i = 0; i < P.length; i += 3) for (let j = i + 1; j < P.length; j += 3) {
+      const ds = Math.min(C[j] - C[i], T.L - (C[j] - C[i])); if (ds < 400) continue;
+      minD = Math.min(minD, Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y, P[i].z - P[j].z)); }
+    let tops = 0, inv = false; for (const q of P) { if (q.uz < -0.7) { if (!inv) tops++; inv = true; } else inv = false; }
+    const closes = Math.hypot(P[0].x - P[P.length - 1].x, P[0].y - P[P.length - 1].y, P[0].z - P[P.length - 1].z) < 0.5, z0 = Math.min(...P.map(q => q.z));
+    let alive = true; ride(m, 150, {}); alive = !m.p.dead;
+    ok(closes && minD > 28 && z0 >= 30 && tops === Lv.loops && T.crests.length >= Lv.cliffs + (Lv.helix || 0) && alive,
+       `level ${lv}: ${T.L.toFixed(0)} long, closest pass ${minD.toFixed(0)}, lowest ${z0.toFixed(0)}, ${tops} loops, ${T.crests.length} climbs/drops to jump from (${Lv.helix || 0} spiral), hands-off ride ${alive ? 'fine' : 'FELL: ' + m.p.dead}`);
+    lens.push(T.L);
+  }
+  ok(new Set(lens.map(l => Math.round(l / 100))).size === lens.length && lens.every((l, i) => !i || l > lens[i - 1]), `every level a different, longer circuit (${lens.map(l => (l / 1000).toFixed(1) + 'k').join(', ')})`); }
 // the vertical loops: their tops (most upside down)
 const m0 = G.newMadness(1), T0 = m0.T, P0 = T0.edge.pts, C0 = T0.edge.cum, L0 = T0.L, tops = [];
 { let run = null;
