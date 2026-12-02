@@ -112,6 +112,16 @@ for (const level of [1, 7]) {
   ok(q.ahead && q.behind && q.left && q.right, `level ${level}: monsters come from all sides (${JSON.stringify(q)})`);
   if (level === 1) ok(low === 0, 'flyers appear above the ground');
 }
+// before the boss only falling things (you may be looking behind you); broken track only in boss fights
+for (const hard of [false, true]) {
+  const run = G.newHunt(21, 4, { hard }), H = run.hunt, kinds = { before: new Set(), boss: new Set() };
+  for (let k = 0; k < 120 * 600 && !H.won && !run.p.dead; k++) {
+    G.runStep(run, { lean: 0, jump: false, brake: false, ...moves(run), ...aimBot(run) }, STEP);
+    for (const e of H.events) if (e.type === 'hazard' && e.hz.kind !== 'pack') kinds[H.boss ? 'boss' : 'before'].add(e.hz.kind);
+    run.added.length = run.removed.length = 0; H.events.length = 0; H.hearts = 99;
+  }
+  ok(!kinds.before.has('gap') && kinds.before.has('drop') && kinds.boss.has('gap'), `${hard ? 'Hard' : 'Normal'}: before the boss only falling things (${[...kinds.before]}), broken track in the boss fight (${[...kinds.boss]})`);
+}
 // upgrades: Gun 2 fires twice as often, Life 2 gives 9 hearts
 { const fired = gun => { const run = G.newHunt(4, 1, { gun }); let n = 0;
     for (let k = 0; k < 10 * 120; k++) { G.runStep(run, { lean: 0, jump: false, brake: false, aim: { dx: 1, dy: 0, dz: 0 } }, STEP); n += run.hunt.events.filter(e => e.type === 'fire').length; run.hunt.events.length = 0; run.added.length = run.removed.length = 0; }

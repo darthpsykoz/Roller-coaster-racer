@@ -2001,7 +2001,7 @@ function huntHazards(run, dt) {
   // new ones: from the level (monster phase), from the boss (fight), health packs now and then
   const every = H.hard ? (HUNT.hazEvery[L - 1] || HUNT.hard.hazL1) / HUNT.hard.haz : HUNT.hazEvery[L - 1];
   if (!H.boss && every && (H.hazT -= dt) <= 0) {
-    huntAddHazard(run, (L < 2 && !H.hard) || rng() < 0.5 ? 'gap' : 'drop', 'level');
+    huntAddHazard(run, 'drop', 'level');        // only falling things before the boss: you may be looking behind you, and the warning + a brake that needs no exact timing is fair; broken track only in boss fights (you face it)
     H.hazT = every * (0.7 + 0.6 * rng());
   }
   if (H.boss && H.boss.cs - p.cs < 800 && (H.boss.hazT = (H.boss.hazT ?? 4) - dt) <= 0) {
@@ -4706,7 +4706,7 @@ const GUIDE = {
   hunt: ['Monster Hunt', [
     'Ride and shoot. Monsters come from all sides: turn the camera to find them (mouse, ← →, drag a finger, or turn the phone). Your gun fires on its own at the crosshair in the middle and locks onto monsters near it.',
     'Red arrows at the edge of the screen point to monsters you can’t see (yellow: things thrown at you).',
-    'Jump (↑) over burning broken track, brake (↓) when something falls on a red ring, jump through the health pack (+2 ♥).',
+    'Brake (↓) when something falls on a red ring. In boss fights also jump (↑) over burning broken track. Jump through the health pack (+2 ♥).',
     'Clear a level’s monsters and its boss comes: find its weak spot (a hint shows). Some throws must be left alone (no-shoot sign).',
     'Campaign: 7 levels; after each, pick Gun +1 (fires faster) or Life +1 (more hearts). Hard mode for experts.']],
   mad: ['Roller Madness', [
@@ -5765,7 +5765,7 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
-const HUNT_VERSION = 'Monster Hunt test 14 (free look: turn to find monsters from all sides)';   // shown on the start screen, to tell which version you have
+const HUNT_VERSION = 'Monster Hunt test 15 (free look; broken track only in boss fights)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',
@@ -6242,7 +6242,7 @@ function showHuntReady() {
     if (huntMode === 'campaign' && !huntCamp()) { huntSetCamp({ level: 1, gun: 0, life: 0, hearts: huntMaxHearts(0) }); saveHunt(); huntLevel = 1; }
     startRun();
   };
-  showOverlay('Monster Hunt', `${how}; monsters come from all sides (red arrows). Your gun fires at the crosshair. Jump broken track, brake for falling things, then beat the boss. More in the Guide.`,
+  showOverlay('Monster Hunt', `${how}; monsters come from all sides (red arrows). Your gun fires at the crosshair. Brake for falling things, then beat the boss (jump its broken track). More in the Guide.`,
     [{ label: huntMode === 'campaign' && huntCamp() ? 'Continue' : 'Start', run: start }, { label: 'Main menu', run: showTitle }],
     { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
       const seg = (label, items, cur, pick, wrap) => {

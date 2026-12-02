@@ -166,8 +166,10 @@ wrapper that shows that file offline.
   it; `drop` = a falling thing in the zone's style (red ring, HUD 'BRAKE when it falls' → 'BRAKE
   NOW'): falls when you're `RUN.dropFall` s away, so at full speed it lands on you (a heart),
   brake to arrive after; `pack` = health pack above the track (green, HUD '+2 ♥'): jump through
-  it for `HUNT.packHeal` hearts (just one per level, on the way to the boss). Levels add hazards every `HUNT.hazEvery[level]` s (from level 2:
-  jump or brake; level 1 only broken track), bosses every `HUNT.bossHazEvery` s (alternating
+  it for `HUNT.packHeal` hearts (just one per level, on the way to the boss). Levels add hazards every `HUNT.hazEvery[level]` s (from level 2;
+  **only falling things before the boss** (test 15, the user's call: with free look you may be facing backwards and
+  can't see broken track coming, while a brake needs no exact timing and the HUD warns you); broken track only in
+  boss fights, where you face forward), bosses every `HUNT.bossHazEvery` s (alternating
   broken track / their `drop` style); all spaced `HUNT.hazGap`
   s of riding apart, appearing `HUNT.hazAhead` s ahead. Levels have 20 + 10 × level monsters;
   spawns are slow at first and faster near the boss (`HUNT.spawnRamp`).
@@ -187,7 +189,7 @@ wrapper that shows that file offline.
   measures it (free look, test 14): a 200 ms player finishes the Hard campaign alternating Gun/Life 3 times in 5, taking only Gun 0/5. Progress/best times in `rollercoasterracer.hunt`; `HUNT_ALL_OPEN` (testing)
   opens every level. Monsters glow in the cave. `node tools/test-hunt.js` must pass (perfect
   play clears every level using each boss's mechanic, armour hits never do damage, never shooting
-  loses, monsters come from all sides and flyers above the ground, determinism).
+  loses, monsters come from all sides and flyers above the ground, no broken track before the boss, determinism).
 
 - **Roller Madness** (fourth mode on the main menu, test branch `madness`; core: `MAD`, `madTrack`,
   `madLoop`, `newMadness`, `madStep`, `madAirMove`, `madDraft`, `madDiveTarget`, `madHome`, `madLand`, `madFoes`;
