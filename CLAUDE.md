@@ -16,11 +16,8 @@ wrapper that shows that file offline.
   `devicemotion` gravity, the angle the screen is turned from upright in portrait or landscape, 4° dead
   zone, full at 25°; iPhone asks permission; the Lean buttons are hidden while tilting; the maze maps it
   to left/straight/right, Coin Run to holding a lean, Roller Madness to an analog glider turn; iPhone
-  readings are flipped to match Android's). With tilt steering, **Tip to jump / brake** (On by default,
-  `rollercoasterracer.tiltpedals`, `tiltState.pitch`, `TILT_PEDAL` 15° on / 8° off, measured from how you
-  held the phone when the ride started, `tiltCalibrate` in `startRide`/`startRun`/`startMad`): top tipped
-  away from you = jump (held in Roller Madness's air = dive), towards you = brake (held: the maze's brake
-  and reverse, Madness's brake; a tap of brake in Coin Run / Monster Hunt), and **Customize** (`showGarage`, back to Settings when done): coaster size Small/Medium/Large
+  readings are flipped to match Android's; jump and brake stay on the buttons: tipping the phone
+  forward/back for them was tried and testers found it worse), and **Customize** (`showGarage`, back to Settings when done): coaster size Small/Medium/Large
   (looks only; hitboxes never change so records stay fair), coaster colour, rider
   Boy/Girl and clothes colour, saved as `rollercoasterracer.profile` and used in both
   modes (`playerCarMesh`, `riderParts`; your colour is also your dot on the maps). The
