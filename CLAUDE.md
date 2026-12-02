@@ -176,17 +176,27 @@ wrapper that shows that file offline.
 - **Roller Madness** (fourth mode on the main menu, test branch `madness`; core: `MAD`, `madTrack`,
   `madLoop`, `newMadness`, `madStep`, `madAirMove`, `madDraft`, `madDiveTarget`, `madHome`, `madLand`, `madFoes`;
   browser: `showMadReady`, `buildMadWorld`, `syncMadScene`, `madCamera`, `drawMadHud`; version label
-  `MAD_VERSION`, bump it with each change): one closed circuit (`madTrack`, built once,
-  `MAD_TRACK`), no finish, survive for points (1 per second, 100 per small and 300 per big monster car
-  smashed; best in `rollercoasterracer.madness.best`). **The circuit is laid out like a maze** (`MAD.grid`, the user asked for
-  a smaller area like the 2D maze, one track with cliffs and fewer loops): one track snaking through a
-  4 × 4 grid of cells (`C` 560 apart, `path` = its corner cells, corners rounded `r` 260), ~1700 × 1700
-  and ~10600 long, never over or beside itself closer than a cell (earlier versions: a 3500-wide ring,
-  and before that a braid with strands stacked over each other, which made monster cars hard to reach).
-  Three cliffs (`cliffs`: where along it, how high, 340-430): a ramp (`climb` 750) easing into a crest,
-  then a steep drop (`drop` 380) back to the ground: jump at the top and glide. Two vertical loops
-  (`madLoop`, R `loopR` 130) on the long straights: the loop's top is right above where it starts, then
-  it moves 64 outwards on the way down, so a drop from the top lands on the track below. Frames: upright and banked into turns, exact loop-centre frames in loops (`la`, `lx`/`ly`
+  `MAD_VERSION`, bump it with each change). **Two ways to play** (Roller Madness screen,
+  `showMadReady`): **Campaign** = 7 levels, the zones in order (`MAD.zones`: plains, cave, sea, volcano,
+  mountains, city, space; the zone sets the sky/fog/light through `applyZoneEnv`, trees only in plains /
+  mountains / sea), each unlocked by clearing the one before (`MAD_ALL_OPEN` = all open for testing);
+  a level starts with 2 small + 1 big monster cars on level 1 and one more each level (`madFoeSize`: every
+  3rd is a truck), and is cleared by smashing them all (`m.won`; best time per level); **Free ride** =
+  pick an area (that zone's level circuit), smashed monster cars come back after `MAD.respawn` s, every
+  `freeEvery` (5) kills there's one more, every 3rd new one is a truck (best score per area). Progress in
+  `rollercoasterracer.madness` (`madSave`: cleared, best, free). `newMadness(seed, { mode, level, zone })`.
+  Each level's circuit is built once (`madTrackFor`, `MAD_TRACKS`). Points: 1 per second, 100 per small
+  and 300 per big monster car smashed. **The circuits are laid out like a maze** (`madTrack(level)`,
+  `MAD.grid`, `MAD.levels`; the user asked for a smaller area like the 2D maze, one track with cliffs
+  and fewer loops): one track snaking through a grid of cells (`C` 560 apart, corners rounded `r` 260)
+  that grows with the level (3×4 → 7×6: ~7k to ~28k long), never over or beside itself closer than a
+  cell: along the bottom row, snaking back and forth over the rest, home up the first column. Cliffs
+  (`cliffs` per level, heights `cliffH`): a ramp (`climb` 750) easing into a crest, then a steep drop
+  (`drop` 380) back to the ground, spread evenly round the circuit clear of the loops and the start;
+  vertical loops (`loops` per level, R `loopR` 130) in the middle of the longest straights: the loop's
+  top is right above where it starts, then it moves 64 outwards on the way down, so a drop from the top
+  lands on the track below (earlier versions: a 3500-wide ring, and before that a braid with strands
+  stacked over each other, which made monster cars hard to reach). Frames: upright and banked into turns, exact loop-centre frames in loops (`la`, `lx`/`ly`
   carried through `resample`), no banking near loops. **Updrafts** (`T.drafts`, `MAD.drafts`): one over
   the ring's middle and one beside the foot of each cliff's drop (`T.crests` are the cliff tops),
   shown as see-through blue columns with rings and sparkles drifting up, and as blue circles on the map.
@@ -208,15 +218,17 @@ wrapper that shows that file offline.
   of the track's middle (generous; never onto rails facing down or sideways), keeping the speed along it
   (either way); the car then faces that way (`p.dir`) and the motor drives you that way. Too hard
   (`crashImpact` 700, more than a full dive) breaks the car; from below = bounce; the ground (z < 0) = fell. **Monster cars**
-  (`MAD.foes`) are a standing population that drives round the circuit all the time, all the same way
-  (forward), slower than you (small 300+, big trucks 260+, a little faster over 3 minutes): 3 from the
-  start (placed ≥ 1200 from you), one more every 30 s up to `foesMax` 10, a smashed one replaced 4 s
-  later, never removed otherwise, so the map always shows them all. You catch them up: hop the small
+  (`MAD.foes`) all drive forward round the circuit at the same speed (`MAD.foeV` 280, slower than you on
+  the rails), so they never bump into each other; they start evenly spaced round the circuit ahead of
+  you, and a new one (free ride) goes in the middle of the biggest gap, not near you. You catch them up: hop the small
   ones (16 tall); trucks are 44 tall and can't be hopped: glide over them and dive on them. Smashed only
   by coming down on them falling fast enough (vertical speed ≥ `stompV`: small 90, big 95, i.e. a dive),
   which counts as wide as a landing; gliding down onto a roof too slowly bounces you up (`bounce`); any
   other touch loses; after a smash you're put back on the rails
-  where it was, riding on. **DIVE NOW and lock-on:** every 6 steps in the air the core looks for a monster
+  where it was, riding on. **Kill effects** (`madKillFx`, `madFx`, visual only): a crunch-boom-chime
+  (`kill` / bigger `killBig`), sparks, the monster car flying apart in parts (panels, wheels, spikes),
+  a shockwave ring, a flash, a shake, and '+100' / '+300' with SMASHED! / TRUCK SMASHED! floating up;
+  in the campaign a 'n to go' toast. **DIVE NOW and lock-on:** every 6 steps in the air the core looks for a monster
   car you can dive on (`madDiveTarget`, `p.diveAt`): its roof at least 15 under you, within `MAD.lock`
   reach (`base` + `k` × your height over it, up to `max`) and roughly ahead (`cone`); the HUD shows a big
   green DIVE NOW and that car's marker turns green (it stays up for seconds while you glide towards one:
@@ -240,11 +252,13 @@ wrapper that shows that file offline.
   off; the glider sinks slowly, dives, no dive while still holding Jump from take-off, a short dive keeps
   dropping you, the glider flies at about monster-car speed, a slow landing on a roof bounces, turns, an updraft
   lifts you, the ground ends the run, a glide from each big hill lands on track; a loop-top jump and dive
-  lands backwards and the motor then drives you round that way; diving from a loop top smashes small
+  lands backwards and the motor then drives you round that way; campaign levels grow, 2 small + 1 big
+  + one per level, evenly spaced at one speed and still exactly as far apart after a minute, smashing them
+  all clears the level; free ride respawns, one more every 5 kills, every 3rd new one a truck; diving from a loop top smashes small
   ones and trucks, hopping into a truck loses, catching a small one up and hopping it, DIVE NOW shows
   over a truck below (≥ 80% of spots) and the locked-on dive smashes it (≥ 85%), DIVE NOW stays up for
   ~2 s while gliding towards one, you're faster than them, running into one loses, all go
-  the same way, determinism; its test `pilot` turns to fly along the track below it).
+  determinism; its test `pilot` turns to fly along the track below it).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).

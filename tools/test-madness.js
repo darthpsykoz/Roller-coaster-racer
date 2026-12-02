@@ -14,7 +14,7 @@ const G = new Function(src + 'return { newMadness, madStep, madAt, madWrap, madD
 const { MAD } = G, STEP = 1 / 120;
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) { fails++; process.exitCode = 1; } };
-const quiet = m => { m.spawnT = 1e9; return m; };
+const quiet = m => { m.spawnT = 1e9; m.foes = []; return m; };
 const ride = (m, secs, inp = {}, until) => { for (let k = 0; k < secs * 120 && !m.p.dead; k++) { G.madStep(m, { lean: 0, jump: false, brake: false, dive: false, ...(typeof inp === 'function' ? inp(m) : inp) }, STEP); m.events.length = 0; if (until && until(m)) return true; } return false; };
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 const heading = v => Math.atan2(v.y, v.x);
@@ -58,7 +58,7 @@ const m0 = G.newMadness(1), T0 = m0.T, P0 = T0.edge.pts, C0 = T0.edge.cum, L0 = 
     if (P0[i].uz < -0.7) { if (run === null || P0[i].uz < P0[run].uz) run = i; }
     else if (run !== null) { tops.push(C0[run]); run = null; }
   } }
-ok(tops.length === MAD.grid.loops.length && tops.length >= 2, `vertical loops: ${tops.length} (tops at ${tops.map(s => s.toFixed(0)).join(', ')})`);
+ok(tops.length === MAD.levels[m0.level - 1].loops && tops.length >= 2, `vertical loops: ${tops.length} (tops at ${tops.map(s => s.toFixed(0)).join(', ')})`);
 
 // places on the circuit, away from loops: the flattest, and hilltops
 const loopDist = s => Math.min(...tops.map(t => Math.abs(G.madDiff(T0, s, t))));
@@ -92,7 +92,7 @@ const fly = (secs, inp, start = {}) => {
 { const m = fly(1.5, { dive: true }); ok(m.p.vel.z > -MAD.glide.sink - 5, 'still holding Jump from the take-off: no dive until you let go and press again'); }
 { const m = fly(4, mm => ({ dive: mm.time > 0.1 && mm.time < 0.5 }));   // a short dive (0.4 s) then let go
   ok(900 - m.p.pos.z > 450, `a short dive keeps dropping you after you let go (pulls out slowly): ${(900 - m.p.pos.z).toFixed(0)} down in 4 s (gliding: ${(MAD.glide.sink * 4).toFixed(0)})`); }
-ok(Math.abs(MAD.glide.speed - MAD.foes.small.v) <= 40 && Math.abs(MAD.glide.speed - MAD.foes.big.v) <= 40, `in the air you fly at about the monster cars' speed (${MAD.glide.speed}; small ${MAD.foes.small.v}, trucks ${MAD.foes.big.v}), so you can line up over one`);
+ok(Math.abs(MAD.glide.speed - MAD.foeV) <= 40, `in the air you fly at about the monster cars' speed (${MAD.glide.speed}; they all do ${MAD.foeV}), so you can line up over one`);
 { const m = fly(1, { lean: 1 }); const turned = angDiff(heading(m.p.vel), 0);
   ok(turned > 1.0 && turned < 2.4, `lean right: the glider turns right on screen (${(turned * 180 / Math.PI).toFixed(0)}° anticlockwise in map x/y, which the 3D view mirrors, in 1 s)`); }
 { const d = T0.drafts[0], m = fly(3, {}, { pos: { x: d.x, y: d.y, z: 300 }, vel: { x: 0.1, y: 0, z: 0 } });
@@ -147,7 +147,7 @@ const stompTest = (size, how) => {
 
 // catching a small one up (they're slower): hop it as you reach it and it passes underneath
 { const m = quiet(G.newMadness(1)); m.p.s = flat; m.p.lastS = flat; m.p.v = MAD.cruise;
-  m.foes.push({ id: 98, size: 'small', s: flat + 150, v: MAD.foes.small.v, t: 0, dir: 1 });
+  m.foes.push({ id: 98, size: 'small', s: flat + 150, v: MAD.foeV, t: 0, dir: 1 });
   let jumped = false;
   ride(m, 6, mm => { const f = mm.foes[0], j = !jumped && mm.p.on && f && G.madDiff(mm.T, f.s, mm.p.s) < 22 + (mm.p.v - f.v) * 0.5; if (j) jumped = true;
     return { jump: j, ...pilot(mm), dive: jumped && !mm.p.on && mm.p.airT > 0.9 }; });
@@ -186,7 +186,7 @@ const stompTest = (size, how) => {
   let jumped = false, up = 0, best = 0;
   ride(m, 6, mm => { mm.foes.forEach(f => { f.v = 0; }); const j = !jumped && mm.p.on; if (j) jumped = true; if (mm.p.diveAt) { up += STEP; best = Math.max(best, up); } else up = 0; return { jump: j, ...pilot(mm) }; }, mm => jumped && mm.p.on && mm.time > 0.3);
   ok(best > 0.8, `DIVE NOW stays up while you glide towards a monster car below (${best.toFixed(1)} s at a time)`); }
-ok(MAD.foes.small.v < MAD.cruise && MAD.foes.big.v < MAD.cruise, 'you are faster than the monster cars');
+ok(MAD.foeV < MAD.cruise, 'you are faster than the monster cars');
 { const m = quiet(G.newMadness(1)), q = G.madAt(T0, flat + 400);
   m.foes.push({ id: 95, size: 'big', s: flat + 400, v: 0, t: 0, dir: 1 });
   Object.assign(m.p, { on: false, airT: 1, nose: 1, diveOk: false, pos: { x: q.x, y: q.y, z: q.z + MAD.foes.big.h + 20 }, vel: { x: 0.1, y: 0, z: -MAD.glide.sink } });
@@ -195,10 +195,45 @@ ok(MAD.foes.small.v < MAD.cruise && MAD.foes.big.v < MAD.cruise, 'you are faster
 { const m = quiet(G.newMadness(1)); m.p.s = flat; m.p.lastS = flat; m.p.v = 0;
   m.foes.push({ id: 96, size: 'small', s: flat + 60, v: 0, t: 0 });
   ride(m, 2, {}); ok(m.p.dead === 'small', 'running into a monster car on the track: you lose'); }
-{ const m = G.newMadness(5); m.spawnT = 0;
-  const seen = new Set(), dirs = new Set();
-  for (let k = 0; k < 120 * 120; k++) { G.madStep(m, { lean: 0, jump: false, brake: false }, STEP); m.events.length = 0; if (m.p.dead) { m.p.dead = null; m.p.on = true; } for (const f of m.foes) { seen.add(f.id); dirs.add(f.dir); } }
-  ok(seen.size >= 6 && dirs.size === 1 && dirs.has(1), `all monster cars drive the same way round the circuit (${seen.size} seen)`); }
+// campaign: each level a bigger circuit, 2 small + 1 big monster cars on level 1 and one more each level,
+// spaced evenly, all at the same speed (so they never bump into each other); smash them all to clear it
+{ let lens = [], comp = [], okAll = true;
+  for (let lv = 1; lv <= MAD.zones.length; lv++) {
+    const m = G.newMadness(1, { mode: 'camp', level: lv });
+    lens.push(m.T.L); comp.push(m.foes.map(f => f.size[0]).join(''));
+    const want = 2 + lv, ss = m.foes.map(f => f.s).sort((a, b) => a - b), gaps = ss.map((s, i) => (i + 1 < ss.length ? ss[i + 1] : ss[0] + m.T.L) - s);
+    if (m.foes.length !== want || m.zone !== MAD.zones[lv - 1] || Math.max(...gaps) - Math.min(...gaps.slice(0, -1)) > m.T.L / (want + 1) + 5 || m.foes.some(f => f.v !== MAD.foeV)) okAll = false;
+  }
+  ok(okAll && lens.every((L, i) => !i || L > lens[i - 1]), `campaign levels ${MAD.zones.join(', ')}: circuits get longer (${lens.map(L => (L / 1000).toFixed(1) + 'k').join(' ')}), monster cars ${comp.join(' ')}, evenly spaced, all at one speed`); }
+{ const m = G.newMadness(1, { mode: 'camp', level: 1 });
+  const gaps0 = m.foes.map(f => f.s);
+  m.p.on = false; m.p.pos = { x: 0, y: 0, z: 5000 }; m.p.vel = { x: 0.1, y: 0, z: 0 };   // out of the way, gliding high up
+  for (let k = 0; k < 120 * 60; k++) { G.madStep(m, { lean: 0, jump: false, brake: false }, STEP); m.events.length = 0; m.p.pos.z = 5000; }
+  const d = m.foes.map((f, i) => G.madDiff(m.T, f.s, gaps0[i]));
+  ok(d.every(x => Math.abs(x - d[0]) < 1e-6), 'after a minute they are still exactly as far apart (same speed: no bumping)'); }
+{ const m = G.newMadness(1, { mode: 'camp', level: 2 }), n = m.foes.length; let won = false;
+  // smash them one by one: put a diving car on top of each in turn
+  for (let i = 0; i < n && !m.p.dead; i++) {
+    const f = m.foes.find(o => !o.dead), q = G.madAt(m.T, f.s);
+    Object.assign(m.p, { on: false, airT: 1, pos: { x: q.x, y: q.y, z: q.z + MAD.foes[f.size].h + 3 }, vel: { x: 0.1, y: 0, z: -200 }, diveOk: true });
+    G.madStep(m, { lean: 0, jump: false, brake: false, dive: true }, STEP);
+    if (m.events.some(e => e.type === 'won')) won = true; m.events.length = 0;
+  }
+  ok(m.kills === n && m.won && won && !m.p.dead, `smash all ${n} monster cars of a level and it's cleared (${m.kills} smashed)`); }
+// free ride: a smashed one comes back; every 5 kills there's one more; every 3rd new one is a truck
+{ const m = G.newMadness(1, { mode: 'free', zone: 'volcano' });
+  const counts = [], sizes = m.foes.map(f => f.size[0]);
+  for (let tries = 0; m.kills < 11 && tries < 40; tries++) {
+    const f = m.foes.find(o => G.madAt(m.T, o.s).uz > 0.9);
+    if (!f) { for (let k = 0; k < 60; k++) { G.madStep(m, { lean: 0, jump: false, brake: false }, STEP); m.p.pos.z = 5000; m.events.length = 0; } continue; }
+    const q = G.madAt(m.T, f.s), k0 = m.kills;
+    Object.assign(m.p, { on: false, airT: 1, pos: { x: q.x, y: q.y, z: q.z + MAD.foes[f.size].h + 3 }, vel: { x: 0.1, y: 0, z: -200 }, diveOk: true });
+    G.madStep(m, { lean: 0, jump: false, brake: false, dive: true }, STEP);
+    Object.assign(m.p, { on: false, airT: 1, pos: { x: 0, y: 0, z: 5000 }, vel: { x: 0.1, y: 0, z: 0 } });
+    for (let k = 0; k < 120 * (MAD.respawn + 1); k++) { G.madStep(m, { lean: 0, jump: false, brake: false }, STEP); m.p.pos.z = 5000; for (const e of m.events) if (e.type === 'spawn') sizes.push(e.size[0]); m.events.length = 0; }
+    if (m.kills > k0) counts.push(m.foes.length);
+  }
+  ok(m.zone === 'volcano' && m.kills === 11 && counts.join(',') === '3,3,3,3,4,4,4,4,4,5,5' && sizes.join('').startsWith('ssbssbssbssbss'), `free ride: smashed ones come back, one more every 5 kills (${counts.join(',')}), every 3rd new one a truck (${sizes.join('')})`); }
 
 // the same inputs replay the same run
 const play = seed => { const m = G.newMadness(seed); let k = 0;
