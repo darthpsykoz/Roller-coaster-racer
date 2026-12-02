@@ -189,33 +189,43 @@ wrapper that shows that file offline.
   loops. **Physics:** gravity along the track (`MAD.g` = maze gravity), a motor up to `MAD.cruise` (300)
   that only pushes on the flat, light drag. The wheels hold you on crests; only upside down / steep
   (uz < 0.5) does the track let go when it would have to pull (`MAD.stick`, curvature `kn`): too slow at a
-  loop top and you fall off. Hold Brake: brake, then drive backwards (`reverse`, `reverseMax`). Jump
+  loop top and you fall off. Hold Brake: brake; once stopped the car turns round (`p.dir` flips, event
+  'turn') and the motor drives you off that way, which is now forward, so you can always ride the same
+  way as the monster cars. Jump
   (`jumpV` 90, straight up off flat or banked track, off the rails' top elsewhere, so at a loop top it
   throws you down). In the air: ballistic, ← → steer (`airLean`); over a track (within 40 sideways,
   below you, `madUnder`) the car turns with its bends and, when you're not leaning, is pulled onto its
   line (`airPull`): jump, lean briefly towards another strand, let go and you land on it; lean out over
-  nothing and you fall. Landing (`madLand`): onto the top of any rail within `landLat`, keeping the speed
+  nothing and you fall. **Aim help** (`p.aim`): a jump that can come down on a monster car fast enough
+  to smash it homes in on it (`madHomeTarget` flies the homing jump ahead for each one nearby,
+  `madHomeStep` steers, `MAD.home`); every 8 steps the core checks whether a jump now would (`p.jt`,
+  `madJumpTarget`): the HUD shows a big green JUMP NOW and that monster car's marker turns green. A jump
+  (or fall) off a loop top is aimed straight at the upright track below (`madAim`), so it always lands
+  (tested from all 3 loops at 3 speeds, early/on time/late). Landing (`madLand`): onto the top of any rail within `landLat`, keeping the speed
   along it (either way); the car then faces that way (`p.dir`; `p.nose` = flying nose or tail first)
   and the motor drives you that way. Too hard (`crashImpact`) breaks the car; from below = bounce;
-  the ground (z < 0) = fell. **Monster cars** (`MAD.foes`) are slower than you (small 205+, big trucks
-  175+, a little faster over 3 minutes): 70% come round the circuit at you (head-on: jump the small
-  ones; trucks are 64 tall and can't be jumped, so jump across to another strand or smash them), the rest
-  chase you from behind and catch you when you slow down. Smashed only by landing on them falling fast
-  enough (vertical speed ≥ `stompV`: from a loop top or a higher strand), any other touch loses; after a
-  smash you're put back on the rails where it was, riding on. Removed once 1500 past you or 3200 behind.
-  The first comes after 10 s, each with an alert ("coming round at you" / "chasing you") and a growl;
-  spawns get faster and bigger over 3 minutes (`spawnEvery` 12 → 5 s).
+  the ground (z < 0) = fell. **Monster cars** (`MAD.foes`) all drive the same way round the circuit
+  (forward), slower than you (small 205+, big trucks 175+, a little faster over 3 minutes); they appear
+  900-1600 ahead and you catch them up: jump the small ones; trucks are 64 tall and can't be jumped, so
+  wait for JUMP NOW or jump across to another strand. Smashed only by landing on them falling fast enough
+  (vertical speed ≥ `stompV` at their top: small 110, big 130; from a loop top or a higher strand), any
+  other touch loses; after a smash you're put back on the rails where it was, riding on. Removed once
+  2200 ahead or 3200 behind (never the one you're homing on). The first comes after 10 s, each with an
+  alert and a growl; spawns get faster and bigger over 3 minutes (`spawnEvery` 12 → 5 s). Every monster
+  car has a marker over it that shows through everything and keeps its size on screen (red; dark red for
+  trucks; green when JUMP NOW would smash it).
   HUD: kills, time, on rails / in the air / reversing, a map of the circuit with you and every monster
   car (trucks as squares, arrows for the way they go), a radar strip at the top (the track 3000 behind
   to 1500 ahead as a line, every monster car on it), and a bar for the nearest one within 1500 (how far,
-  coming at you / ahead / behind, what to do). Phone: Jump (big button), hold Brake (reads Reverse when
-  going backwards), Lean buttons steer in the air.
+  coming at you (brake to turn round) / ahead / behind, what to do). Phone: Jump (big button), hold Brake
+  (stop and turn round), Lean buttons steer in the air.
   `node tools/test-madness.js` must pass (closed circuit, clearance, 3 loops, hands-off ride, brake →
-  reverse, too slow at a loop top falls off, a loop-top jump lands backwards and the motor then drives
-  you round that way, stomps from a loop top vs a normal jump, head-on small ones can be jumped, trucks
-  can't, a chaser catches you when slow, you're faster than them, hops on bends land on the same strand,
-  a short lean lands you on another strand (≥ 30% of tries all round), leaning off the outside falls,
-  determinism).
+  stop → turn round → drive off, too slow at a loop top falls off, a loop-top jump lands backwards and the
+  motor then drives you round that way, every loop-top jump lands, stomps from a loop top vs a normal
+  jump, JUMP NOW homes onto a truck below and smashes it, head-on small ones can be jumped, trucks can't,
+  a chaser catches you when slow, you're faster than them, all monster cars go the same way, hops on
+  bends land on the same strand, a short lean lands you on another strand (≥ 30% of tries all round),
+  leaning off the outside falls, determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).

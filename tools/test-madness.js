@@ -10,7 +10,7 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newMadness, madStep, madAt, madWrap, madDiff, madPlayerPos, MAD };')();
+const G = new Function(src + 'return { newMadness, madStep, madAt, madWrap, madDiff, madPlayerPos, madJumpTarget, MAD };')();
 const { MAD } = G, STEP = 1 / 120;
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) { fails++; process.exitCode = 1; } };
@@ -55,8 +55,8 @@ const outer = spots.filter(p => p.fz < 0.2).sort((a, b) => b.r - a.r)[0].s;
   ok(alive && !m.p.dead, 'hands-off, the motor carries you round for 5 minutes (loops included)'); }
 
 { const m = quiet(G.newMadness(1)); m.p.s = flat; m.p.lastS = flat; m.p.v = 200;
-  ride(m, 4, { brake: true });
-  ok(m.p.on && m.p.v < -60, `holding Brake stops you and then drives you backwards (speed ${m.p.v.toFixed(0)})`); }
+  ride(m, 7, { brake: true });
+  ok(m.p.on && m.p.dir === -1 && m.p.v * m.p.dir > 150, `holding Brake stops you, turns you round and the motor drives you off the other way (speed ${(m.p.v * m.p.dir).toFixed(0)} that way)`); }
 
 // too slow into a loop: you come off at the top
 { const m = quiet(G.newMadness(1)); m.p.s = tops[0] - 500; m.p.lastS = m.p.s; m.p.v = 150;
@@ -146,6 +146,44 @@ ok(MAD.foes.small.v < MAD.cruise && MAD.foes.big.v < MAD.cruise, 'you are faster
 { const m = quiet(G.newMadness(1)); m.p.s = outer; m.p.lastS = outer; m.p.v = 280; let jumped = false;
   ride(m, 8, mm => { const j = !jumped && mm.p.on; if (j) jumped = true; return { jump: j, lean: mm.p.on ? 0 : 1 }; });
   ok(m.p.dead === 'fell', `jumping off the outside of the braid: you fall and lose (${m.p.dead})`); }
+
+// aim help: a jump at any loop top, a little early or late, at any speed that gets you round, lands you
+{ let tried = 0, landed = 0;
+  for (const top of tops) for (const v of [250, 275, 300]) for (const off of [-12, 0, 12]) {
+    const m = quiet(G.newMadness(1)); m.p.s = top - 700; m.p.lastS = m.p.s; m.p.v = v; let jumped = false, ok2 = false;
+    for (let k = 0; k < 120 * 10 && !m.p.dead; k++) {
+      const jump = !jumped && m.p.on && m.p.s > top + off - 3 && m.p.s < top + off + 3;
+      if (jump) jumped = true;
+      G.madStep(m, { lean: 0, jump, brake: false }, STEP); m.events.length = 0;
+      if (jumped && m.p.on && k > 0) { ok2 = Math.abs(G.madDiff(m.T, m.p.s, top)) > 150; break; }
+    }
+    tried++; if (jumped && ok2 && !m.p.dead) landed++;
+  }
+  ok(landed === tried, `a jump at a loop top always lands you on the track below (${landed} of ${tried}: 3 loops, 3 speeds, early/on time/late)`); }
+// aim help: when a jump can come down on a monster car below (a lower strand, or ahead on a drop), the HUD
+// says JUMP NOW and the car homes in on it and smashes it
+{ let found = 0, kills = 0;
+  for (const sp of spots.filter((p, i) => i % 4 === 0)) {
+    const m = quiet(G.newMadness(1)); m.p.s = sp.s; m.p.lastS = sp.s; m.p.v = 280;
+    let at = -1;
+    for (let i = 0; i < P0.length && at < 0; i += 25) {
+      const dd = Math.abs(G.madDiff(T0, C0[i], sp.s)); if (dd < 300 || dd > 2000) continue;
+      m.foes = [{ id: 95, size: 'big', s: C0[i], v: 0, t: 0, dir: 1 }];
+      if (G.madJumpTarget(m)) at = i;
+    }
+    if (at < 0) continue;
+    found++;
+    let jumped = false;
+    ride(m, 6, mm => { mm.foes.forEach(f => { f.v = 0; }); const j = !jumped && mm.p.on; if (j) jumped = true; return { jump: j }; }, mm => mm.kills > 0 || (jumped && mm.p.on && mm.time > 0.2));
+    if (m.kills === 1 && !m.p.dead) kills++;
+    if (found >= 12) break;
+  }
+  ok(found >= 6 && kills === found, `JUMP NOW: the jump homes in on a truck below and smashes it (${kills} of ${found} places round the circuit)`); }
+// every monster car drives the same way round the circuit
+{ const m = G.newMadness(5); m.spawnT = 0;
+  const seen = new Set(); let dirs = new Set();
+  for (let k = 0; k < 120 * 120; k++) { G.madStep(m, { lean: 0, jump: false, brake: false }, STEP); m.events.length = 0; if (m.p.dead) { m.p.dead = null; m.p.on = true; } for (const f of m.foes) { seen.add(f.id); dirs.add(f.dir); } }
+  ok(seen.size >= 8 && dirs.size === 1 && dirs.has(1), `all monster cars drive the same way round the circuit (${seen.size} seen)`); }
 
 // monster cars chase you and the same inputs replay the same run
 const play = seed => { const m = G.newMadness(seed); let k = 0;

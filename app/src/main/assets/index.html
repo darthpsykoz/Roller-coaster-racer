@@ -228,7 +228,7 @@
 
   <div class="keys mad-keys" aria-hidden="true">
     <span><kbd>↑</kbd> or <kbd>Space</kbd> jump</span>
-    <span><kbd>↓</kbd> hold: brake, then reverse</span>
+    <span><kbd>↓</kbd> hold: brake, stop, turn round</span>
     <span><kbd>←</kbd><kbd>→</kbd> steer in the air</span>
     <span><kbd>V</kbd> seat view</span>
     <span><kbd>R</kbd> restart</span>
@@ -2207,18 +2207,19 @@ function huntPartHit(run, pt, c) {
 const MAD = {
   g: GRAVITY,                      // 70 units/s², the maze's gravity
   cruise: 300, motor: 50,          // the motor pushes up to this speed, this hard (units/s, units/s²)
-  brake: 220, reverse: 70, reverseMax: 120,   // braking, then driving backwards
+  brake: 220,                      // braking (once stopped, the car turns round)
   drag: 0.00015,                   // air drag: a = −drag · v · |v|
   jumpV: 90, jumpCd: 0.6,          // jump: speed off the track (≈ 58 units high on the flat); cooldown
   airLean: 90,                     // sideways push in the air when leaning (units/s²)
   airPull: [7, 3.5],               // not leaning over a track: pulled onto its line (spring, damping)
+  home: 220,                       // jumping onto a monster car you can smash: steering towards it (units/s²)
   landLat: 8, landBand: 3.5,       // landing: within this of a rail sideways, and of the surface
   crashImpact: 420,                // landing harder than this (units/s into the track) breaks the car
   stick: -8,                       // the track lets go when it would have to pull (a little slack for rounding)
   carLen: 24,
   foes: {
     small: { len: 26, h: 16, stompV: 110, pts: 100, v: 205 },   // fall ≥ ~90 to beat it; jump (≈40) clears it
-    big: { len: 44, h: 64, stompV: 150, pts: 300, v: 175 },     // too tall to jump; fall ≥ ~160 to beat it
+    big: { len: 44, h: 64, stompV: 130, pts: 300, v: 175 },     // too tall to jump; drop ≥ ~100 onto it to beat it
   },
   spawnEvery: [12, 5],             // seconds between monster cars: at the start → after 3 minutes
   // the circuit: 3 laps round an oval ring (R, oval), weaving round it 5 times (rh sideways, rv up and
@@ -2324,6 +2325,114 @@ function madTrack() {
   rp.forEach((p, i) => { const k = `${Math.floor(p.x / G)},${Math.floor(p.y / G)},${Math.floor(p.z / G)}`; (grid.get(k) || grid.set(k, []).get(k)).push(i); });
   return { edge, L: edge.length, grid, G, grid2 };
 }
+// Aim help for a drop: where would the car come down? A monster car it could smash on the way down
+// (falling fast enough when it gets there), else, off a loop top, the nearest upright track below.
+// Returns the target and sets the car's sideways speed to fly straight there.
+function madAim(m, fromLoop, P = m.p.pos, V0 = m.p.vel, apply = true) {
+  const p = m.p, T = m.T, g = MAD.g;
+  const fall = zt => {                         // time to come down to height zt (on the way down), or null
+    const b = V0.z, c = P.z - zt, d = b * b + 2 * g * c;
+    if (d < 0) return null;
+    const t = (b + Math.sqrt(d)) / g;
+    return t > 0.3 && t < 4 ? t : null;
+  };
+  let best = null;
+  const consider = (x, y, zt, kind, maxDv, minFall) => {
+    const t = fall(zt);
+    if (t === null || g * t - V0.z < minFall) return;
+    const vx = (x - P.x) / t, vy = (y - P.y) / t, dv = Math.hypot(vx - V0.x, vy - V0.y);
+    if (dv > maxDv) return;
+    if (!best || dv < best.dv) best = { kind, vx, vy, dv };
+  };
+  for (const f of m.foes) {
+    const fd = MAD.foes[f.size];
+    for (let it = 0, t = 1; it < 3; it++) {     // where it'll be when we get there
+      const q = madAt(T, f.s + f.dir * f.v * t), zt = q.z + fd.h * 0.6, tt = fall(zt);
+      if (tt === null) break;
+      t = tt;
+      if (it === 2) consider(q.x, q.y, zt, 'foe', 160, fd.stompV + 5);
+    }
+  }
+  if (!best && fromLoop) {
+    const cx = Math.floor(P.x / 40), cy = Math.floor(P.y / 40);
+    for (let i = cx - 12; i <= cx + 12; i++) for (let j = cy - 12; j <= cy + 12; j++) {
+      const list = T.grid2.get(`${i},${j}`);
+      if (list) for (let k = 0; k < list.length; k += 4) {
+        const q = T.edge.pts[list[k]];
+        if (q.uz > 0.85 && q.z < P.z - 60) consider(q.x, q.y, q.z + 1, 'track', 170, 0);
+      }
+    }
+  }
+  if (!best) return null;
+  if (apply) { p.vel.x = best.vx; p.vel.y = best.vy; }
+  return best;
+}
+// One step of flight: over a track the car turns with its bends and, when you're not leaning, is pulled
+// onto its line (a hop on a bend comes down on the bend; lean to leave it); then lean, gravity
+function madAirMove(T, pos, v, lean, dt, aimed) {
+  const hs = Math.hypot(v.x, v.y) || 1;
+  const under = aimed ? null : madUnder(T, pos, 40);                // an aimed drop goes where it's aimed
+  if (under) {
+    const along = v.x * under.tx + v.y * under.ty, yaw = under.kh * along * dt;
+    const c = Math.cos(yaw), sn = Math.sin(yaw), vx = v.x; v.x = vx * c - v.y * sn; v.y = vx * sn + v.y * c;
+    if (Math.abs(lean) < 0.3) {
+      const nx = -under.ty, ny = under.tx, off = (pos.x - under.x) * nx + (pos.y - under.y) * ny, vl = v.x * nx + v.y * ny;
+      const a = -off * MAD.airPull[0] - vl * MAD.airPull[1];
+      v.x += nx * a * dt; v.y += ny * a * dt;
+    }
+  }
+  v.x += (v.y / hs) * MAD.airLean * lean * dt; v.y += (-v.x / hs) * MAD.airLean * lean * dt;
+  v.z -= MAD.g * dt;
+  pos.x += v.x * dt; pos.y += v.y * dt; pos.z += v.z * dt;
+}
+// Can a jump from here (pos, vel) come down on a monster car fast enough to smash it? Flies the jump
+// ahead for each one nearby, homing in on it as the real jump would, and keeps the first it hits.
+function madHomeTarget(m, pos0, vel0) {
+  const T = m.T, dt = 1 / 60, p = m.p;
+  let best = null;
+  for (const f of m.foes) {
+    if (Math.abs(madDiff(T, f.s, p.lastS)) > 2500) continue;
+    const fd = MAD.foes[f.size], pos = { ...pos0 }, v = { ...vel0 };
+    for (let t = 0; t < 4.5 && pos.z > 0; t += dt) {
+      const fs = f.s + f.dir * f.v * t;
+      madHomeStep(T, f, fs, pos, v, dt);
+      const z0 = pos.z;
+      madAirMove(T, pos, v, 0, dt, true);
+      const q = madAt(T, fs), zt = q.z + fd.h;
+      if (z0 >= zt && pos.z < zt) {
+        if (-v.z >= fd.stompV + 5 && Math.hypot(pos.x - q.x, pos.y - q.y) < 16 && (!best || t < best.t)) best = { kind: 'foe', id: f.id, t, size: f.size };
+        break;
+      }
+    }
+  }
+  return best;
+}
+// Homing: steer the falling car to where its target (now at fs along the track) will be when it gets down to it
+function madHomeStep(T, f, fs, pos, v, dt) {
+  const fd = MAD.foes[f.size], g = MAD.g;
+  let t = 0.5, q;
+  for (let it = 0; it < 3; it++) {
+    q = madAt(T, fs + f.dir * f.v * t);
+    const c = pos.z - (q.z + fd.h * 0.8), d = v.z * v.z + 2 * g * c;
+    t = d > 0 ? Math.max(dt, (v.z + Math.sqrt(d)) / g) : dt;
+  }
+  const wx = (q.x - pos.x) / t - v.x, wy = (q.y - pos.y) / t - v.y, w = Math.hypot(wx, wy), k = Math.min(1, MAD.home * dt / (w || 1));
+  v.x += wx * k; v.y += wy * k;
+}
+function madHome(m, dt) {
+  const p = m.p, f = m.foes.find(f => f.id === p.aim.id);
+  if (!f) { p.aim = null; return; }
+  madHomeStep(m.T, f, f.s, p.pos, p.vel, dt);
+}
+// Would a jump right now come down on a monster car and smash it? (for the HUD's 'JUMP NOW')
+function madJumpTarget(m) {
+  const p = m.p;
+  if (!p.on || p.jumpCd > 0) return null;
+  const q = madAt(m.T, p.s), ju = q.uz > 0.5 ? { x: 0, y: 0, z: 1 } : { x: q.ux, y: q.uy, z: q.uz };
+  const pos = { x: q.x + q.ux * 0.5, y: q.y + q.uy * 0.5, z: q.z + q.uz * 0.5 };
+  const vel = { x: q.fx * p.v + ju.x * MAD.jumpV, y: q.fy * p.v + ju.y * MAD.jumpV, z: q.fz * p.v + ju.z * MAD.jumpV };
+  return madHomeTarget(m, pos, vel);
+}
 // The track right under a flying car (within r sideways, below it): how it bends there
 function madUnder(T, pos, r) {
   const cx = Math.floor(pos.x / 40), cy = Math.floor(pos.y / 40);
@@ -2373,13 +2482,19 @@ function madStep(m, input, dt) {
   if (p.on) {
     const q = madAt(T, p.s);
     let a = -g * q.fz;                                               // gravity along the track
+    // hold Brake: slow down, and once stopped the car turns round and drives off the other way
+    // (that's now forward), so you can always ride the same way as the monster cars
+    if (!input.brake) p.turned = false;
+    const braking = input.brake && !p.turned;
+    if (braking && p.v * p.dir <= 5 && q.uz > 0.5) { p.dir = -p.dir; p.turned = true; m.events.push({ type: 'turn' }); }
     const dir = p.dir, fv = p.v * dir;                                // speed the way the car faces
-    if (input.brake) a += dir * (fv > 5 ? -MAD.brake : (fv > -MAD.reverseMax ? -MAD.reverse : 0));   // brake, then reverse
+    if (braking) a -= dir * MAD.brake;
     else if (fv < MAD.cruise) a += dir * MAD.motor * clamp((MAD.cruise - fv) / 60, 0, 1) * clamp(1 - 2 * Math.abs(q.fz), 0, 1);   // the motor: only on the flat (gravity rules the loops)
     a -= MAD.drag * p.v * Math.abs(p.v);
     p.v += a * dt;
     p.s = madWrap(T, p.s + p.v * dt);
     p.lastS = p.s;
+    if ((m.tick = (m.tick || 0) + 1) % 8 === 0) p.jt = madJumpTarget(m);   // would a jump now smash one? (HUD: JUMP NOW)
     const q2 = madAt(T, p.s);
     // the track can push you but not pull you: leave it if it would have to
     const N = p.v * p.v * madKn(T, p.s) + g * q2.uz;
@@ -2392,26 +2507,16 @@ function madStep(m, input, dt) {
       const ju = q2.uz > 0.5 ? { x: 0, y: 0, z: 1 } : { x: q2.ux, y: q2.uy, z: q2.uz };
       if (jump) { p.vel.x += ju.x * MAD.jumpV; p.vel.y += ju.y * MAD.jumpV; p.vel.z += ju.z * MAD.jumpV; p.jumpCd = MAD.jumpCd; m.events.push({ type: 'jump' }); }
       else m.events.push({ type: 'detach' });
+      p.aim = jump ? madHomeTarget(m, p.pos, p.vel) || (p.jt && m.foes.some(f => f.id === p.jt.id) ? p.jt : null) : null;   // aim help: a monster car you can smash on the way down
+      if (!p.aim && q2.uz < -0.3) p.aim = madAim(m, true);             // or, off a loop top, the track below
+      if (p.aim) m.events.push({ type: 'aim', at: p.aim.kind });
     }
   } else {
     // flying: gravity, a little sideways steering
     p.airT += dt;
-    const v = p.vel, hs = Math.hypot(v.x, v.y) || 1;
-    // over a track, the car turns with its bends (a hop on a bend comes down on the bend); lean to leave it
-    const under = madUnder(T, p.pos, 40);
-    if (under) {
-      const along = v.x * under.tx + v.y * under.ty, yaw = under.kh * along * dt;
-      const c = Math.cos(yaw), sn = Math.sin(yaw), vx = v.x; v.x = vx * c - v.y * sn; v.y = vx * sn + v.y * c;
-      if (Math.abs(p.lean) < 0.3) {                                   // let go of lean over a track: it lines you up to land on it
-        const nx = -under.ty, ny = under.tx, off = (p.pos.x - under.x) * nx + (p.pos.y - under.y) * ny, vl = v.x * nx + v.y * ny;
-        const a = -off * MAD.airPull[0] - vl * MAD.airPull[1];
-        v.x += nx * a * dt; v.y += ny * a * dt;
-      }
-    }
-    v.x += (v.y / hs) * MAD.airLean * p.lean * dt; v.y += (-v.x / hs) * MAD.airLean * p.lean * dt;
-    v.z -= g * dt;
     const a = { ...p.pos };
-    p.pos.x += v.x * dt; p.pos.y += v.y * dt; p.pos.z += v.z * dt;
+    if (p.aim && p.aim.kind === 'foe') madHome(m, dt);                   // homing onto the monster car you'll smash
+    madAirMove(T, p.pos, p.vel, p.lean, dt, !!p.aim);
     if (p.pos.z < 0) { p.dead = 'fell'; m.events.push({ type: 'fell' }); return; }
     if (p.airT > 0.08) madLand(m, a);
   }
@@ -2460,12 +2565,13 @@ function madFoes(m, dt) {
   if ((m.spawnT -= dt) <= 0 && m.foes.length < 3 + Math.floor(m.time / 40)) {
     // slower than you: most come round the circuit at you (jump the small ones; get off the strand or drop
     // on the big ones), some chase you from behind (they catch you when you slow down or stop)
+    // all drive forward round the circuit, slower than you: they appear ahead and you catch them up
+    // (jump the small ones; smash any of them by dropping on them from a loop top or a higher strand)
     const big = rng() < 0.15 + 0.35 * t;
-    const way = p.on ? (p.v < 0 ? -1 : 1) : 1, head = rng() < 0.7;
     const v = big ? MAD.foes.big.v + rng() * 25 + 25 * t : MAD.foes.small.v + rng() * 30 + 30 * t;
-    const dir = head ? -way : way, s0 = head ? p.lastS + way * (1500 + rng() * 600) : p.lastS - way * (1300 + rng() * 500);
-    m.foes.push({ id: m.nextId++, size: big ? 'big' : 'small', s: madWrap(T, s0), v, t: rng() * 6, dir });
-    m.events.push({ type: 'spawn', size: big ? 'big' : 'small', head });
+    const s0 = p.lastS + (900 + rng() * 700) * (p.on && p.v < 0 ? -1 : 1);
+    m.foes.push({ id: m.nextId++, size: big ? 'big' : 'small', s: madWrap(T, s0), v, t: rng() * 6, dir: 1 });
+    m.events.push({ type: 'spawn', size: big ? 'big' : 'small' });
     m.spawnT = every * (0.7 + 0.6 * rng());
   }
   const me = madPlayerPos(m);
@@ -2475,7 +2581,7 @@ function madFoes(m, dt) {
     f.dir = f.dir || 1;
     f.s = madWrap(T, f.s + f.dir * f.v * dt);
     const rel = madDiff(T, f.s, p.lastS) * f.dir;
-    if (rel > 1500 || rel < -3200) { f.dead = true; continue; }        // gone past you, or left far behind
+    if ((rel > 2200 || rel < -3200) && !(p.aim && p.aim.id === f.id)) { f.dead = true; continue; }   // far ahead, or left far behind
     const fd = MAD.foes[f.size], q = madAt(T, f.s);
     // touching it?
     const dx = me.x - q.x, dy = me.y - q.y, dz = me.z - q.z;
@@ -2705,7 +2811,7 @@ function syncPad() {
   if (brakeBtn.textContent !== label) brakeBtn.textContent = label;
   if (mode !== 'maze' && !runPress.jump && (mode === 'mad' || !touch.brake)) brakeBtn.classList.remove('on');
   if (mode === 'mad') {
-    const t = mad && mad.p.on && mad.p.v * mad.p.dir < -5 ? 'Reverse' : 'Brake';
+    const t = 'Brake';
     if (runBrakeBtn.textContent !== t) runBrakeBtn.textContent = t;
     runBrakeBtn.classList.toggle('on', touch.brake); runBrakeBtn.classList.remove('cool');
   }
@@ -5831,7 +5937,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 3 (braided circuit, you’re faster, landing help)';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 4 (monster cars all one way, markers, JUMP NOW, loop-top drops aimed, brake turns you round)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 
@@ -5924,7 +6030,11 @@ function buildMadWorld() {
   mg.beginPath(); e.pts.forEach((p, i) => i ? mg.lineTo(p.x, p.y) : mg.moveTo(p.x, p.y)); mg.stroke();
   madWorld = { g, foes: new Map(), geo: { small: madFoeGeometry(false), big: madFoeGeometry(true) },
                map: { c: mapc, sz, k, x0: x0 - (sz - (x1 - x0) * k) / 2 / k, y0: y0 - (sz - (y1 - y0) * k) / 2 / k },
-               airUp: new THREE.Vector3(0, 1, 0), warned: new Set(), dirView: 1 };
+               airUp: new THREE.Vector3(0, 1, 0), warned: new Set(), dirView: 1,
+               pinGeo: new THREE.ConeGeometry(5, 12, 4).rotateX(Math.PI),    // an upside-down pyramid pointing at it
+               pinSmall: new THREE.MeshBasicMaterial({ color: 0xff4d4d, depthTest: false, transparent: true, opacity: 0.9, fog: false, toneMapped: false }),
+               pinBig: new THREE.MeshBasicMaterial({ color: 0xb00000, depthTest: false, transparent: true, opacity: 0.95, fog: false, toneMapped: false }),
+               pinHit: new THREE.MeshBasicMaterial({ color: 0x2dff6a, depthTest: false, transparent: true, opacity: 0.95, fog: false, toneMapped: false }) };
 }
 
 function showMadReady() {
@@ -5937,8 +6047,8 @@ function showMadReady() {
   state = 'ready';
   trackNameEl.textContent = 'Roller Madness';
   const keys = coarse
-    ? 'Jump: the big button. Hold Brake to stop, keep holding to drive backwards. In the air, hold a Lean button to steer.'
-    : '↑ or Space jumps. Hold ↓ to brake, keep holding to drive backwards. In the air, hold ← or → to steer.';
+    ? 'Jump: the big button. Hold Brake to stop: once stopped you turn round and drive off the other way. In the air, hold a Lean button to steer.'
+    : '↑ or Space jumps. Hold ↓ to brake: once stopped you turn round and drive off the other way. In the air, hold ← or → to steer.';
   showOverlay('Roller Madness', `One giant braided circuit with real gravity: its strands run beside, over and under each other. Jump, lean briefly towards another strand and let go: you'll be guided onto it. Miss the track and you fall. Too slow at the top of a loop and you fall off; jump at a loop top to drop onto the track below (you'll land going the other way). You're faster than the monster cars, but they come round at you and chase you when you slow down: jump over the small ones; the trucks are too tall, so jump across to another strand, or drop on them from above (a loop top or a higher strand) to smash them. ${keys}`,
     [{ label: 'Start', run: startMad }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
       const best = document.createElement('p');
@@ -5950,7 +6060,7 @@ function showMadReady() {
 function resetMad() {
   mad = newMadness(randomSeed());
   if (!madWorld || !runWorld.group.children.includes(madWorld.g)) buildMadWorld();
-  for (const m of madWorld.foes.values()) runWorld.group.remove(m);
+  for (const m of madWorld.foes.values()) runWorld.group.remove(m, m.userData.pin);
   madWorld.foes.clear(); madWorld.warned.clear();
   runPress.jump = false;
   elapsed = 0; particles = []; cam.shake = 0;
@@ -5991,7 +6101,8 @@ function madEvent(ev) {
   if (ev.type === 'jump') SFX.play('jump');
   else if (ev.type === 'land') { SFX.play(ev.impact > 200 ? 'crack' : 'land'); cam.shake = Math.max(cam.shake, Math.min(0.6, ev.impact / 500)); }
   else if (ev.type === 'bonk') SFX.play('clank');
-  else if (ev.type === 'spawn') { SFX.play('monster'); madWorld.toast = { text: (ev.size === 'big' ? 'A monster TRUCK is ' : 'A monster car is ') + (ev.head ? 'coming round at you!' : 'chasing you!'), until: performance.now() + 2500 }; }
+  else if (ev.type === 'turn') { SFX.play('brake'); madWorld.toast = { text: 'Turned round', until: performance.now() + 1200 }; }
+  else if (ev.type === 'spawn') { SFX.play('monster'); madWorld.toast = { text: ev.size === 'big' ? 'A monster TRUCK is on the track ahead!' : 'A monster car is on the track ahead!', until: performance.now() + 2500 }; }
   else if (ev.type === 'stomp') {
     SFX.play('smash'); SFX.play('pop');
     burst(new THREE.Vector3(ev.at.x, ev.at.z + 12, ev.at.y), ev.size === 'big' ? 90 : 50, ['#ffd23f', '#ff7a1a', '#6b2fa0', '#ffffff'], ev.size === 'big' ? 220 : 160);
@@ -6081,15 +6192,24 @@ function syncMadScene() {
   for (const f of mad.foes) {
     seen.add(f.id);
     let m = madWorld.foes.get(f.id);
-    if (!m) { m = new THREE.Mesh(madWorld.geo[f.size], MAT.car); m.castShadow = true; runWorld.group.add(m); madWorld.foes.set(f.id, m); }
+    if (!m) {
+      m = new THREE.Mesh(madWorld.geo[f.size], MAT.car); m.castShadow = true; runWorld.group.add(m); madWorld.foes.set(f.id, m);
+      // a marker over it that shows through everything, so you always see where every monster car is
+      const pin = new THREE.Mesh(madWorld.pinGeo, f.size === 'big' ? madWorld.pinBig : madWorld.pinSmall);
+      pin.renderOrder = 10; pin.frustumCulled = false; runWorld.group.add(pin); m.userData.pin = pin;
+    }
     const q = madAt(mad.T, f.s), fr = frameAt(q), d = f.dir || 1;
     m.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f.clone().multiplyScalar(d), fr.up, fr.right.clone().multiplyScalar(d)));
     m.position.set(q.x, q.z, q.y).addScaledVector(fr.up, Math.abs(Math.sin(t * 7 + f.id)) * (f.size === 'big' ? 1.5 : 1));
+    { const pin = m.userData.pin, k = clamp(camera3.position.distanceTo(m.position) / 110, 1, 40), hit = mad.p.jt && mad.p.jt.id === f.id;
+      pin.position.copy(m.position); pin.position.y += (f.size === 'big' ? 80 : 34) + 6 * k + 4 * Math.sin(t * 4);
+      pin.scale.setScalar(k * (hit ? 1.6 + 0.3 * Math.sin(t * 12) : 1)); pin.rotation.y = t * 2;
+      pin.material = hit ? madWorld.pinHit : f.size === 'big' ? madWorld.pinBig : madWorld.pinSmall; }
     // a growl when one gets close
     const gap = Math.abs(madDiff(mad.T, f.s, p.lastS));
     if (state === 'running' && gap < 700 && !madWorld.warned.has(f.id)) { madWorld.warned.add(f.id); SFX.play('monster'); }
   }
-  for (const [id, m] of madWorld.foes) if (!seen.has(id)) { runWorld.group.remove(m); madWorld.foes.delete(id); }
+  for (const [id, m] of madWorld.foes) if (!seen.has(id)) { runWorld.group.remove(m, m.userData.pin); madWorld.foes.delete(id); }
   syncSparks(runWorld.sparks);
 }
 
@@ -6107,7 +6227,7 @@ function drawMadHud() {
   ctx.font = '500 13px Fredoka, system-ui, sans-serif';
   const fv = p.on ? p.v * p.dir : 0;
   ctx.fillStyle = !p.on ? '#19a3d6' : fv < -5 ? '#e5484d' : C.muted;
-  ctx.fillText(!p.on ? (coarse ? 'In the air: Lean to steer' : 'In the air: ← → steer') : fv < -5 ? 'Reversing' : 'On the rails', x + 14, y + 41);
+  ctx.fillText(!p.on ? (coarse ? 'In the air: Lean to steer' : 'In the air: ← → steer') : fv < -5 ? 'Rolling back' : 'On the rails', x + 14, y + 41);
   // the map: the circuit, you (your colour) and the monster cars (red; big ones bigger)
   const ms = Math.min(madWorld.map.sz, W * 0.36), mp = madWorld.map, sc = ms / mp.sz, mx = W - ms - 14, my = 54;
   roundRect(mx - 6, my - 6, ms + 12, ms + 12, 12);
@@ -6151,9 +6271,10 @@ function drawMadHud() {
   if (near && Math.abs(near.d) < 1500 && state === 'running') {
     const ahead = near.d * (p.dir || 1) > 0, m = Math.round(Math.abs(near.d) * UNIT_M);
     const toward = near.f.dir * (p.dir || 1) < 0;                     // driving at you, or after you
-    const text = near.f.size === 'big'
-      ? (ahead ? `TRUCK ${toward ? 'coming at you' : 'ahead'}, ${m} m: jump across to another track, or drop on it from above` : `TRUCK behind you, ${m} m: keep your speed up`)
-      : (ahead ? `Monster car ${toward ? 'coming at you' : 'ahead'}, ${m} m: jump over it` : `Monster car behind you, ${m} m: keep going, or jump it`);
+    const text = ahead && toward ? `${near.f.size === 'big' ? 'TRUCK' : 'Monster car'} coming at you, ${m} m: hold Brake to turn round`
+      : near.f.size === 'big'
+      ? (ahead ? `TRUCK ahead, ${m} m: don't hit it: wait for JUMP NOW, or jump across` : `TRUCK behind you, ${m} m: keep your speed up`)
+      : (ahead ? `Monster car ahead, ${m} m: jump over it` : `Monster car behind you, ${m} m: keep going`);
     ctx.font = '600 15px Fredoka, system-ui, sans-serif';
     const bw = ctx.measureText(text).width + 28, bh = 32, bx = (W - bw) / 2, by = H - bh - 14;
     roundRect(bx, by, bw, bh, bh / 2); ctx.fillStyle = near.f.size === 'big' ? '#b3261e' : '#e5484d'; ctx.fill();
@@ -6165,6 +6286,16 @@ function drawMadHud() {
     const tw = ctx.measureText(toast.text).width + 32;
     roundRect((W - tw) / 2, 64, tw, 38, 19); ctx.fillStyle = '#ffd23f'; ctx.fill();
     ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'center'; ctx.fillText(toast.text, W / 2, 89);
+  }
+  // a jump now would come down on a monster car (its marker turns green): say so, big
+  if (p.jt && p.on && state === 'running') {
+    const k = 1 + 0.06 * Math.sin(performance.now() / 70), text = coarse ? 'JUMP NOW: smash it!' : 'JUMP NOW (↑): smash it!';
+    ctx.save(); ctx.translate(W / 2, H * 0.34); ctx.scale(k, k);
+    ctx.font = '700 26px Fredoka, system-ui, sans-serif';
+    const tw = ctx.measureText(text).width + 40;
+    roundRect(-tw / 2, -26, tw, 52, 26); ctx.fillStyle = '#2dff6a'; ctx.fill();
+    ctx.fillStyle = '#062b12'; ctx.textAlign = 'center'; ctx.fillText(text, 0, 9);
+    ctx.restore();
   }
 }
 
