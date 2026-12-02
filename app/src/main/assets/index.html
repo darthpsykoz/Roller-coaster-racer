@@ -230,7 +230,8 @@
   <div class="keys mad-keys" aria-hidden="true">
     <span><kbd>↑</kbd> or <kbd>Space</kbd> jump</span>
     <span><kbd>↓</kbd> hold: brake, stop, turn round</span>
-    <span><kbd>←</kbd><kbd>→</kbd> steer in the air</span>
+    <span><kbd>←</kbd><kbd>→</kbd> turn the glider</span>
+    <span>hold <kbd>↑</kbd> in the air: dive</span>
     <span><kbd>V</kbd> seat view</span>
     <span><kbd>R</kbd> restart</span>
     <span><kbd>T</kbd> main menu</span>
@@ -2210,8 +2211,10 @@ const MAD = {
   cruise: 300, motor: 50,          // the motor pushes up to this speed, this hard (units/s, units/s²)
   brake: 220,                      // braking (once stopped, the car turns round)
   drag: 0.00015,                   // air drag: a = −drag · v · |v|
-  jumpV: 55, jumpCd: 0.6,          // jump: speed off the track (≈ 22 units high on the flat, ~1.6 s); cooldown
-  airLean: 200,                    // sideways push in the air when leaning (units/s²): lean into a bend to stay over it
+  jumpV: 70, jumpCd: 0.6,          // jump: speed off the track; cooldown
+  // in the air a glider opens: you sink slowly (sink), ← → turn (turn, rad/s), hold ↑ to dive (dive,
+  // pulled down at diveAcc); flying speed eases to speed (diving: diveSpeed); updrafts lift you (lift)
+  glide: { sink: 42, speed: 230, diveSpeed: 190, hRate: 55, turn: 1.4, dive: 180, diveAcc: 240, lift: 85, vzRate: 150, ceiling: 1100 },
   landLat: 30, landBand: 3.5,      // landing: within this of the track's middle sideways (generous), and of the surface
   crashImpact: 420,                // landing harder than this (units/s into the track) breaks the car
   stick: -8,                       // the track lets go when it would have to pull (a little slack for rounding)
@@ -2223,7 +2226,9 @@ const MAD = {
   foesMax: 10,                     // monster cars on the circuit: 3 at the start, one more every 30 s
   // the circuit: 3 laps round an oval ring (R, oval), weaving round it 5 times (rh sideways, rv up and
   // down) on a hill; vertical loops at the braid's tops (which of the q tops, radius)
-  braid: { p: 3, q: 5, R: 520, oval: 0.16, rh: 75, rv: 70, z: 190, hill: 60, loops: [0, 2, 4], loopR: 105 },
+  braid: { p: 3, q: 5, R: 520, oval: 0.16, rh: 75, rv: 70, z: 330, hill: 150, hill2: 70, loops: [0, 2, 4], loopR: 105 },
+  // updrafts: one over the middle of the ring, four round the outside (radius, how far out)
+  drafts: { mid: 170, out: 4, outR: 150, outGap: 280 },
 };
 
 // The circuit: a figure of eight (a bridge crossing over the first straight), with vertical
@@ -2258,10 +2263,12 @@ function madTrack() {
   for (let i = 0; i < N; i++) {
     const t = 2 * Math.PI * i / N, th = B.p * t, qt = B.q * t;
     const r = B.R * (1 + B.oval * Math.cos(2 * th)) + B.rh * Math.cos(qt);
-    pts.push({ x: r * Math.cos(th), y: r * Math.sin(th), z: B.z + B.hill * Math.sin(th) + B.rv * Math.sin(qt), so: i });
+    pts.push({ x: r * Math.cos(th), y: r * Math.sin(th), z: B.z + B.hill * Math.sin(th) + B.hill2 * Math.sin(2 * th + 1) + B.rv * Math.sin(qt), so: i });
   }
   // vertical loops where a strand is at the top of the braid (nothing above), drifting outwards
-  const sites = B.loops.map(k => Math.round(N * (Math.PI / 2 + 2 * Math.PI * k) / B.q / (2 * Math.PI))).sort((a, b) => b - a);
+  // (of the braid's q tops, the ones lowest on the hills: you reach them fast enough to get round)
+  const tops = Array.from({ length: B.q }, (_, k) => Math.round(N * (Math.PI / 2 + 2 * Math.PI * k) / B.q / (2 * Math.PI)));
+  const sites = tops.sort((a, b) => pts[a].z - pts[b].z).slice(0, B.loops.length).sort((a, b) => b - a);
   let out = pts;
   for (const k of sites) {
     const P = out[k], th = V.norm(V.sub(out[k + 1], out[k - 1])), lat = V.norm(V.cross(th, UP));
@@ -2322,86 +2329,72 @@ function madTrack() {
   rp.forEach((p, i) => { const k = `${Math.floor(p.x / 40)},${Math.floor(p.y / 40)}`; (grid2.get(k) || grid2.set(k, []).get(k)).push(i); });
   const grid = new Map(), G = 40;
   rp.forEach((p, i) => { const k = `${Math.floor(p.x / G)},${Math.floor(p.y / G)},${Math.floor(p.z / G)}`; (grid.get(k) || grid.set(k, []).get(k)).push(i); });
-  return { edge, L: edge.length, grid, G, grid2 };
-}
-// Aim help for a drop: where would the car come down? A monster car it could smash on the way down
-// (falling fast enough when it gets there), else, off a loop top, the nearest upright track below.
-// Returns the target and sets the car's sideways speed to fly straight there.
-function madAim(m, fromLoop, P = m.p.pos, V0 = m.p.vel, apply = true) {
-  const p = m.p, T = m.T, g = MAD.g;
-  const fall = zt => {                         // time to come down to height zt (on the way down), or null
-    const b = V0.z, c = P.z - zt, d = b * b + 2 * g * c;
-    if (d < 0) return null;
-    const t = (b + Math.sqrt(d)) / g;
-    return t > 0.3 && t < 4 ? t : null;
-  };
-  let best = null;
-  const consider = (x, y, zt, kind, maxDv, minFall, id) => {
-    const t = fall(zt);
-    if (t === null || g * t - V0.z < minFall) return;
-    const vx = (x - P.x) / t, vy = (y - P.y) / t, dv = Math.hypot(vx - V0.x, vy - V0.y);
-    if (dv > maxDv || (best && dv >= best.dv) || (kind === 'foe' && !madClearPath(T, P, vx, vy, V0.z, t, x, y, p.lastS))) return;
-    if (!best || dv < best.dv) best = { kind, vx, vy, dv, id };
-  };
-  for (const f of m.foes) {
-    const fd = MAD.foes[f.size];
-    for (let it = 0, t = 1; it < 3; it++) {     // where it'll be when we get there (closing in on it)
-      const q = madAt(T, f.s + f.dir * f.v * t), zt = q.z + fd.h, tt = fall(zt);   // reaching its top, fast enough
-      if (tt === null || q.uz < 0.85) break;                              // (not while it's in a loop)
-      const moved = Math.abs(tt - t) * f.v;
-      t = tt;
-      if (it === 2 && moved < 8) consider(q.x, q.y, zt, 'foe', 200, fd.stompV + 5, f.id);   // only once 'when' and 'where' agree
-    }
+  // updraft columns (where you can glide up): the ring's middle and round the outside
+  const D = MAD.drafts, drafts = [{ x: 0, y: 0, r: D.mid }];
+  for (let k = 0; k < D.out; k++) {
+    const a = Math.PI / 4 + k * Math.PI * 2 / D.out, rr = B.R * (1 + B.oval * Math.cos(2 * a)) + B.rh + D.outGap;
+    drafts.push({ x: rr * Math.cos(a), y: rr * Math.sin(a), r: D.outR });
   }
-  if (!best && fromLoop) {
-    const cx = Math.floor(P.x / 40), cy = Math.floor(P.y / 40);
-    for (let i = cx - 12; i <= cx + 12; i++) for (let j = cy - 12; j <= cy + 12; j++) {
-      const list = T.grid2.get(`${i},${j}`);
-      if (list) for (let k = 0; k < list.length; k += 4) {
-        const q = T.edge.pts[list[k]];
-        if (q.uz > 0.85 && q.z < P.z - 60) consider(q.x, q.y, q.z + 1, 'track', 170, 0);
-      }
-    }
-  }
-  if (!best) return null;
-  if (apply) { p.vel.x = best.vx; p.vel.y = best.vy; }
-  return best;
+  return { edge, L: edge.length, grid, G, grid2, drafts };
 }
-// Is the flight from P (sideways speed vx, vy, up speed vz) clear of all track (but the stretch you jump
-// from, sFrom ± 800) for t seconds, until near its target (x, y)? (an aimed drop must not hit a strand on the way down)
-function madClearPath(T, P, vx, vy, vz, t, x, y, sFrom) {
-  const G = T.G, dt = 1 / 30;
-  for (let k = 0.15; k < t; k += dt) {
-    const px = P.x + vx * k, py = P.y + vy * k, pz = P.z + vz * k - MAD.g / 2 * k * k;
-    if (Math.hypot(px - x, py - y) < 45) break;                        // the landing spot itself
-    const cx = Math.floor(px / G), cy = Math.floor(py / G), cz = Math.floor(pz / G);
-    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) for (let l = cz - 1; l <= cz + 1; l++) {
-      const list = T.grid.get(`${i},${j},${l}`);
-      if (list) for (const idx of list) {
-        const q = T.edge.pts[idx];
-        if (Math.abs(q.x - px) < 16 && Math.abs(q.y - py) < 16 && Math.abs(q.z - pz) < 18 && Math.abs(madDiff(T, T.edge.cum[idx], sFrom)) > 800) return false;   // (not the bit you jump from: a loop)
-      }
-    }
-  }
-  return true;
+// How much an updraft lifts you here (0 outside, 1 in the middle of one), below its ceiling
+function madDraft(T, pos) {
+  if (pos.z > MAD.glide.ceiling) return 0;
+  let k = 0;
+  for (const d of T.drafts) k = Math.max(k, 1 - smooth01((Math.hypot(pos.x - d.x, pos.y - d.y) - d.r * 0.6) / (d.r * 0.4)));
+  return k;
 }
-// One step of flight: it keeps the speed it took off with; only gravity, and a little sideways push
-// when you lean
-function madAirMove(T, pos, v, lean, dt) {
-  const hs = Math.hypot(v.x, v.y) || 1;
-  v.x += (v.y / hs) * MAD.airLean * lean * dt; v.y += (-v.x / hs) * MAD.airLean * lean * dt;
-  v.z -= MAD.g * dt;
+// One step of flight with the glider: ← → turn you, you sink slowly (an updraft lifts you instead),
+// holding dive pulls you down fast; after a jump you rise and slow under gravity until it holds you
+function madAirMove(T, pos, v, lean, dive, dt) {
+  const Gl = MAD.glide, hs = Math.hypot(v.x, v.y);
+  let hx = hs > 1e-6 ? v.x / hs : 1, hy = hs > 1e-6 ? v.y / hs : 0;
+  const yaw = -lean * Gl.turn * dt, c = Math.cos(yaw), sn = Math.sin(yaw);   // lean right (+) turns clockwise
+  [hx, hy] = [hx * c - hy * sn, hx * sn + hy * c];
+  const nh = hs + clamp((dive ? Gl.diveSpeed : Gl.speed) - hs, -Gl.hRate * dt, Gl.hRate * dt);
+  const lift = dive ? 0 : madDraft(T, pos);
+  const want = dive ? -Gl.dive : lift > 0 ? -Gl.sink + (Gl.sink + Gl.lift) * lift : -Gl.sink;
+  if (v.z > want) v.z = Math.max(want, v.z - (dive ? Gl.diveAcc : MAD.g) * dt);
+  else v.z = Math.min(want, v.z + Gl.vzRate * dt);
+  v.x = hx * nh; v.y = hy * nh;
   pos.x += v.x * dt; pos.y += v.y * dt; pos.z += v.z * dt;
 }
-// Would a jump right now come down on a monster car and smash it? (for the HUD's 'JUMP NOW')
-function madJumpTarget(m) {
+// A monster car you'd come down on if you dived now (for the HUD's 'DIVE NOW' and its marker): the
+// dive's own path (pulled down at diveAcc up to dive speed, flying speed easing to diveSpeed) must
+// reach its top near it, fast enough, with no other track to land on first
+function madDiveTarget(m) {
   const p = m.p;
-  if (!p.on || p.jumpCd > 0) return null;
-  const q = madAt(m.T, p.s), ju = q.uz > 0.5 ? { x: 0, y: 0, z: 1 } : { x: q.ux, y: q.uy, z: q.uz };
-  const pos = { x: q.x + q.ux * 0.5, y: q.y + q.uy * 0.5, z: q.z + q.uz * 0.5 };
-  const vel = { x: q.fx * p.v + ju.x * MAD.jumpV, y: q.fy * p.v + ju.y * MAD.jumpV, z: q.fz * p.v + ju.z * MAD.jumpV };
-  const t = madAim(m, false, pos, vel, false);
-  return t && t.kind === 'foe' ? t : null;
+  if (p.on) return null;
+  const Gl = MAD.glide, T = m.T, hs = Math.hypot(p.vel.x, p.vel.y) || 1, ux = p.vel.x / hs, uy = p.vel.y / hs, u = -p.vel.z;
+  const down = t => { const t1 = Math.max(0, (Gl.dive - u) / Gl.diveAcc); return t <= t1 ? u * t + Gl.diveAcc * t * t / 2 : u * t1 + Gl.diveAcc * t1 * t1 / 2 + Gl.dive * (t - t1); };
+  const speedAt = t => Math.min(Gl.dive, u + Gl.diveAcc * t);
+  const goAt = t => { const sp = hs + clamp(Gl.diveSpeed - hs, -Gl.hRate * t, Gl.hRate * t); return (hs + sp) / 2 * t; };
+  let best = null;
+  for (const f of m.foes) {
+    const fd = MAD.foes[f.size];
+    let t = 0;
+    for (let it = 0; it < 4; it++) {                                   // when we'd get down to its top, where it is then
+      const q = madAt(T, f.s + f.dir * f.v * t), dz = p.pos.z - (q.z + fd.h);
+      if (dz < 15 || q.uz < 0.85) { t = -1; break; }
+      let lo = 0, hi = 6; for (let k = 0; k < 30; k++) { const mid = (lo + hi) / 2; if (down(mid) < dz) lo = mid; else hi = mid; }
+      t = hi;
+    }
+    if (t < 0) continue;
+    const q = madAt(T, f.s + f.dir * f.v * t), go = goAt(t);
+    const d = Math.hypot(p.pos.x + ux * go - q.x, p.pos.y + uy * go - q.y);
+    if (speedAt(t) < fd.stompV || d > 30 || (best && d >= best.d)) continue;
+    let clear = true;                                                  // no other track to come down on first
+    for (let k = 0.1; k < t - 0.12 && clear; k += 0.05) {
+      const px = p.pos.x + ux * goAt(k), py = p.pos.y + uy * goAt(k), pz = p.pos.z - down(k);
+      const cx = Math.floor(px / T.G), cy = Math.floor(py / T.G), cz = Math.floor(pz / T.G);
+      for (let i = cx - 1; i <= cx + 1 && clear; i++) for (let j = cy - 1; j <= cy + 1 && clear; j++) for (let l = cz - 1; l <= cz + 1 && clear; l++) {
+        const list = T.grid.get(`${i},${j},${l}`);
+        if (list) for (const idx of list) { const c = T.edge.pts[idx]; if (Math.abs(c.x - px) < MAD.landLat && Math.abs(c.y - py) < MAD.landLat && Math.abs(c.z - pz) < 12) { clear = false; break; } }
+      }
+    }
+    if (clear) best = { id: f.id, d, size: f.size };
+  }
+  return best;
 }
 const madWrap = (T, s) => ((s % T.L) + T.L) % T.L;
 const madDiff = (T, a, b) => { let d = madWrap(T, a - b); if (d > T.L / 2) d -= T.L; return d; };   // signed a − b round the circuit
@@ -2449,29 +2442,27 @@ function madStep(m, input, dt) {
     p.v += a * dt;
     p.s = madWrap(T, p.s + p.v * dt);
     p.lastS = p.s;
-    if ((m.tick = (m.tick || 0) + 1) % 8 === 0) p.jt = madJumpTarget(m);   // would a jump now smash one? (HUD: JUMP NOW)
     const q2 = madAt(T, p.s);
     // the track can push you but not pull you: leave it if it would have to
     const N = p.v * p.v * madKn(T, p.s) + g * q2.uz;
     const jump = input.jump && p.jumpCd <= 0;
     if ((N < MAD.stick && q2.uz < 0.5) || jump) {                    // wheels under the rails hold you on crests; in a loop, gravity wins
-      p.on = false; p.airT = 0; p.nose = p.v * p.dir < 0 ? -1 : 1;   // flying nose first (1) or tail first (-1)
+      p.on = false; p.airT = 0; p.nose = 1; p.diveOk = false;          // the glider flies nose first; dive once Jump is let go
       p.pos = { x: q2.x + q2.ux * 0.5, y: q2.y + q2.uy * 0.5, z: q2.z + q2.uz * 0.5 };
       p.vel = { x: q2.fx * p.v, y: q2.fy * p.v, z: q2.fz * p.v };
       // jump: straight up off the flat and banked turns (or a banked jump would throw you sideways), off the rails' top anywhere steeper
       const ju = q2.uz > 0.5 ? { x: 0, y: 0, z: 1 } : { x: q2.ux, y: q2.uy, z: q2.uz };
       if (jump) { p.vel.x += ju.x * MAD.jumpV; p.vel.y += ju.y * MAD.jumpV; p.vel.z += ju.z * MAD.jumpV; p.jumpCd = MAD.jumpCd; m.events.push({ type: 'jump' }); }
       else m.events.push({ type: 'detach' });
-      // aim help, at take-off only (the flight itself is just the speed you leave with): onto a monster
-      // car you can smash on the way down or, off a loop top, onto the track below
-      p.aim = jump || q2.uz < -0.3 ? madAim(m, q2.uz < -0.3) : null;
-      if (p.aim) m.events.push({ type: 'aim', at: p.aim.kind });
     }
   } else {
     // flying: gravity, a little sideways steering
     p.airT += dt;
     const a = { ...p.pos };
-    madAirMove(T, p.pos, p.vel, p.lean, dt);
+    if (!input.dive) p.diveOk = true;
+    p.diving = !!input.dive && p.diveOk;
+    madAirMove(T, p.pos, p.vel, p.lean, p.diving, dt);
+    if ((m.tick = (m.tick || 0) + 1) % 6 === 0) p.diveAt = madDiveTarget(m);   // a dive now would smash one (HUD: DIVE NOW)
     if (p.pos.z < 0) { p.dead = 'fell'; m.events.push({ type: 'fell' }); return; }
     if (p.airT > 0.08) madLand(m, a);
   }
@@ -2502,7 +2493,7 @@ function madLand(m, prev) {
   const vn = p.vel.x * q.ux + p.vel.y * q.uy + p.vel.z * q.uz;
   if (ph >= -0.5 && h <= MAD.landBand * 0.3 && vn < 0) {                 // down through the top of the rails: landed
     if (-vn > MAD.crashImpact) { p.dead = 'smash'; m.events.push({ type: 'smash' }); return; }
-    p.on = true; p.s = madWrap(T, s + along);
+    p.on = true; p.diveAt = null; p.diving = false; p.s = madWrap(T, s + along);
     p.v = p.vel.x * q.fx + p.vel.y * q.fy + p.vel.z * q.fz;               // keeps the speed along the track (either way)
     p.dir = (p.v < 0 ? -1 : 1) * p.nose;                                  // and the car now faces that way along it
     p.lastS = p.s;
@@ -2538,7 +2529,8 @@ function madFoes(m, dt) {
     const dx = me.x - q.x, dy = me.y - q.y, dz = me.z - q.z;
     const along = dx * q.fx + dy * q.fy + dz * q.fz, up = dx * q.ux + dy * q.uy + dz * q.uz;
     const rx = q.fy * q.uz - q.fz * q.uy, ry = q.fz * q.ux - q.fx * q.uz, rz = q.fx * q.uy - q.fy * q.ux, lat = dx * rx + dy * ry + dz * rz;
-    if (Math.abs(along) > (fd.len + MAD.carLen) / 2 || Math.abs(lat) > 14 || up < -4 || up > fd.h) continue;
+    const fast = !p.on && -p.vel.z >= fd.stompV;                        // coming down on it fast: as wide as a landing
+    if (Math.abs(along) > (fd.len + MAD.carLen) / 2 + (fast ? 6 : 0) || Math.abs(lat) > (fast ? MAD.landLat : 14) || up < -4 || up > fd.h + (fast ? 6 : 0)) continue;
     if (!p.on) {
       const vn = p.vel.x * q.ux + p.vel.y * q.uy + p.vel.z * q.uz;
       if (-p.vel.z >= fd.stompV) {                                          // falling fast enough (from high enough): smashed it
@@ -2685,7 +2677,7 @@ for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListen
    it; pressing the side you already have keeps it. ↑, or tapping the lean label on a
    phone, also goes straight. */
 const keys = new Set();
-const touch = { brake: false, leanL: false, leanR: false };
+const touch = { brake: false, leanL: false, leanR: false, jump: false };
 let lean = 0;
 function setLean(v) { lean = v; }
 function readInput() {
@@ -2720,7 +2712,7 @@ window.addEventListener('keydown', e => {
   else if ((key === ' ' || key === 'enter') && !overlay.hidden) { if (e.target.tagName !== 'BUTTON') ovActions.firstChild?.click(); }
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => { keys.clear(); touch.brake = touch.leanL = touch.leanR = false; });
+window.addEventListener('blur', () => { keys.clear(); touch.brake = touch.leanL = touch.leanR = touch.jump = false; });
 
 const pad = $('pad'), leanL = $('lean-left'), leanR = $('lean-right'), brakeBtn = $('brake-btn'), viewBtn = $('view-btn');
 viewBtn.addEventListener('click', e => { toggleView(); viewBtn.blur(); });
@@ -2745,10 +2737,14 @@ for (const [btn, k, dir] of [[leanL, 'leanL', -1], [leanR, 'leanR', 1]]) {
 {
   const on = e => {
     e.preventDefault();
-    if (mode !== 'maze') { runPress.jump = true; brakeBtn.classList.add('on'); return; }
+    if (mode !== 'maze') {
+      runPress.jump = true; brakeBtn.classList.add('on');
+      if (mode === 'mad') { touch.jump = true; try { brakeBtn.setPointerCapture(e.pointerId); } catch (_) {} }   // Madness: held in the air = dive
+      return;
+    }
     touch.brake = true; brakeBtn.classList.add('on'); try { brakeBtn.setPointerCapture(e.pointerId); } catch (_) {}
   };
-  const off = () => { touch.brake = false; brakeBtn.classList.remove('on'); };
+  const off = () => { if (mode === 'mad') touch.jump = false; else touch.brake = false; brakeBtn.classList.remove('on'); };
   brakeBtn.addEventListener('pointerdown', on);
   brakeBtn.addEventListener('pointerup', off);
   brakeBtn.addEventListener('pointercancel', off);
@@ -2758,9 +2754,9 @@ function syncPad() {
   const l = mode !== 'maze' ? touch.leanL : lean === -1, r = mode !== 'maze' ? touch.leanR : lean === 1;
   leanL.classList.toggle('on', l); leanL.setAttribute('aria-pressed', String(l));
   leanR.classList.toggle('on', r); leanR.setAttribute('aria-pressed', String(r));
-  const label = mode === 'mad' ? 'Jump' : mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : 'Brake';
+  const label = mode === 'mad' ? (mad && !mad.p.on ? 'Dive' : 'Jump') : mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : 'Brake';
   if (brakeBtn.textContent !== label) brakeBtn.textContent = label;
-  if (mode !== 'maze' && !runPress.jump && (mode === 'mad' || !touch.brake)) brakeBtn.classList.remove('on');
+  if (mode !== 'maze' && !runPress.jump && (mode === 'mad' ? !touch.jump : !touch.brake)) brakeBtn.classList.remove('on');
   if (mode === 'mad') {
     const t = 'Brake';
     if (runBrakeBtn.textContent !== t) runBrakeBtn.textContent = t;
@@ -5888,7 +5884,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 6 (straight flights, wider landing, all monster cars always on the map; monster cars all one way, markers, JUMP NOW, loop-top drops aimed, brake turns you round)';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 7 (glider, dive, updrafts, big hills)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 
@@ -5971,6 +5967,34 @@ function buildMadWorld() {
     list.forEach((mt, i) => tm2.setMatrixAt(i, mt));
     tm2.castShadow = true; g.add(tm2);
   }
+  // updrafts: tall see-through columns of rising air (with rising sparkles, syncMadScene)
+  const draftMat = new THREE.MeshBasicMaterial({ color: 0x8fd8ff, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false });
+  for (const d of T.drafts) {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(d.r * 0.85, d.r * 0.85, MAD.glide.ceiling, 28, 1, true), draftMat);
+    c.position.set(d.x, MAD.glide.ceiling / 2, d.y); c.renderOrder = 3; g.add(c);
+    for (let k = 0; k < 6; k++) {                                       // rings drifting up it, so it reads as a draft
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(d.r * 0.85, 4, 6, 40).rotateX(Math.PI / 2), draftMat);
+      ring.position.set(d.x, 0, d.y); ring.userData.k = k; ring.renderOrder = 3; g.add(ring);
+      (g.userData.rings = g.userData.rings || []).push(ring);
+    }
+  }
+  // the glider that opens over your car in the air: a delta wing in two colours with a mast
+  { const gp = [], gc = [], col = (hex) => new THREE.Color(hex).convertSRGBToLinear();
+    const tri = (a, b, c, hex) => { gp.push(...a, ...b, ...c); const k = col(hex); for (let i = 0; i < 3; i++) gc.push(k.r, k.g, k.b); };
+    const nose = [26, 37, 0], tail = [-9, 35, 0], L = [-16, 30, -46], Rr = [-16, 30, 46];
+    const mid = (a, b) => a.map((v, i) => (v + b[i]) / 2), mL = mid(nose, L), mR = mid(nose, Rr);
+    tri(nose, mL, tail, profile.color); tri(mL, L, tail, '#ffd23f');           // stripes: your colour and yellow
+    tri(nose, tail, mR, profile.color); tri(mR, tail, Rr, '#ffd23f');
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(gc, 3));
+    geo.computeVertexNormals();
+    const glider = new THREE.Group();
+    glider.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.6 })));
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 15, 6), new THREE.MeshStandardMaterial({ color: 0x9aa0aa }));
+    mast.position.set(3, 28, 0); mast.scale.set(1.6, 1.2, 1.6); glider.add(mast);
+    glider.visible = false;
+    runWorld.player.g.add(glider);
+    g.userData.glider = glider; }
   runWorld.group.add(g);
   // the map: the circuit from above, drawn once
   const mapc = document.createElement('canvas'), sz = 190, k = sz / Math.max(x1 - x0, y1 - y0);
@@ -5979,6 +6003,8 @@ function buildMadWorld() {
   mg.setTransform(2 * k, 0, 0, 2 * k, -x0 * 2 * k + (sz - (x1 - x0) * k), -y0 * 2 * k + (sz - (y1 - y0) * k));
   mg.strokeStyle = '#d9a400'; mg.lineWidth = 4 / k; mg.lineJoin = mg.lineCap = 'round';
   mg.beginPath(); e.pts.forEach((p, i) => i ? mg.lineTo(p.x, p.y) : mg.moveTo(p.x, p.y)); mg.stroke();
+  mg.fillStyle = 'rgba(80, 170, 230, 0.35)';
+  for (const d of T.drafts) { mg.beginPath(); mg.arc(d.x, d.y, d.r * 0.85, 0, Math.PI * 2); mg.fill(); }   // updrafts
   madWorld = { g, foes: new Map(), geo: { small: madFoeGeometry(false), big: madFoeGeometry(true).scale(0.7, 0.7, 0.7) },   // the truck model is 64 tall: shown at its 44
                map: { c: mapc, sz, k, x0: x0 - (sz - (x1 - x0) * k) / 2 / k, y0: y0 - (sz - (y1 - y0) * k) / 2 / k },
                airUp: new THREE.Vector3(0, 1, 0), warned: new Set(), dirView: 1,
@@ -5998,9 +6024,9 @@ function showMadReady() {
   state = 'ready';
   trackNameEl.textContent = 'Roller Madness';
   const keys = coarse
-    ? 'Jump: the big button. Hold Brake to stop: once stopped you turn round and drive off the other way. In the air, hold a Lean button to steer.'
-    : '↑ or Space jumps. Hold ↓ to brake: once stopped you turn round and drive off the other way. In the air, hold ← or → to steer.';
-  showOverlay('Roller Madness', `One giant braided circuit with real gravity: its strands run beside, over and under each other. Jump, lean briefly towards another strand and let go: you'll be guided onto it. Miss the track and you fall. Too slow at the top of a loop and you fall off; jump at a loop top to drop onto the track below (you'll land going the other way). You're faster than the monster cars, but they come round at you and chase you when you slow down: jump over the small ones; the trucks are too tall, so jump across to another strand, or drop on them from above (a loop top or a higher strand) to smash them. ${keys}`,
+    ? 'Jump: the big button (hold it in the air to dive). Hold Brake to stop: once stopped you turn round and drive off the other way. In the air, Lean turns the glider.'
+    : '↑ or Space jumps (hold it in the air to dive). Hold ↓ to brake: once stopped you turn round and drive off the other way. In the air, ← → turn the glider.';
+  showOverlay('Roller Madness', `One giant braided circuit on big hills, with real gravity: its strands run beside, over and under each other. Jump and a glider opens: you sink slowly, Lean turns you, hold Jump (↑) to dive fast. Blue columns are updrafts: glide into one to rise. Land on any track and ride on; hit the ground and you lose. Too slow at the top of a loop and you fall off; jump at a loop top to drop onto the track below (you'll land going the other way). You're faster than the monster cars, all going your way: hop the small ones; trucks are too tall, so glide over them and dive on them (DIVE NOW shows when a dive would smash one). ${keys}`,
     [{ label: 'Start', run: startMad }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
       const best = document.createElement('p');
       best.className = 'run-best';
@@ -6071,7 +6097,8 @@ function showMadOver() {
 }
 function readMadInput() {
   const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR;
-  return { lean: (l ? -1 : 0) + (r ? 1 : 0), jump: runPress.jump, brake: keys.has('arrowdown') || keys.has('s') || touch.brake };
+  return { lean: (l ? -1 : 0) + (r ? 1 : 0), jump: runPress.jump, brake: keys.has('arrowdown') || keys.has('s') || touch.brake,
+           dive: keys.has('arrowup') || keys.has('w') || keys.has(' ') || touch.jump };   // held in the air: dive
 }
 
 // Where the car is and how it's turned: on the rails (facing p.dir along them), or flying
@@ -6111,7 +6138,8 @@ function madCamera(dt, snap) {
   let minUp = 1;
   if (p.on) for (const d of [-40, 0, 40, 80]) minUp = Math.min(minUp, madAt(mad.T, p.s + d * p.dir).uz);
   cam.near += ((minUp < 0.75 ? 1 : 0) - cam.near) * (snap ? 1 : 1 - Math.exp(-dt * 3));
-  const back = (85 + 40 * speedF) * (1 - cam.near) + 50 * cam.near, high = 46 * (1 - cam.near) + 20 * cam.near;
+  madWorld.airCam = (madWorld.airCam || 0) + ((p.on ? 0 : 1) - (madWorld.airCam || 0)) * (snap ? 1 : 1 - Math.exp(-dt * 2));   // gliding: higher, to see the wing
+  const back = ((85 + 40 * speedF) * (1 - cam.near) + 50 * cam.near) + 25 * madWorld.airCam, high = (46 * (1 - cam.near) + 20 * cam.near) + 55 * madWorld.airCam;
   const target = pose.pos.clone().addScaledVector(pose.up, 8);
   const desired = target.clone().addScaledVector(camF, -back).addScaledVector(camUp, high);
   cam.pos.lerp(desired, snap ? 1 : 1 - Math.exp(-dt * 7));
@@ -6137,7 +6165,15 @@ function syncMadScene() {
   car.shadow.visible = false;
   car.g.quaternion.setFromRotationMatrix(tmpM.makeBasis(pose.f, pose.up, pose.right));
   car.g.position.copy(pose.pos);
-  car.g.translateY(8); car.g.rotateX(p.lean * (p.on ? 0.25 : 0.5)); car.g.translateY(-8);
+  car.g.translateY(8); car.g.rotateX(p.lean * (p.on ? 0.25 : 0.55)); car.g.translateY(-8);   // banks into its turns in the air
+  const gl = madWorld.g.userData.glider;
+  if (gl) gl.visible = !p.on && state !== 'crashed';
+  for (const r of madWorld.g.userData.rings || []) r.position.y = ((t * 90 + r.userData.k * MAD.glide.ceiling / 6) % MAD.glide.ceiling);
+  if (state === 'running' || state === 'countdown') for (const d of mad.T.drafts) {
+    if (Math.hypot(d.x - camera3.position.x, d.y - camera3.position.z) > 2200 || Math.random() > 0.6) continue;
+    const a = Math.random() * 6.283, rr = Math.sqrt(Math.random()) * d.r * 0.8, life = rand(1.5, 3);
+    particles.push({ x: d.x + Math.cos(a) * rr, y: d.y + Math.sin(a) * rr, h: rand(0, 500), vx: 0, vy: 0, vh: rand(150, 230), life, max: life, c: Math.random() < 0.5 ? '#ffffff' : '#bfe8ff', rise: true });
+  }
   // monster cars: one mesh each, facing the way they drive, bouncing a little
   const seen = new Set();
   for (const f of mad.foes) {
@@ -6152,7 +6188,7 @@ function syncMadScene() {
     const q = madAt(mad.T, f.s), fr = frameAt(q), d = f.dir || 1;
     m.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f.clone().multiplyScalar(d), fr.up, fr.right.clone().multiplyScalar(d)));
     m.position.set(q.x, q.z, q.y).addScaledVector(fr.up, Math.abs(Math.sin(t * 7 + f.id)) * (f.size === 'big' ? 1.5 : 1));
-    { const pin = m.userData.pin, k = clamp(camera3.position.distanceTo(m.position) / 110, 1, 40), hit = mad.p.jt && mad.p.jt.id === f.id;
+    { const pin = m.userData.pin, k = clamp(camera3.position.distanceTo(m.position) / 110, 1, 40), hit = !mad.p.on && mad.p.diveAt && mad.p.diveAt.id === f.id;
       pin.position.copy(m.position); pin.position.y += (f.size === 'big' ? 58 : 34) + 6 * k + 4 * Math.sin(t * 4);
       pin.scale.setScalar(k * (hit ? 1.6 + 0.3 * Math.sin(t * 12) : 1)); pin.rotation.y = t * 2;
       pin.material = hit ? madWorld.pinHit : f.size === 'big' ? madWorld.pinBig : madWorld.pinSmall;
@@ -6178,8 +6214,9 @@ function drawMadHud() {
   ctx.fillText(label, x + 14, y + 21);
   ctx.font = '500 13px Fredoka, system-ui, sans-serif';
   const fv = p.on ? p.v * p.dir : 0;
-  ctx.fillStyle = !p.on ? '#19a3d6' : fv < -5 ? '#e5484d' : C.muted;
-  ctx.fillText(!p.on ? (coarse ? 'In the air: Lean to steer' : 'In the air: ← → steer') : fv < -5 ? 'Rolling back' : 'On the rails', x + 14, y + 41);
+  ctx.fillStyle = !p.on ? (p.diving ? '#e5484d' : '#19a3d6') : fv < -5 ? '#e5484d' : C.muted;
+  const lift = !p.on && madDraft(mad.T, p.pos) > 0.3 && !p.diving;
+  ctx.fillText(!p.on ? (lift ? 'Updraft: rising!' : p.diving ? 'Diving' : coarse ? 'Gliding: Lean turns, hold Dive' : 'Gliding: ← → turn, hold ↑ dive') : fv < -5 ? 'Rolling back' : 'On the rails', x + 14, y + 41);
   // the map: the circuit, you (your colour) and the monster cars (red; big ones bigger)
   const ms = Math.min(madWorld.map.sz, W * 0.36), mp = madWorld.map, sc = ms / mp.sz, mx = W - ms - 14, my = 54;
   roundRect(mx - 6, my - 6, ms + 12, ms + 12, 12);
@@ -6225,7 +6262,7 @@ function drawMadHud() {
     const toward = near.f.dir * (p.dir || 1) < 0;                     // driving at you, or after you
     const text = ahead && toward ? `${near.f.size === 'big' ? 'TRUCK' : 'Monster car'} coming at you, ${m} m: hold Brake to turn round`
       : near.f.size === 'big'
-      ? (ahead ? `TRUCK ahead, ${m} m: don't hit it: wait for JUMP NOW, or jump across` : `TRUCK behind you, ${m} m: keep your speed up`)
+      ? (ahead ? `TRUCK ahead, ${m} m: don't hit it: jump, glide over it and dive on it` : `TRUCK behind you, ${m} m: keep your speed up`)
       : (ahead ? `Monster car ahead, ${m} m: jump over it` : `Monster car behind you, ${m} m: keep going`);
     ctx.font = '600 15px Fredoka, system-ui, sans-serif';
     const bw = ctx.measureText(text).width + 28, bh = 32, bx = (W - bw) / 2, by = H - bh - 14;
@@ -6239,9 +6276,9 @@ function drawMadHud() {
     roundRect((W - tw) / 2, 64, tw, 38, 19); ctx.fillStyle = '#ffd23f'; ctx.fill();
     ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'center'; ctx.fillText(toast.text, W / 2, 89);
   }
-  // a jump now would come down on a monster car (its marker turns green): say so, big
-  if (p.jt && p.on && state === 'running') {
-    const k = 1 + 0.06 * Math.sin(performance.now() / 70), text = coarse ? 'JUMP NOW: smash it!' : 'JUMP NOW (↑): smash it!';
+  // gliding above a monster car: a dive now would smash it (its marker turns green): say so, big
+  if (p.diveAt && !p.on && state === 'running') {
+    const k = 1 + 0.06 * Math.sin(performance.now() / 70), text = coarse ? 'DIVE NOW (hold Dive): smash it!' : 'DIVE NOW (hold ↑): smash it!';
     ctx.save(); ctx.translate(W / 2, H * 0.34); ctx.scale(k, k);
     ctx.font = '700 26px Fredoka, system-ui, sans-serif';
     const tw = ctx.measureText(text).width + 40;
