@@ -94,6 +94,24 @@ for (let level = 1; level <= HUNT.levels.length; level++) {
   }
   const early = gaps.filter(x => x.prog < 0.3), late = gaps.filter(x => x.prog > 0.7), avg = a => a.reduce((s, x) => s + x.t, 0) / a.length;
   ok(avg(early) > 1.35 * avg(late), `spawns speed up towards the boss (${avg(early).toFixed(2)} s apart early, ${avg(late).toFixed(2)} s near the boss)`); }
+// monsters come from all sides: some from behind, from the left and the right; flyers above the ground (not in space)
+for (const level of [1, 7]) {
+  const run = G.newHunt(11, level), H = run.hunt, seen = new Set(), q = { ahead: 0, behind: 0, left: 0, right: 0 };
+  let low = 0;
+  for (let k = 0; k < 120 * 400 && !H.boss; k++) {
+    G.runStep(run, { lean: 0, jump: false, brake: false, ...aimBot(run) }, STEP);
+    run.added.length = run.removed.length = 0; H.events.length = 0; H.hearts = 99;
+    const g = G.huntGun(run);
+    for (const m of H.foes) if (!seen.has(m.id)) {
+      seen.add(m.id);
+      const c = G.huntPos(run, m), dx = c.x - g.x, dy = c.y - g.y, f = dx * g.hx + dy * g.hy, sd = dx * g.hy - dy * g.hx;
+      q[Math.abs(f) > Math.abs(sd) ? (f > 0 ? 'ahead' : 'behind') : (sd > 0 ? 'right' : 'left')]++;
+      if (m.move !== 'walk' && H.zone !== 'space' && c.z < 39) low++;
+    }
+  }
+  ok(q.ahead && q.behind && q.left && q.right, `level ${level}: monsters come from all sides (${JSON.stringify(q)})`);
+  if (level === 1) ok(low === 0, 'flyers appear above the ground');
+}
 // upgrades: Gun 2 fires twice as often, Life 2 gives 9 hearts
 { const fired = gun => { const run = G.newHunt(4, 1, { gun }); let n = 0;
     for (let k = 0; k < 10 * 120; k++) { G.runStep(run, { lean: 0, jump: false, brake: false, aim: { dx: 1, dy: 0, dz: 0 } }, STEP); n += run.hunt.events.filter(e => e.type === 'fire').length; run.hunt.events.length = 0; run.added.length = run.removed.length = 0; }

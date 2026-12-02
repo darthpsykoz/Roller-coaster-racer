@@ -14,6 +14,10 @@ const TRIES = +(process.env.TRIES || 3);
 const HARD = !!process.env.HARD;                          // HARD=1: Hard mode
 if (process.env.TUNE) Object.assign(HUNT, JSON.parse(process.env.TUNE));   // try balance values without editing the game
 const VIEW = { h: 0.27, v: 0.54 };            // a portrait phone
+// Free look: the player turns the camera towards its target at most TURN rad/s (a quick drag or
+// turn of the phone); the gun shoots at the crosshair, and the aim help takes anything within HELP
+// rad of it (about the 90 px touch-screen aim help on a portrait phone)
+const TURN = +(process.env.TURN || 3), HELP = +(process.env.HELP || 0.14);
 // What the player wants to shoot right now (a reference, so it can be followed later)
 function choose(run) {
   const H = run.hunt, g = G.huntGun(run), dist = c => Math.hypot(c.x - g.x, c.y - g.y, c.z - g.z);
@@ -48,13 +52,27 @@ function moves(run) {
 }
 function play(level, seed, up = {}) {
   const run = G.newHunt(seed, level, { ...up, hard: HARD }), H = run.hunt, queue = [], mq = [];
-  let steps = 0;
-  for (; steps < 900 * 120 && !run.p.dead && !H.won; steps++) {
+  let steps = 0, cam = null;
+  for (; steps < 1500 * 120 && !run.p.dead && !H.won; steps++) {
     queue.push(choose(run)); mq.push(moves(run));
     const t = queue.length > DELAY ? queue.shift() : null;    // what it decided REACTION ago
     const mv = mq.length > DELAY ? mq.shift() : { jump: false, brake: false };
-    let aim = null;
-    if (alive(run, t)) { const g = G.huntGun(run), c = t.pos(); aim = { dx: c.x - g.x, dy: c.y - g.y, dz: c.z - g.z }; }
+    const g = G.huntGun(run);
+    if (!cam) cam = { x: g.tx, y: g.ty, z: 0 };
+    if (alive(run, t)) {                                       // turn towards it
+      const c = t.pos(), n = Math.hypot(c.x - g.x, c.y - g.y, c.z - g.z) || 1, w = { x: (c.x - g.x) / n, y: (c.y - g.y) / n, z: (c.z - g.z) / n };
+      const ang = Math.acos(Math.max(-1, Math.min(1, cam.x * w.x + cam.y * w.y + cam.z * w.z))), k = ang < 1e-6 ? 1 : Math.min(1, TURN * STEP / ang);
+      cam = { x: cam.x + (w.x - cam.x) * k, y: cam.y + (w.y - cam.y) * k, z: cam.z + (w.z - cam.z) * k };
+      const m = Math.hypot(cam.x, cam.y, cam.z) || 1; cam.x /= m; cam.y /= m; cam.z /= m;
+    }
+    // the gun shoots at the crosshair, or at whatever is within the aim help of it
+    let aim = { dx: cam.x, dy: cam.y, dz: cam.z }, bestA = HELP;
+    const cands = [...H.shots.filter(s => !s.bad), ...H.foes.map(m => G.huntPos(run, m))];
+    if (H.boss) for (const pt of G.huntBossParts(run)) if (pt.kind !== 'trap' && pt.kind !== 'arm') cands.push(pt.c);
+    for (const c of cands) {
+      const n = Math.hypot(c.x - g.x, c.y - g.y, c.z - g.z) || 1, a = Math.acos(Math.max(-1, Math.min(1, ((c.x - g.x) * cam.x + (c.y - g.y) * cam.y + (c.z - g.z) * cam.z) / n)));
+      if (a < bestA) { bestA = a; aim = { dx: c.x - g.x, dy: c.y - g.y, dz: c.z - g.z }; }
+    }
     G.runStep(run, { lean: 0, jump: mv.jump, brake: mv.brake, aim, view: VIEW }, STEP);
     run.added.length = 0; run.removed.length = 0; run.events.length = 0; H.events.length = 0;
   }
