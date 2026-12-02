@@ -124,7 +124,7 @@ for (const hard of [false, true]) {
 }
 // testing shortcut straight to the boss; boss fights twist and loop; the T-rex's stomps twist the track ahead;
 // the boss walks smoothly (straight across loops, never round them)
-for (const level of [1, 4]) {
+for (const level of [1, 2, 4]) {
   const run = G.newHunt(31, level, { bossNow: true }), H = run.hunt;
   let bossAt = null, twists = 0, jump = 0, prev = null; const seen = new Map();
   for (let k = 0; k < 120 * 200 && !H.won && !run.p.dead; k++) {

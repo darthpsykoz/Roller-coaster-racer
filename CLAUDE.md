@@ -10,7 +10,7 @@ wrapper that shows that file offline.
 ## Game rules (design decisions, keep these unless told otherwise)
 
 - **Main menu** (`showTitle`, shown after the splash): the modes as cards 2 across (Maze, Coin Run,
-  Monster Hunt, Roller Madness; 4 across on a phone on its side; add new modes as more cards), then a
+  Monster Hunt, Glide'n'dive; 4 across on a phone on its side; add new modes as more cards), then a
   row of small links: Settings, **Guide** (`showGuide`, `GUIDE`: a tab per mode plus Controls, short
   bullet points on what to do, the buttons and the mechanics; the mode start screens keep to a line or
   two and point here) and **About** (`showAbout`: the game by Vin or Lose Games, created and designed by
@@ -23,11 +23,11 @@ wrapper that shows that file offline.
   Guide in two columns); while a menu is open the ride buttons are taken out of the layout
   (`body[data-overlay]`, set by `showOverlay` and a watcher on the overlay's `hidden`).
   The modes: **Maze** (everything below unless marked otherwise), **Coin Run** (endless), Monster Hunt
-  and Roller Madness. The menu also has **Settings** (`showSettings`, `state` 'settings'): Graphics, Sky, Sound, Camera
+  and Glide'n'dive. The menu also has **Settings** (`showSettings`, `state` 'settings'): Graphics, Sky, Sound, Camera
   (chase/seat), Steering (Buttons / Tilt phone, `rollercoasterracer.steer`: `tiltSteer` from the
   `devicemotion` gravity, the angle the screen is turned from upright in portrait or landscape, 4° dead
   zone, full at 25°; iPhone asks permission; the Lean buttons are hidden while tilting; the maze maps it
-  to left/straight/right, Coin Run to holding a lean, Roller Madness to an analog glider turn; iPhone
+  to left/straight/right, Coin Run to holding a lean, Glide'n'dive to an analog glider turn; iPhone
   readings are flipped to match Android's; jump and brake stay on the buttons: tipping the phone
   forward/back for them was tried and testers found it worse), and **Customize** (`showGarage`, back to Settings when done): coaster size Small/Medium/Large
   (looks only; hitboxes never change so records stay fair), coaster colour, rider
@@ -168,12 +168,15 @@ wrapper that shows that file offline.
   'clank'), weak point only open after the right move; throws to shoot and throws to leave
   alone (marked with a no-shoot sign; they fly past you; shooting one backfires):
   dinosaur (shoot its rock while near its head, s.t < 1.2 → eye open 3 s; made tougher in test 18 after the user found
-  it too easy: 110 health, throws every 1.8 s with an extra rock (`volley` 1, a boss's own volley adds to `HUNT.volley`),
+  it too easy: sways ±200 (`sway`), 110 health, throws every 1.8 s with an extra rock (`volley` 1, a boss's own volley adds to `HUNT.volley`),
   breaks the track or drops a boulder every 3 s (`hazEvery`), and every 2nd stomp (`twist`) **twists the track** about
   5 s ahead (`HUNT.boss.twistAt`): the course there is rebuilt starting with a corkscrew, wide loop or flat loop
   (`run.forceShow`), pending hazards are moved off it (`huntHazardSpot`), event 'twist' (toast 'STOMP! The track ahead
   twists!', shake)), spider queen (3 webs
-  shot → belly open; egg sacs hatch spiderlings if shot), kraken (throws from its head or one of 4
+  shot → belly open; egg sacs hatch spiderlings if shot; test 19: once she arrives she **crawls all round you on her
+  giant web** (`orbit`: { w 0.35 rad/s, h 45 above you }, at `HUNT.bossGap`, easing in over 1.5 s with `B.orbK`, turning
+  back every 4-9 s; `huntPos` → orbit, `huntPosOn` = the course; a see-through web texture `huntWebTexture` behind her
+  facing you), so not aiming is punished: a player who never turns loses to her), kraken (throws from its head or one of 4
   tentacles spread over the screen, `launchers`; shooting a blue water ball opens the arm that
   threw it for 2.5 s; shooting a black ink ball costs a heart; closed arms clank), lava dragon (mouth opens before fire breath: 6 hits stop it, else it
   burns you; lava bombs split into fireballs if shot), bigfoot (shoot the ice overhang → chest
@@ -216,10 +219,11 @@ wrapper that shows that file offline.
   loses, monsters come from all sides and flyers above the ground, no broken track before the boss, "start at the boss",
   boss fights twist and loop, the boss moves smoothly across loops, the T-rex's stomps twist the track, determinism).
 
-- **Roller Madness** (fourth mode on the main menu, test branch `madness`; core: `MAD`, `madTrack`,
+- **Glide'n'dive** (fourth mode on the main menu; called Roller Madness until test 18, renamed at the user's request:
+  the code keeps the `mad`/`MAD` names, the test branch `madness` and the storage key `rollercoasterracer.madness`; core: `MAD`, `madTrack`,
   `madLoop`, `newMadness`, `madStep`, `madAirMove`, `madDraft`, `madDiveTarget`, `madHome`, `madLand`, `madFoes`;
   browser: `showMadReady`, `buildMadWorld`, `syncMadScene`, `madCamera`, `drawMadHud`; version label
-  `MAD_VERSION`, bump it with each change). **Two ways to play** (Roller Madness screen,
+  `MAD_VERSION`, bump it with each change). **Two ways to play** (Glide'n'dive screen,
   `showMadReady`): **Campaign** = 7 levels, the zones in order (`MAD.zones`: plains, cave, sea, volcano,
   mountains, city, space; the zone sets the sky/fog/light through `applyZoneEnv`, trees only in plains /
   mountains / sea), each unlocked by clearing the one before (`MAD_ALL_OPEN` = all open for testing);
@@ -227,7 +231,10 @@ wrapper that shows that file offline.
   3rd is a truck), and is cleared by smashing them all (`m.won`; best time per level); **Free ride** =
   pick an area (that zone's level circuit), smashed monster cars come back after `MAD.respawn` s, every
   `freeEvery` (5) kills there's one more, every 3rd new one is a truck (best score per area). Progress in
-  `rollercoasterracer.madness` (`madSave`: cleared, best, free). `newMadness(seed, { mode, level, zone })`.
+  `rollercoasterracer.madness` (`madSave`: cleared, best, free). **Difficulty Normal / Hard** (`madSave.hard`, `m.hard`;
+  Hard keeps its own progress and records in `madSave.hardRec`, read through `madRec()`; HARD tag in the HUD): in Hard
+  the lock-on needs you twice as close, in place and in speed (`MAD.lock.hard` 0.5 × the reach and × `match`).
+  `newMadness(seed, { mode, level, zone, hard })`.
   Each level's circuit is built once (`madTrackFor`, `MAD_TRACKS`). Points: 1 per second, 100 per small
   and 300 per big monster car smashed. **The circuits are laid out like a maze** (`madTrack(level)`,
   `MAD.grid`, `MAD.levels`; the user asked for a smaller area like the 2D maze, one track with cliffs
@@ -309,7 +316,8 @@ wrapper that shows that file offline.
   over a second gliding along with one, lock-on only flying along with it (not the other way or across),
   updrafts fewer each level and obstacles on the last three, flying into one loses, obstacles clear of
   the track, you're faster than them, running into one loses, all go
-  determinism; its test `pilot` turns to fly along the track below it).
+  determinism; Hard mode's lock-on twice as close (still smashing one from close behind); its test `pilot` turns to
+  fly along the track below it).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
@@ -429,7 +437,7 @@ wrapper that shows that file offline.
   `HARD=1` for Hard mode, `BOSS=1` for just the boss fights, `TRIES=n`, `TUNE='{...}'` to try `HUNT` values without
   editing the game.
 - `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
-- `tools/test-madness.js`: Roller Madness checks (circuit, physics, jumps and landings, monster cars, determinism).
+- `tools/test-madness.js`: Glide'n'dive checks (circuit, physics, jumps and landings, monster cars, determinism).
 - `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule, no
   track through towers). The bot never presses Jump while flying (that lands you).
 

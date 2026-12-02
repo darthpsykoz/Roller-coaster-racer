@@ -234,6 +234,19 @@ ok(MAD.foeV < MAD.cruise, 'you are faster than the monster cars');
   const tx = (q2.x - q.x) / 3, ty = (q2.y - q.y) / 3, try_ = (vx, vy) => { Object.assign(m.p, { on: false, airT: 1, pos: { x: q.x - tx * 150, y: q.y - ty * 150, z: q.z + 200 }, vel: { x: vx, y: vy, z: -MAD.glide.sink } }); return !!G.madDiveTarget(m); };
   const along = try_(tx * MAD.glide.speed, ty * MAD.glide.speed), back = try_(-tx * MAD.glide.speed, -ty * MAD.glide.speed), across = try_(-ty * MAD.glide.speed, tx * MAD.glide.speed);
   ok(along && !back && !across, `lock-on only when flying along with it (along: ${along}, the other way: ${back}, across: ${across})`); }
+// Hard mode: lock-on needs you twice as close, in place and in speed
+{ const mk = hard => { const m = G.newMadness(1, { mode: 'free', zone: 'plains', hard }), f = m.foes[0]; m.foes = [f];
+    for (let s0 = 0; s0 < m.T.L; s0 += 50) if (G.madAt(m.T, s0).uz > 0.99 && G.madAt(m.T, s0 + 200).uz > 0.99 && G.madAt(m.T, s0 - 300).uz > 0.99) { f.s = s0; break; }
+    return m; };
+  const try_ = (m, back, dv) => { const f = m.foes[0], q = G.madAt(m.T, f.s), q2 = G.madAt(m.T, f.s + 3), tx = (q2.x - q.x) / 3, ty = (q2.y - q.y) / 3, n = Math.hypot(tx, ty), V = MAD.foeV + dv;
+    Object.assign(m.p, { on: false, airT: 1, pos: { x: q.x - tx / n * back, y: q.y - ty / n * back, z: q.z + 200 }, vel: { x: tx / n * V, y: ty / n * V, z: -MAD.glide.sink } }); return !!G.madDiveTarget(m); };
+  const res = {};
+  for (const hard of [false, true]) { const m = mk(hard); res[hard ? 'hard' : 'normal'] = { close: try_(m, 100, 0), far: try_(m, 260, 0), fast: try_(m, 100, 120) }; }
+  ok(res.normal.close && res.normal.far && res.normal.fast && res.hard.close && !res.hard.far && !res.hard.fast,
+     `Hard: lock-on only twice as close (normal ${JSON.stringify(res.normal)}, hard ${JSON.stringify(res.hard)})`);
+  const m = mk(true), f0 = m.foes[0]; quiet(m); m.foes = [f0]; glideBehind(m, f0, 90, 170);
+  let saw = false; ride(m, 5, mm => { if (mm.p.diveAt) saw = true; return { lean: 0, dive: saw }; }, mm => mm.kills > 0 || mm.p.on);
+  ok(saw && m.kills === 1, `Hard: gliding close behind and above one, DIVE NOW shows and the dive smashes it (${saw}, ${m.kills})`); }
 // updrafts: more on the early levels; the last three have obstacles to glide round; flying into one loses
 { const T = l => G.newMadness(1, { mode: 'camp', level: l }).T, drafts = MAD.zones.map((z, i) => T(i + 1).drafts.length), obs = MAD.zones.map((z, i) => T(i + 1).obstacles.length);
   ok(drafts.every((d, i) => !i || d <= drafts[i - 1]) && drafts[0] > drafts[6] && obs.slice(0, 4).every(n => !n) && obs.slice(4).every(n => n >= 4), `updrafts per level ${drafts.join(' ')}, obstacles ${obs.join(' ')}`);
@@ -254,4 +267,4 @@ const play = seed => { const m = G.newMadness(seed); let k = 0;
   ride(m, 90, mm => ({ jump: (k++ % 600) === 0, lean: Math.sin(k / 50), dive: k % 600 > 300 }));
   return JSON.stringify({ dead: m.p.dead, t: m.time.toFixed(2), score: m.score, foes: m.foes.length, s: m.p.s.toFixed(3) }); };
 { const a = play(3), b = play(3); ok(a === b, 'determinism: same seed and inputs, same run ' + a); }
-console.log(fails ? `${fails} FAILED` : 'all Roller Madness checks passed');
+console.log(fails ? `${fails} FAILED` : "all Glide'n'dive checks passed");

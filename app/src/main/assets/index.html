@@ -1881,8 +1881,8 @@ const HUNT_FOES = {
 //   mothership  shoot its 3 shield pods in the order shown (wrong one: shields back + counter-attack),
 //               then the core opens; plasma: shoot; mines: leave (shot = they burst into plasma at you)
 const HUNT_BOSS = {
-  plains:    { name: 'dino', drop: 'boulder', hazEvery: 3, twist: 2, volley: 1, hp: 110, r: 48, throws: [['rock', 1]], every: 1.8, v: 150, bodyK: 0.8, weak: { f: 0.7, u: 0.62 }, weakR: 9 },
-  cave:      { name: 'spiderqueen', drop: 'stalactite', hp: 50, r: 50, throws: [['web', 0.6], ['egg', 0.4]], every: 2.1, v: 165, bodyK: 0.8, weak: { f: 0.85, u: -0.15 }, weakR: 11 },
+  plains:    { name: 'dino', drop: 'boulder', hazEvery: 3, twist: 2, volley: 1, sway: 200, hp: 110, r: 48, throws: [['rock', 1]], every: 1.8, v: 150, bodyK: 0.8, weak: { f: 0.7, u: 0.62 }, weakR: 9 },
+  cave:      { name: 'spiderqueen', drop: 'stalactite', orbit: { w: 0.35, h: 45 }, hp: 50, r: 50, throws: [['web', 0.6], ['egg', 0.4]], every: 2.1, v: 165, bodyK: 0.8, weak: { f: 0.85, u: -0.15 }, weakR: 11 },
   sea:       { name: 'kraken', drop: 'wave', hp: 60, r: 55, throws: [['water', 0.55], ['ink', 0.45]], every: 2.2, v: 175, bodyK: 0.75, weak: { f: 0.55, u: 0.78 }, weakR: 11,
                launchers: [{ f: 0.55, u: 0.78 }, { f: 0.35, r: -0.95, u: 0.55 }, { f: 0.35, r: 0.95, u: 0.55 }, { f: 0.4, r: -0.75, u: -0.45 }, { f: 0.4, r: 0.75, u: -0.45 }] },
   volcano:   { name: 'dragon', drop: 'bomb', hp: 70, r: 55, throws: [['fireball', 0.6], ['lavabomb', 0.4]], every: 1.8, v: 190, bodyK: 0.75, weak: { f: 0.88, u: 0.3 }, weakR: 10, breath: 7 },
@@ -1928,6 +1928,15 @@ function huntGun(run) {
   return { x: pt.x + pt.ux * h, y: pt.y + pt.uy * h, z: pt.z + pt.uz * h, tx: pt.fx, ty: pt.fy, tz: pt.fz, hx: pt.tx, hy: pt.ty, pt };
 }
 function huntPos(run, m) {
+  if (m.boss && m.orbK) {                                   // orbiting boss: round you at the boss's distance, a little above
+    const c = huntPosOn(run, m), g = huntGun(run), od = HUNT_BOSS[run.hunt.zone].orbit, co = Math.cos(m.ang), si = Math.sin(m.ang), R = HUNT.bossGap;
+    const o = { x: g.x + (g.hx * co - g.hy * si) * R, y: g.y + (g.hy * co + g.hx * si) * R, z: g.z + od.h + 25 * Math.sin(m.t * 0.8) };
+    const k = m.orbK * m.orbK * (3 - 2 * m.orbK);
+    return { x: c.x + (o.x - c.x) * k, y: c.y + (o.y - c.y) * k, z: c.z + (o.z - c.z) * k };
+  }
+  return huntPosOn(run, m);
+}
+function huntPosOn(run, m) {
   if (m.move === 'walk' || m.boss) {
     const q = m.boss ? huntBossCourse(run, m.cs) : runCourseAt(run, m.cs), rx = q.ty, ry = -q.tx;           // right of the track, flat
     const h = m.boss ? m.r * 0.55 + 10 : m.r, lat = m.lat || 0;     // the boss stands low enough to stay in view
@@ -2247,7 +2256,14 @@ function huntBoss(run, g, pv, dt) {
   const H = run.hunt, B = H.boss, p = run.p, L = H.level, bd = HUNT_BOSS[H.zone], rng = H.rng;
   B.t += dt;
   B.cs = Math.max(p.cs + HUNT.bossGap, (H.arenaCs || 0) + HUNT.bossGap, B.cs - 200 * dt);   // waits over the level track, then keeps its distance
-  B.lat = HUNT.boss.sway * (0.75 * Math.sin(B.t * 0.55) + 0.25 * Math.sin(B.t * 1.35));   // sways well to each side: follow it with the crosshair (a still camera mustn't beat it)
+  B.lat = (bd.sway || HUNT.boss.sway) * (0.75 * Math.sin(B.t * 0.55) + 0.25 * Math.sin(B.t * 1.35));   // sways well to each side: follow it with the crosshair (a still camera mustn't beat it)
+  if (bd.orbit && (B.orbK || B.cs <= p.cs + HUNT.bossGap + 1)) {
+    // the Spider Queen, once she's arrived, crawls all round you on her giant web, now and then turning back
+    B.orbK = Math.min(1, (B.orbK || 0) + dt / 1.5);       // eases from her place ahead onto the circle
+    if (B.ang === undefined) { B.ang = 0; B.angDir = rng() < 0.5 ? -1 : 1; B.orbT = 4 + 4 * rng(); }
+    if ((B.orbT -= dt) <= 0) { B.angDir = -B.angDir; B.orbT = 4 + 5 * rng(); }
+    B.ang += B.angDir * bd.orbit.w * dt;
+  }
   if (B.after) B.after.t -= dt;
   if (B.open) B.open.t -= dt;
   B.weakT = Math.max(0, B.weakT - dt); B.anger = Math.max(0, B.anger - dt); B.barrageCd = Math.max(0, B.barrageCd - dt);
@@ -2374,7 +2390,7 @@ const MAD = {
   },
   // diving on a monster car: in reach when within base + k × your height over it (max), ahead (cone);
   // a locked-on dive steers onto it (steer, units/s²; flying up to maxSpeed)
-  lock: { base: 170, k: 0.9, max: 550, cone: 1.3, steer: 1600, maxSpeed: 900, dock: 70, match: 170 },   // match: your flying velocity within this of the car's
+  lock: { base: 170, k: 0.9, max: 550, cone: 1.3, steer: 1600, maxSpeed: 900, dock: 70, match: 170, hard: 0.5 },   // hard: Hard mode multiplies the reach and the speed match by this   // match: your flying velocity within this of the car's
   // the circuit: 3 laps round an oval ring (R, oval), weaving round it 5 times (rh sideways, rv up and
   // down) on a hill; vertical loops at the braid's tops (which of the q tops, radius)
   // the circuits: like a maze, a path through a grid of cells (C apart, corners rounded r), with cliffs
@@ -2621,10 +2637,11 @@ function madDiveTarget(m) {
     const fd = MAD.foes[f.size], q = madAt(m.T, f.s), dz = p.pos.z - (q.z + fd.h);
     if (dz < 15 || q.uz < 0.85) continue;
     const dx = q.x - p.pos.x, dy = q.y - p.pos.y, d = Math.hypot(dx, dy);
-    if (d > Math.min(MAD.lock.max, MAD.lock.base + MAD.lock.k * dz)) continue;
+    const hk = m.hard ? MAD.lock.hard : 1;                 // Hard: you must be twice as close, in place and in speed
+    if (d > hk * Math.min(MAD.lock.max, MAD.lock.base + MAD.lock.k * dz)) continue;
     if (d > 80 && (dx * p.vel.x + dy * p.vel.y) / (d * hs) < Math.cos(MAD.lock.cone)) continue;   // roughly ahead
     const fv = madAt(m.T, f.s + 3), fx = (fv.x - q.x) / 3 * f.dir * f.v, fy = (fv.y - q.y) / 3 * f.dir * f.v;
-    if (Math.hypot(p.vel.x - fx, p.vel.y - fy) > MAD.lock.match) continue;   // only flying along with it: not across or the other way
+    if (Math.hypot(p.vel.x - fx, p.vel.y - fy) > hk * MAD.lock.match) continue;   // only flying along with it: not across or the other way
     if (!best || d < best.d) best = { id: f.id, d, size: f.size };
   }
   return best;
@@ -2664,7 +2681,7 @@ const madFoeSize = n => n % 3 === 2 ? 'big' : 'small';
 function newMadness(seed, opts = {}) {
   const mode = opts.mode || 'free', level = mode === 'free' && opts.zone ? MAD.zones.indexOf(opts.zone) + 1 || 2 : opts.level || 2;
   const T = madTrackFor(level), zone = opts.zone && mode === 'free' ? opts.zone : MAD.zones[level - 1];
-  const m = { seed, T, mode, level, zone, rng: mulberry32(seed * 3301 + 17), time: 0, score: 0, kills: 0, foes: [], nextId: 1, made: 0, spawnT: 0, events: [],
+  const m = { seed, T, mode, level, zone, hard: !!opts.hard, rng: mulberry32(seed * 3301 + 17), time: 0, score: 0, kills: 0, foes: [], nextId: 1, made: 0, spawnT: 0, events: [],
     p: { on: true, s: 100, v: 230, pos: null, vel: null, lean: 0, jumpCd: 0, dead: null, airT: 0, lastS: 100, dir: 1, nose: 1 } };
   const n = mode === 'camp' ? 2 + level : MAD.freeStart;                       // spaced evenly round the circuit ahead of you
   for (let i = 0; i < n; i++) madAddFoe(m, madWrap(T, 100 + T.L * (i + 1) / (n + 1)));
@@ -4597,7 +4614,7 @@ function crash(q, now, reason) {
 
 function updateHUD() {
   if (mode === 'mad' && mad && mad.mode === 'camp') {
-    const b = madSave.best[mad.level];
+    const b = madRec().best[mad.level];
     labTime.textContent = 'Smashed'; labBest.textContent = 'Best';
     timeEl.textContent = `${mad.kills}/${mad.total}`;
     speedEl.textContent = `${Math.round(Math.abs(mad.p.on ? mad.p.v : Math.hypot(mad.p.vel.x, mad.p.vel.y, mad.p.vel.z)) * KMH)} km/h`;
@@ -4608,7 +4625,7 @@ function updateHUD() {
     labTime.textContent = 'Score'; labBest.textContent = 'Best';
     timeEl.textContent = mad ? String(mad.score) : '0';
     speedEl.textContent = `${Math.round(mad ? Math.abs(mad.p.on ? mad.p.v : Math.hypot(mad.p.vel.x, mad.p.vel.y, mad.p.vel.z)) * KMH : 0)} km/h`;
-    bestEl.textContent = mad && madSave.free[mad.zone] ? String(madSave.free[mad.zone]) : '–';
+    bestEl.textContent = mad && madRec().free[mad.zone] ? String(madRec().free[mad.zone]) : '–';
     return;
   }
   if (mode === 'run' && run && run.hunt) {
@@ -4739,7 +4756,7 @@ function showTitle() {
       card('Maze', 'Find your way through one-way loops to the finish. 15 levels + random mazes.', () => { mode = 'maze'; showMenu(); }),
       card('Coin Run', `Endless ride through 7 zones: grab coins, dodge and jump.${loadRecord(RUN_BEST_KEY) ? ` Best ${loadRecord(RUN_BEST_KEY)}` : ''}`, showRunReady),
       card('Monster Hunt', `Ride and shoot the monsters, then beat each zone’s boss.${huntSave.cleared ? ` Cleared ${huntSave.cleared}/${HUNT.levels.length}` : ''}`, () => showHuntReady()),
-      card('Roller Madness', `Jump off cliffs, glide, dive and smash monster cars.${madSave.cleared ? ` Cleared ${madSave.cleared}/${MAD.zones.length}` : ''}`, showMadReady));
+      card('Glide\'n\'dive', `Jump off cliffs, glide, dive and smash monster cars.${madSave.cleared ? ` Cleared ${madSave.cleared}/${MAD.zones.length}` : ''}`, showMadReady));
     const links = document.createElement('div');
     links.className = 'menu-links';
     for (const [label, run] of [['Settings', showSettings], ['Guide', () => showGuide()], ['About', showAbout]]) {
@@ -4770,7 +4787,7 @@ const GUIDE = {
     'Brake (↓) when something falls on a red ring. In boss fights also jump (↑) over burning broken track. Jump through the health pack (+2 ♥).',
     'Clear a level’s monsters and its boss comes: find its weak spot (a hint shows). Some throws must be left alone (no-shoot sign).',
     'Campaign: 7 levels; after each, pick Gun +1 (fires faster) or Life +1 (more hearts). Hard mode for experts.']],
-  mad: ['Roller Madness', [
+  mad: ['Glide\'n\'dive', [
     'Ride one big circuit with real gravity and smash the monster cars.',
     'Jump (↑ / big button) and a glider opens: you sink slowly; Lean turns it. Jump off a cliff top for a long glide. Blue columns are updrafts: fly in to rise.',
     'When DIVE NOW shows, hold Jump to dive: you lock on and smash the monster car below. You must be flying along with it.',
@@ -5826,7 +5843,7 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
-const HUNT_VERSION = 'Monster Hunt test 18 (twisting boss tracks, T-rex stomps twist the track; Practice: start at the boss)';   // shown on the start screen, to tell which version you have
+const HUNT_VERSION = 'Monster Hunt test 19 (Spider Queen crawls all round you on her web; T-rex sways wider)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',
@@ -5938,7 +5955,7 @@ const HUNT_HAZ_HINT = { gap: ['JUMP ▲  broken track', '#ffd23f', '#2a1f00'], d
 // What to do against each boss, shown when it arrives
 const HUNT_HINT = {
   dino: 'Giant Dinosaur! Shoot its rock while it’s still near its head',
-  spiderqueen: 'Spider Queen! Shoot the webs, leave the egg sacs',
+  spiderqueen: 'Spider Queen! She crawls all round you: shoot her webs, leave the egg sacs',
   kraken: 'Kraken! Shoot a blue ball: the arm that threw it opens. Never shoot black ink!',
   dragon: 'Lava Dragon! Hit its open mouth before it breathes; leave lava bombs',
   bigfoot: 'Bigfoot! Don’t hit it: drop the ice above it',
@@ -6066,6 +6083,23 @@ const huntDragEnd = e => { if (huntLook.drag && huntLook.drag.id === e.pointerId
 canvas.addEventListener('pointerup', huntDragEnd);
 canvas.addEventListener('pointercancel', huntDragEnd);
 
+// A big round spider web, drawn once on a canvas (spokes and a spiral), see-through
+let HUNT_WEB_TEX = null;
+function huntWebTexture() {
+  if (HUNT_WEB_TEX) return HUNT_WEB_TEX;
+  const c = document.createElement('canvas'), N = 512, x = c.getContext('2d'), R = N / 2 - 6, S = 16;
+  c.width = c.height = N;
+  x.translate(N / 2, N / 2); x.strokeStyle = 'rgba(235,240,255,0.85)'; x.lineWidth = 3;
+  for (let i = 0; i < S; i++) { const a = i / S * Math.PI * 2; x.beginPath(); x.moveTo(0, 0); x.lineTo(Math.cos(a) * R, Math.sin(a) * R); x.stroke(); }
+  x.lineWidth = 2;
+  for (let r = 22; r < R; r += 20) {
+    x.beginPath();
+    for (let i = 0; i <= S; i++) { const a = i / S * Math.PI * 2, rr = r * (0.94 + 0.06 * Math.cos(i * 1.7)); i ? x.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : x.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    x.stroke();
+  }
+  HUNT_WEB_TEX = new THREE.CanvasTexture(c);
+  return HUNT_WEB_TEX;
+}
 function syncHunt() {
   const H = run.hunt, hw = huntWorld(), G = huntGeometries(), gun = huntGun(run), gv = v3(gun), t = performance.now() / 1000;
   const seen = new Set();
@@ -6087,8 +6121,16 @@ function syncHunt() {
     else m.position.y += Math.abs(Math.sin(t * 7 + f.id)) * 2.5;
   }
   if (H.boss) {
-    const m = place(`boss:${H.boss.name}`, G[H.boss.name], huntPos(run, H.boss), HUNT.bossBig * (1 + 0.04 * Math.sin(t * 2)));
+    const bp = huntPos(run, H.boss), m = place(`boss:${H.boss.name}`, G[H.boss.name], bp, HUNT.bossBig * (1 + 0.04 * Math.sin(t * 2)));
     m.rotateZ(Math.sin(t * 1.3) * 0.08);
+    if (HUNT_BOSS[H.zone].orbit) {                          // the Spider Queen's giant web, behind her, facing you
+      let w = hw.meshes.get('web');
+      if (!w) { w = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: huntWebTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide })); hw.meshes.set('web', w); runWorld.group.add(w); }
+      seen.add('web');
+      const away = new THREE.Vector3().subVectors(v3(bp), gv).normalize();
+      w.position.copy(v3(bp)).addScaledVector(away, 30); w.scale.setScalar(H.boss.r * 5.2); w.lookAt(gv);
+      w.rotateZ(H.boss.ang ? -H.boss.ang * 0.3 : 0);
+    }
   }
   if (H.boss) {
     const parts = huntBossParts(run), Bp = H.boss;
@@ -6350,7 +6392,7 @@ function showHuntReady() {
       const p = t => { const e = document.createElement('p'); e.className = 'run-best'; e.textContent = t; return e; };
       const rows = [seg('Play', [['campaign', 'Campaign'], ['practice', 'Practice']], huntMode, k => { huntMode = k; showHuntReady(); }),
                     seg('Difficulty', [[false, 'Normal'], [true, 'Hard']], !!huntSave.hard, k => { huntSave.hard = k; saveHunt(); showHuntReady(); })];
-      if (huntSave.hard) rows.push(p('Hard: falling things (and broken track in boss fights) come 2.5 times as often, the track keeps weaving during boss fights, and your gun is slower.'));
+      if (huntSave.hard) rows.push(p('Hard: 2.5× as many track hazards and a slower gun. Own records.'));
       if (huntMode === 'campaign') {
         const c = huntCamp();
         if (c) {
@@ -6422,16 +6464,17 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 17 (menus fit the screen, Guide, About)';         // shown on the start screen
+const MAD_VERSION = 'Glide\'n\'dive test 18 (renamed from Roller Madness; Hard mode: tighter lock-on)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 // Progress: campaign levels cleared, best time per level, best free-ride score per area
 const MAD_ALL_OPEN = true;                           // testing: every level open
-let madSave = { cleared: 0, best: {}, free: {} };
+let madSave = { cleared: 0, best: {}, free: {}, hard: false, hardRec: { cleared: 0, best: {}, free: {} } };   // hardRec: Hard mode's own progress and records
 try { Object.assign(madSave, JSON.parse(localStorage.getItem('rollercoasterracer.madness')) || {}); } catch (_) {}
 const saveMad = () => { try { localStorage.setItem('rollercoasterracer.madness', JSON.stringify(madSave)); } catch (_) {} };
 let madMode = 'camp', madLevel = 1, madZone = 'plains';
-const madOpen = lv => MAD_ALL_OPEN || lv <= madSave.cleared + 1;
+const madRec = () => (madSave.hard ? madSave.hardRec : madSave);   // progress and records for the chosen difficulty
+const madOpen = lv => MAD_ALL_OPEN || lv <= madRec().cleared + 1;
 const MAD_ZONE_LABEL = { plains: 'Plains', cave: 'Cave', sea: 'Sea', volcano: 'Volcano', mountains: 'Mountains', city: 'Sky City', space: 'Space' };
 
 // Monster cars (local frame as the cars: x forward, y up, z sideways). Small: a purple
@@ -6601,14 +6644,14 @@ function showMadReady() {
   if (!runWorld) buildRunWorld();
   resetMad();
   state = 'ready';
-  trackNameEl.textContent = 'Roller Madness';
+  trackNameEl.textContent = 'Glide\'n\'dive';
   const keys = coarse
     ? 'Jump: the big button (hold it in the air to dive). Hold Brake to stop and turn round. In the air, Lean turns the glider.'
     : '↑ or Space jumps (hold it in the air to dive). Hold ↓ to stop and turn round. In the air, ← → turn the glider.';
   const what = madMode === 'camp'
     ? `Smash all ${2 + madLevel} monster cars to clear level ${madLevel}.`
     : `Free ride: smashed monster cars come back, one more every ${MAD.freeEvery} kills.`;
-  showOverlay('Roller Madness', `${what} Jump to glide, hold Jump on DIVE NOW to smash. More in the Guide.`,
+  showOverlay('Glide\'n\'dive', `${what} Jump to glide, hold Jump on DIVE NOW to smash. More in the Guide.`,
     [{ label: 'Start', run: startMad }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
       const seg = (label, items, cur, pick, wrap) => {
         const row = document.createElement('div');
@@ -6623,14 +6666,16 @@ function showMadReady() {
         return row;
       };
       const p = t => { const e = document.createElement('p'); e.className = 'run-best'; e.textContent = t; return e; };
-      const rows = [seg('Play', [['camp', 'Campaign'], ['free', 'Free ride']], madMode, k => { madMode = k; showMadReady(); })];
+      const rows = [seg('Play', [['camp', 'Campaign'], ['free', 'Free ride']], madMode, k => { madMode = k; showMadReady(); }),
+                    seg('Difficulty', [[false, 'Normal'], [true, 'Hard']], !!madSave.hard, k => { madSave.hard = k; saveMad(); showMadReady(); })];
+      if (madSave.hard) rows.push(p('Hard: DIVE NOW only when you’re twice as close and at nearly its speed. Own records.'));
       if (madMode === 'camp') {
-        rows.push(seg('Level', MAD.zones.map((z, i) => [i + 1, `${i + 1}${i < madSave.cleared ? ' ✓' : ''}`, !madOpen(i + 1)]), madLevel, k => { madLevel = k; showMadReady(); }, true));
-        const b = madSave.best[madLevel];
-        rows.push(p(`${MAD_ZONE_LABEL[MAD.zones[madLevel - 1]]}${b ? ` · best ${b.toFixed(1)} s` : ''} · cleared ${madSave.cleared} of ${MAD.zones.length}${MAD_ALL_OPEN ? ' (all open for testing)' : ''}`));
+        rows.push(seg('Level', MAD.zones.map((z, i) => [i + 1, `${i + 1}${i < madRec().cleared ? ' ✓' : ''}`, !madOpen(i + 1)]), madLevel, k => { madLevel = k; showMadReady(); }, true));
+        const b = madRec().best[madLevel];
+        rows.push(p(`${MAD_ZONE_LABEL[MAD.zones[madLevel - 1]]}${b ? ` · best ${b.toFixed(1)} s` : ''} · cleared ${madRec().cleared} of ${MAD.zones.length}${MAD_ALL_OPEN ? ' (all open for testing)' : ''}`));
       } else {
         rows.push(seg('Area', MAD.zones.map(z => [z, MAD_ZONE_LABEL[z]]), madZone, k => { madZone = k; showMadReady(); }, true));
-        const b = madSave.free[madZone];
+        const b = madRec().free[madZone];
         if (b) rows.push(p(`Best here: ${b}`));
       }
       rows.push(p(MAD_VERSION));
@@ -6638,7 +6683,7 @@ function showMadReady() {
     } });
 }
 function resetMad() {
-  mad = newMadness(randomSeed(), { mode: madMode, level: madLevel, zone: madZone });
+  mad = newMadness(randomSeed(), { mode: madMode, level: madLevel, zone: madZone, hard: !!madSave.hard });
   if (madWorld && (madWorld.level !== mad.level || !runWorld.group.children.includes(madWorld.g))) {   // another circuit: build it afresh
     runWorld.group.remove(madWorld.g);
     madWorld.g.traverse(o => { if (o.geometry && !Object.values(GEO).includes(o.geometry)) o.geometry.dispose(); });
@@ -6682,9 +6727,9 @@ function madSimStep(input, now) {
   if (mad.won) {                                                     // campaign: every monster car smashed
     state = 'won'; crashTime = now; countEl.textContent = '';
     SFX.play('finish');
-    const lv = mad.level, b = madSave.best[lv];
-    if (!b || mad.time < b) { madSave.best[lv] = +mad.time.toFixed(2); mad.newBest = true; }
-    madSave.cleared = Math.max(madSave.cleared, lv);
+    const lv = mad.level, b = madRec().best[lv];
+    if (!b || mad.time < b) { madRec().best[lv] = +mad.time.toFixed(2); mad.newBest = true; }
+    madRec().cleared = Math.max(madRec().cleared, lv);
     saveMad();
     return;
   }
@@ -6695,8 +6740,8 @@ function madSimStep(input, now) {
     explode(at.x, at.y, Math.max(4, at.z + 10));
     cam.shake = 1;
     if (mad.mode === 'free') {
-      const b = madSave.free[mad.zone];
-      if (!b || mad.score > b) { madSave.free[mad.zone] = mad.score; mad.newBest = true; saveMad(); }
+      const b = madRec().free[mad.zone];
+      if (!b || mad.score > b) { madRec().free[mad.zone] = mad.score; mad.newBest = true; saveMad(); }
       if (madBest === null || mad.score > madBest) { madBest = mad.score; try { localStorage.setItem(MAD_BEST_KEY, String(madBest)); } catch (_) {} }
     }
   }
@@ -6761,16 +6806,16 @@ function showMadOver() {
   const t = Math.floor(mad.time), mmss = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
   if (mad.mode === 'camp') {
     showOverlay(`Level ${mad.level} failed`, `${why} You smashed ${mad.kills} of ${mad.total} monster cars.`,
-      [{ label: 'Try again', run: startMad }, { label: 'Roller Madness', run: showMadReady }, { label: 'Main menu', run: showTitle }], { hint: 'Enter tries again, T goes to the main menu.' });
+      [{ label: 'Try again', run: startMad }, { label: 'Glide\'n\'dive', run: showMadReady }, { label: 'Main menu', run: showTitle }], { hint: 'Enter tries again, T goes to the main menu.' });
     return;
   }
-  showOverlay('Game over', `${why} Score ${mad.score} (${mad.kills} monster car${mad.kills === 1 ? '' : 's'} smashed, ${mmss} in the ${MAD_ZONE_LABEL[mad.zone]}). ` + (mad.newBest ? 'That’s a new best here!' : `Best here: ${madSave.free[mad.zone]}.`),
-    [{ label: 'Ride again', run: startMad }, { label: 'Roller Madness', run: showMadReady }, { label: 'Main menu', run: showTitle }], { hint: 'Enter rides again, T goes to the main menu.' });
+  showOverlay('Game over', `${why} Score ${mad.score} (${mad.kills} monster car${mad.kills === 1 ? '' : 's'} smashed, ${mmss} in the ${MAD_ZONE_LABEL[mad.zone]}). ` + (mad.newBest ? 'That’s a new best here!' : `Best here: ${madRec().free[mad.zone]}.`),
+    [{ label: 'Ride again', run: startMad }, { label: 'Glide\'n\'dive', run: showMadReady }, { label: 'Main menu', run: showTitle }], { hint: 'Enter rides again, T goes to the main menu.' });
 }
 function showMadWin() {
   const lv = mad.level, next = lv < MAD.zones.length ? lv + 1 : null;
-  showOverlay(`Level ${lv} cleared!`, `All ${mad.total} monster cars smashed in ${mad.time.toFixed(1)} s` + (mad.newBest ? ' (a new best).' : ` (best ${madSave.best[lv].toFixed(1)} s).`) + (next ? ` Next: ${MAD_ZONE_LABEL[MAD.zones[next - 1]]}.` : ' That was the last level!'),
-    [...(next ? [{ label: `Level ${next}`, run: () => { madLevel = next; showMadReady(); startMad(); } }] : []), { label: 'Play again', run: startMad }, { label: 'Roller Madness', run: showMadReady }],
+  showOverlay(`Level ${lv} cleared!`, `All ${mad.total} monster cars smashed in ${mad.time.toFixed(1)} s` + (mad.newBest ? ' (a new best).' : ` (best ${madRec().best[lv].toFixed(1)} s).`) + (next ? ` Next: ${MAD_ZONE_LABEL[MAD.zones[next - 1]]}.` : ' That was the last level!'),
+    [...(next ? [{ label: `Level ${next}`, run: () => { madLevel = next; showMadReady(); startMad(); } }] : []), { label: 'Play again', run: startMad }, { label: 'Glide\'n\'dive', run: showMadReady }],
     { hint: 'Enter goes on.' });
 }
 function readMadInput() {
@@ -6893,6 +6938,7 @@ function drawMadHud() {
   ctx.strokeStyle = C.edge; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.fillStyle = C.text || '#20263A'; ctx.textAlign = 'left';
   ctx.fillText(label, x + 14, y + 21);
+  if (mad.hard) { ctx.font = '700 11px Fredoka, system-ui, sans-serif'; ctx.fillStyle = '#e5484d'; ctx.textAlign = 'right'; ctx.fillText('HARD', x + w - 10, y + 44); ctx.textAlign = 'left'; }
   ctx.font = '500 13px Fredoka, system-ui, sans-serif';
   const fv = p.on ? p.v * p.dir : 0;
   ctx.fillStyle = !p.on ? (p.diving ? '#e5484d' : '#19a3d6') : fv < -5 ? '#e5484d' : C.muted;
