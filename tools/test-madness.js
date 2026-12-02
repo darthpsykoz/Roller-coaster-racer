@@ -34,7 +34,7 @@ const pilot = (mm, diveAbove = 0) => {
   const sg = Math.sign(p.vel.x * q.tx2 + p.vel.y * q.ty2) || 1;
   const tx = q.x + q.tx2 * sg * 150, ty = q.y + q.ty2 * sg * 150;
   const err = angDiff(Math.atan2(ty - p.pos.y, tx - p.pos.x), heading(p.vel));
-  return { lean: clampN(-err * 2.5, -1, 1), dive: diveAbove > 0 && p.pos.z - q.z > diveAbove && bd < 50 * 50 };
+  return { lean: clampN(err * 2.5, -1, 1), dive: diveAbove > 0 && p.pos.z - q.z > diveAbove && bd < 50 * 50 };
 };
 
 // the circuit
@@ -91,7 +91,7 @@ const fly = (secs, inp, start = {}) => {
 { const m = fly(1.5, mm => ({ dive: mm.time > 0.2 })); ok(m.p.vel.z < -MAD.glide.dive + 5, `hold Up (Jump) in the air: you dive fast (${(-m.p.vel.z).toFixed(0)}/s down)`); }
 { const m = fly(1.5, { dive: true }); ok(m.p.vel.z > -MAD.glide.sink - 5, 'still holding Jump from the take-off: no dive until you let go and press again'); }
 { const m = fly(1, { lean: 1 }); const turned = angDiff(heading(m.p.vel), 0);
-  ok(turned < -1.0 && turned > -1.6, `lean right: the glider turns right (${(turned * 180 / Math.PI).toFixed(0)}° in 1 s)`); }
+  ok(turned > 1.0 && turned < 1.6, `lean right: the glider turns right on screen (${(turned * 180 / Math.PI).toFixed(0)}° anticlockwise in map x/y, which the 3D view mirrors, in 1 s)`); }
 { const d = T0.drafts[0], m = fly(3, {}, { pos: { x: d.x, y: d.y, z: 300 }, vel: { x: 0.1, y: 0, z: 0 } });
   ok(m.p.pos.z > 300 + 120, `glide into an updraft and it lifts you (300 → ${m.p.pos.z.toFixed(0)} in 3 s)`); }
 { const m = fly(30, mm => ({ dive: mm.time > 0.2 }), { pos: { x: 2500, y: 2500, z: 300 } });

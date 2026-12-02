@@ -2349,7 +2349,8 @@ function madDraft(T, pos) {
 function madAirMove(T, pos, v, lean, dive, dt) {
   const Gl = MAD.glide, hs = Math.hypot(v.x, v.y);
   let hx = hs > 1e-6 ? v.x / hs : 1, hy = hs > 1e-6 ? v.y / hs : 0;
-  const yaw = -lean * Gl.turn * dt, c = Math.cos(yaw), sn = Math.sin(yaw);   // lean right (+) turns clockwise
+  // lean right (+) turns right on screen: that's anticlockwise in map x/y, which the 3D view mirrors (y → depth)
+  const yaw = lean * Gl.turn * dt, c = Math.cos(yaw), sn = Math.sin(yaw);
   [hx, hy] = [hx * c - hy * sn, hx * sn + hy * c];
   const nh = hs + clamp((dive ? Gl.diveSpeed : Gl.speed) - hs, -Gl.hRate * dt, Gl.hRate * dt);
   const lift = dive ? 0 : madDraft(T, pos);
@@ -5884,7 +5885,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 7 (glider, dive, updrafts, big hills)';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 8 (glider turns the right way)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 
