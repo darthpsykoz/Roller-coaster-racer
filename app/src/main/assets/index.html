@@ -304,7 +304,7 @@ function resample(pts, step = 3) {
     const f = (s - cum[j]) / ((cum[j + 1] - cum[j]) || 1), a = pts[j], b = pts[j + 1];
     const q = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f };
     if (a.so !== undefined && b.so !== undefined) q.so = a.so + (b.so - a.so) * f;
-    if (a.la !== undefined && b.la !== undefined) q.la = a.la + (b.la - a.la) * f;   // Roller Madness loop angle
+    if (a.la !== undefined && b.la !== undefined) { q.la = a.la + (b.la - a.la) * f; q.lx = a.lx; q.ly = a.ly; }   // Roller Madness loop angle, heading
     out.push(q);
   }
   return out;
@@ -2206,21 +2206,24 @@ function huntPartHit(run, pt, c) {
    ===================================================================== */
 const MAD = {
   g: GRAVITY,                      // 70 units/s², the maze's gravity
-  cruise: 250, motor: 45,          // the motor pushes up to this speed, this hard (units/s, units/s²)
+  cruise: 300, motor: 50,          // the motor pushes up to this speed, this hard (units/s, units/s²)
   brake: 220, reverse: 70, reverseMax: 120,   // braking, then driving backwards
   drag: 0.00015,                   // air drag: a = −drag · v · |v|
-  jumpV: 75, jumpCd: 0.6,          // jump: speed off the track (≈ 40 units high on the flat); cooldown
-  airLean: 70,                     // sideways push in the air when leaning (units/s²)
+  jumpV: 90, jumpCd: 0.6,          // jump: speed off the track (≈ 58 units high on the flat); cooldown
+  airLean: 90,                     // sideways push in the air when leaning (units/s²)
+  airPull: [7, 3.5],               // not leaning over a track: pulled onto its line (spring, damping)
   landLat: 8, landBand: 3.5,       // landing: within this of a rail sideways, and of the surface
   crashImpact: 420,                // landing harder than this (units/s into the track) breaks the car
   stick: -8,                       // the track lets go when it would have to pull (a little slack for rounding)
   carLen: 24,
   foes: {
-    small: { len: 26, h: 16, stompV: 110, pts: 100, v: 290 },   // fall ≥ ~90 to beat it; jump (≈40) clears it
-    big: { len: 44, h: 64, stompV: 150, pts: 300, v: 215 },     // too tall to jump; fall ≥ ~160 to beat it
+    small: { len: 26, h: 16, stompV: 110, pts: 100, v: 205 },   // fall ≥ ~90 to beat it; jump (≈40) clears it
+    big: { len: 44, h: 64, stompV: 150, pts: 300, v: 175 },     // too tall to jump; fall ≥ ~160 to beat it
   },
   spawnEvery: [12, 5],             // seconds between monster cars: at the start → after 3 minutes
-  scale: 1.6,                      // the course's size
+  // the circuit: 3 laps round an oval ring (R, oval), weaving round it 5 times (rh sideways, rv up and
+  // down) on a hill; vertical loops at the braid's tops (which of the q tops, radius)
+  braid: { p: 3, q: 5, R: 520, oval: 0.16, rh: 75, rv: 70, z: 190, hill: 60, loops: [0, 2, 4], loopR: 105 },
 };
 
 // The circuit: a figure of eight (a bridge crossing over the first straight), with vertical
@@ -2235,73 +2238,68 @@ function madLoop(pts, k, side, R, Wd = 34, rec = 260) {
   for (let j = 1; j < N; j++) {
     const a = 2 * Math.PI * j / N, sw = Wd * smooth01(2.5 * (a / Math.PI - 1) - 0.2);   // 0 until just past the top, then quickly out to Wd
     const q = V.add(P, V.add(V.mul(th, R * Math.sin(a)), V.add(V.mul(up, R * (1 - Math.cos(a))), V.mul(lat, sw))));
-    q.so = P.so; q.la = a; loop.push(q);
+    q.so = P.so; q.la = a; q.lx = th.x; q.ly = th.y; loop.push(q);
   }
   let d = 0;
   const after = [];
   for (let i = k; i < pts.length; i++) {
     if (i > k) d += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-    const q = V.add(pts[i], V.mul(lat, Wd * (1 - smooth01(d / rec)))); q.so = pts[i].so; after.push(q);
+    const w = Wd * (1 - smooth01(d / rec));
+    after.push({ ...pts[i], x: pts[i].x + lat.x * w, y: pts[i].y + lat.y * w, z: pts[i].z + lat.z * w });   // keeps any later loop's marks
   }
   after[0].la = 2 * Math.PI;
-  return [...pts.slice(0, k), { ...pts[k], la: 0 }, ...loop, ...after];
+  after[0].lx = th.x; after[0].ly = th.y;
+  return [...pts.slice(0, k), { ...pts[k], la: 0, lx: th.x, ly: th.y }, ...loop, ...after];
 }
 function madTrack() {
-  const S = MAD.scale, pts = [];
-  let x = 400 * S, y = 0, hd = 0, so = 0;
-  const push = z => { pts.push({ x, y, z, so }); };
-  const straight = (L, zf) => { const n = Math.ceil(L / 3); for (let i = 1; i <= n; i++) { x += Math.cos(hd) * L / n; y += Math.sin(hd) * L / n; so += L / n; push(zf(so - so0(), i / n)); } };
-  let mark = 0; const so0 = () => mark;
-  const arc = (turn, rf, zf) => {          // turn: radians (+ left); rf(f): radius along the turn
-    let done = 0; const tot = Math.abs(turn);
-    while (done < tot) {
-      const r = rf(done / tot), dth = Math.min(3 / r, tot - done);
-      hd += Math.sign(turn) * dth; done += dth;
-      x += Math.cos(hd) * r * dth; y += Math.sin(hd) * r * dth; so += r * dth;
-      push(zf(done / tot));
-    }
-  };
-  const base = 40;
-  push(base);
-  mark = so; straight(1000 * S, () => base);                                   // straight 1 (loops go here)
-  const loopsAt = [0.22, 0.8].map(f => f * 1000 * S);              // distance along the course
-  const cuts = [so];                                                           // sections: each gets its own upright frames
-  mark = so; arc(1.5 * Math.PI, () => 500 * S, () => base);                     // left 270°
-  cuts.push(so);
-  mark = so; straight(1000 * S, (d, f) => base + 140 * Math.sin(Math.PI * f) ** 2);   // straight 2: the bridge, highest over the crossing
-  cuts.push(so);
-  // the spiral: right 630°, its first turn at the outer radius climbing, then the inner radius coming down
-  mark = so; arc(-3.5 * Math.PI, f => 500 * S - 60 * S * smooth01(f * 630 / 360),
-    f => { const t = f * 630; return t < 360 ? base + 110 * smooth01(t / 360) : base + 110 - 110 * smooth01((t - 360) / 270); });
-  // close the circuit: spread the small mismatch at the end over the whole course
-  const end = pts[pts.length - 1], dx = pts[0].x - end.x, dy = pts[0].y - end.y, dz = pts[0].z - end.z, tot = so;
-  for (const p of pts) { const k = p.so / tot; p.x += dx * k; p.y += dy * k; p.z += dz * k; }
-  pts.pop();                                                                   // the last point is the first
-  // vertical loops on straight 1 (drifting sideways so they don't hit themselves)
-  let out = pts;
-  for (const [i, ux] of loopsAt.entries()) {
-    const k = out.findIndex(p => p.so >= ux);
-    out = madLoop(out, k, i % 2 ? 1 : -1, i % 2 ? 140 : 125);   // cruise speed gets round with room to spare
+  // A braid: B.p laps round an oval ring with a hill, the track weaving round the ring's line
+  // (B.q times round in all) so its strands run beside, over and under each other all the way
+  const B = MAD.braid, N = 9000, pts = [];
+  for (let i = 0; i < N; i++) {
+    const t = 2 * Math.PI * i / N, th = B.p * t, qt = B.q * t;
+    const r = B.R * (1 + B.oval * Math.cos(2 * th)) + B.rh * Math.cos(qt);
+    pts.push({ x: r * Math.cos(th), y: r * Math.sin(th), z: B.z + B.hill * Math.sin(th) + B.rv * Math.sin(qt), so: i });
   }
-  out.push({ ...out[0], so: tot });                                            // back to the start
-  const rp = resample(out, 3);
-  // frames section by section, each upright at both ends (one twist over the whole figure-8
-  // would leave the track rolled everywhere)
-  const ix = [0, ...cuts.map(c => rp.findIndex(p => p.so >= c * 1)), rp.length - 1];
-  for (let i = 0; i + 1 < ix.length; i++) computeFrames(rp.slice(ix[i], ix[i + 1] + 1), null);
-  // straight 1 and its loops: exactly upright on the straight, and in a loop pointing at its middle
-  { const a = rp[0], b = rp[ix[1]], th = V.norm({ x: b.x - a.x, y: b.y - a.y, z: 0 });
-    for (let i = 1; i < ix[1]; i++) {
-      const t = V.norm(V.sub(rp[i + 1], rp[i - 1])), p = rp[i];
-      const n = p.la === undefined ? UP : V.add(V.mul(th, -Math.sin(p.la)), V.mul(UP, Math.cos(p.la)));
-      const u = V.norm(V.sub(n, V.mul(t, V.dot(n, t))));
-      p.ux = u.x; p.uy = u.y; p.uz = u.z;
-    } }
+  // vertical loops where a strand is at the top of the braid (nothing above), drifting outwards
+  const sites = B.loops.map(k => Math.round(N * (Math.PI / 2 + 2 * Math.PI * k) / B.q / (2 * Math.PI))).sort((a, b) => b - a);
+  let out = pts;
+  for (const k of sites) {
+    const P = out[k], th = V.norm(V.sub(out[k + 1], out[k - 1])), lat = V.norm(V.cross(th, UP));
+    out = madLoop(out, k, lat.x * P.x + lat.y * P.y > 0 ? 1 : -1, B.loopR);
+  }
+  out.push({ ...out[0], so: N });                                              // back to the start
+  const rp = resample(out, 3), n = rp.length, m = n - 1;                        // rp[m] is rp[0] again
+  const at = i => rp[((i % m) + m) % m];
+  // frames: upright and banked into the turns (no twist builds up), and in a loop pointing at its middle
+  const tan = rp.map((p, i) => V.norm(V.sub(at(i + 1), at(i - 1))));
+  const nearLoop = new Array(n).fill(1e9);
+  rp.forEach((p, i) => { if (p.la !== undefined) nearLoop[i] = 0; });
+  for (let pass = 0; pass < 2; pass++) for (let i = 0; i < n; i++) {   // index distance to the nearest loop point, both ways
+    const j = pass ? n - 1 - i : i, k = pass ? j + 1 : j - 1;
+    if (k >= 0 && k < n) nearLoop[j] = Math.min(nearLoop[j], nearLoop[k] + 1);
+  }
+  const raw = rp.map((p, i) => {
+    const a = tan[(i - 2 + m) % m], b = tan[(i + 2) % m], ha = Math.hypot(a.x, a.y), hb = Math.hypot(b.x, b.y);
+    if (ha < 0.75 || hb < 0.75) return 0;
+    return -clamp(Math.asin(clamp((a.x * b.y - a.y * b.x) / (ha * hb), -1, 1)) / 12 * 63, -0.6, 0.6);
+  });
+  for (let i = 0; i < n; i++) {
+    const p = rp[i], t = tan[i];
+    let u;
+    if (p.la !== undefined) {
+      const lt = { x: p.lx, y: p.ly, z: 0 }, nn = V.add(V.mul(lt, -Math.sin(p.la)), V.mul(UP, Math.cos(p.la)));
+      u = V.norm(V.sub(nn, V.mul(t, V.dot(nn, t))));
+    } else {
+      let sum = 0; for (let j = -12; j <= 12; j++) sum += raw[(i + j + m) % m];
+      const bank = sum / 25 * smooth01((nearLoop[i] - 8) / 30);              // flat going into and out of loops
+      u = V.rot(V.norm(V.sub(UP, V.mul(t, t.z))), t, bank);
+    }
+    p.ux = u.x; p.uy = u.y; p.uz = u.z;
+  }
   const cum = [0];
   for (let i = 1; i < rp.length; i++) cum.push(cum[i - 1] + Math.hypot(rp[i].x - rp[i - 1].x, rp[i].y - rp[i - 1].y, rp[i].z - rp[i - 1].z));
   const edge = { pts: rp, cum, length: cum[cum.length - 1] };
   // how hard the track curves towards the rider's up (for when it lets go)
-  const n = rp.length;
   for (let i = 0; i < n; i++) {
     const c = rp[i], i0 = Math.max(0, i - 8), i1 = Math.min(n - 1, i + 8);     // over ±24 units: smooths out tiny kinks
     const ds = (cum[i1] - cum[i0]) || 1;
@@ -2339,7 +2337,7 @@ function madUnder(T, pos, r) {
       if (d < bd) { bd = d; best = q; }
     }
   }
-  return best && { kh: best.kh, tx: best.tx2, ty: best.ty2 };
+  return best && { kh: best.kh, tx: best.tx2, ty: best.ty2, x: best.x, y: best.y };
 }
 const madWrap = (T, s) => ((s % T.L) + T.L) % T.L;
 const madDiff = (T, a, b) => { let d = madWrap(T, a - b); if (d > T.L / 2) d -= T.L; return d; };   // signed a − b round the circuit
@@ -2386,7 +2384,7 @@ function madStep(m, input, dt) {
     // the track can push you but not pull you: leave it if it would have to
     const N = p.v * p.v * madKn(T, p.s) + g * q2.uz;
     const jump = input.jump && p.jumpCd <= 0;
-    if (N < MAD.stick || jump) {
+    if ((N < MAD.stick && q2.uz < 0.5) || jump) {                    // wheels under the rails hold you on crests; in a loop, gravity wins
       p.on = false; p.airT = 0; p.nose = p.v * p.dir < 0 ? -1 : 1;   // flying nose first (1) or tail first (-1)
       p.pos = { x: q2.x + q2.ux * 0.5, y: q2.y + q2.uy * 0.5, z: q2.z + q2.uz * 0.5 };
       p.vel = { x: q2.fx * p.v, y: q2.fy * p.v, z: q2.fz * p.v };
@@ -2400,10 +2398,15 @@ function madStep(m, input, dt) {
     p.airT += dt;
     const v = p.vel, hs = Math.hypot(v.x, v.y) || 1;
     // over a track, the car turns with its bends (a hop on a bend comes down on the bend); lean to leave it
-    const under = madUnder(T, p.pos, 30);
+    const under = madUnder(T, p.pos, 40);
     if (under) {
       const along = v.x * under.tx + v.y * under.ty, yaw = under.kh * along * dt;
       const c = Math.cos(yaw), sn = Math.sin(yaw), vx = v.x; v.x = vx * c - v.y * sn; v.y = vx * sn + v.y * c;
+      if (Math.abs(p.lean) < 0.3) {                                   // let go of lean over a track: it lines you up to land on it
+        const nx = -under.ty, ny = under.tx, off = (p.pos.x - under.x) * nx + (p.pos.y - under.y) * ny, vl = v.x * nx + v.y * ny;
+        const a = -off * MAD.airPull[0] - vl * MAD.airPull[1];
+        v.x += nx * a * dt; v.y += ny * a * dt;
+      }
     }
     v.x += (v.y / hs) * MAD.airLean * p.lean * dt; v.y += (-v.x / hs) * MAD.airLean * p.lean * dt;
     v.z -= g * dt;
@@ -2455,12 +2458,14 @@ function madFoes(m, dt) {
   const p = m.p, T = m.T, rng = m.rng;
   const t = Math.min(1, m.time / 180), every = MAD.spawnEvery[0] + (MAD.spawnEvery[1] - MAD.spawnEvery[0]) * t;
   if ((m.spawnT -= dt) <= 0 && m.foes.length < 3 + Math.floor(m.time / 40)) {
-    // they come up from behind, the way you're going: small ones faster than you (jump as one reaches
-    // you and it passes underneath), big ones about your speed (they close in when loops slow you down)
-    const big = rng() < 0.15 + 0.35 * t, dir = p.on ? (p.v < 0 ? -1 : 1) : 1;
-    const v = big ? MAD.foes.big.v + rng() * 35 + 25 * t : MAD.foes.small.v + rng() * 45 + 30 * t;
-    m.foes.push({ id: m.nextId++, size: big ? 'big' : 'small', s: madWrap(T, p.lastS - dir * (2200 + rng() * 800)), v, t: rng() * 6, dir });
-    m.events.push({ type: 'spawn', size: big ? 'big' : 'small' });
+    // slower than you: most come round the circuit at you (jump the small ones; get off the strand or drop
+    // on the big ones), some chase you from behind (they catch you when you slow down or stop)
+    const big = rng() < 0.15 + 0.35 * t;
+    const way = p.on ? (p.v < 0 ? -1 : 1) : 1, head = rng() < 0.7;
+    const v = big ? MAD.foes.big.v + rng() * 25 + 25 * t : MAD.foes.small.v + rng() * 30 + 30 * t;
+    const dir = head ? -way : way, s0 = head ? p.lastS + way * (1500 + rng() * 600) : p.lastS - way * (1300 + rng() * 500);
+    m.foes.push({ id: m.nextId++, size: big ? 'big' : 'small', s: madWrap(T, s0), v, t: rng() * 6, dir });
+    m.events.push({ type: 'spawn', size: big ? 'big' : 'small', head });
     m.spawnT = every * (0.7 + 0.6 * rng());
   }
   const me = madPlayerPos(m);
@@ -2469,16 +2474,17 @@ function madFoes(m, dt) {
     f.t += dt;
     f.dir = f.dir || 1;
     f.s = madWrap(T, f.s + f.dir * f.v * dt);
-    if (madDiff(T, f.s, p.lastS) * f.dir > 2500) { f.dead = true; continue; }   // gone on ahead
+    const rel = madDiff(T, f.s, p.lastS) * f.dir;
+    if (rel > 1500 || rel < -3200) { f.dead = true; continue; }        // gone past you, or left far behind
     const fd = MAD.foes[f.size], q = madAt(T, f.s);
     // touching it?
     const dx = me.x - q.x, dy = me.y - q.y, dz = me.z - q.z;
     const along = dx * q.fx + dy * q.fy + dz * q.fz, up = dx * q.ux + dy * q.uy + dz * q.uz;
     const rx = q.fy * q.uz - q.fz * q.uy, ry = q.fz * q.ux - q.fx * q.uz, rz = q.fx * q.uy - q.fy * q.ux, lat = dx * rx + dy * ry + dz * rz;
-    if (Math.abs(along) > (fd.len + MAD.carLen) / 2 || Math.abs(lat) > 14 || up < -4 || up > fd.h + 4) continue;
+    if (Math.abs(along) > (fd.len + MAD.carLen) / 2 || Math.abs(lat) > 14 || up < -4 || up > fd.h) continue;
     if (!p.on) {
       const vn = p.vel.x * q.ux + p.vel.y * q.uy + p.vel.z * q.uz;
-      if (-vn >= fd.stompV) {                                               // from high enough: smashed it
+      if (-p.vel.z >= fd.stompV) {                                          // falling fast enough (from high enough): smashed it
         f.dead = true; m.kills++; m.score += fd.pts;
         // and you're put back on the rails where it was, driving on the way you were going
         const along = p.vel.x * q.fx + p.vel.y * q.fy + p.vel.z * q.fz;
@@ -4347,7 +4353,7 @@ function showTitle() {
       card('Maze', 'Find your way through one-way loops to the finish. 15 levels and random mazes.', () => { mode = 'maze'; showMenu(); }),
       card('Coin Run', `An endless ride through plains, caves, sea, volcano, mountains, space and a sky city: grab coins to go faster, jump, lean and brake past obstacles.${loadRecord(RUN_BEST_KEY) ? ` Best: ${loadRecord(RUN_BEST_KEY)}` : ''}`, showRunReady),
       card('Monster Hunt', `Ride and shoot: aim at the monsters coming at you, then beat each zone’s boss. ${HUNT.levels.length} levels.${huntSave.cleared ? ` Cleared: ${huntSave.cleared}` : ''}`, () => showHuntReady()),
-      card('Roller Madness', `One giant circuit with real gravity: jump from loop tops onto the track below, hop between tracks, and smash the monster cars chasing you by dropping on them.${madBest !== null ? ` Best: ${madBest}` : ''}`, showMadReady),
+      card('Roller Madness', `One giant braided circuit with real gravity: hop between its strands, drop from loop tops, and smash the monster cars by landing on them from above.${madBest !== null ? ` Best: ${madBest}` : ''}`, showMadReady),
       card('Customize', 'Your coaster: size and colour. Your rider: boy or girl, clothes colour.', showGarage));
     const sound = document.createElement('div');
     sound.className = 'seg-row';
@@ -5825,7 +5831,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 2 (radar, bigger map, back on the rails after a smash)';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 3 (braided circuit, you’re faster, landing help)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 
@@ -5933,7 +5939,7 @@ function showMadReady() {
   const keys = coarse
     ? 'Jump: the big button. Hold Brake to stop, keep holding to drive backwards. In the air, hold a Lean button to steer.'
     : '↑ or Space jumps. Hold ↓ to brake, keep holding to drive backwards. In the air, hold ← or → to steer.';
-  showOverlay('Roller Madness', `One giant circuit with real gravity: too slow at the top of a loop and you fall off. Jump at a loop top to drop onto the track below (you'll land going the other way), or jump across to a track beside you. Miss the track and you lose. Monster cars chase you: jump over the small ones; the big ones are too tall, so drop on them from the top of a loop (small ones too) to smash them. ${keys}`,
+  showOverlay('Roller Madness', `One giant braided circuit with real gravity: its strands run beside, over and under each other. Jump, lean briefly towards another strand and let go: you'll be guided onto it. Miss the track and you fall. Too slow at the top of a loop and you fall off; jump at a loop top to drop onto the track below (you'll land going the other way). You're faster than the monster cars, but they come round at you and chase you when you slow down: jump over the small ones; the trucks are too tall, so jump across to another strand, or drop on them from above (a loop top or a higher strand) to smash them. ${keys}`,
     [{ label: 'Start', run: startMad }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
       const best = document.createElement('p');
       best.className = 'run-best';
@@ -5985,7 +5991,7 @@ function madEvent(ev) {
   if (ev.type === 'jump') SFX.play('jump');
   else if (ev.type === 'land') { SFX.play(ev.impact > 200 ? 'crack' : 'land'); cam.shake = Math.max(cam.shake, Math.min(0.6, ev.impact / 500)); }
   else if (ev.type === 'bonk') SFX.play('clank');
-  else if (ev.type === 'spawn') { SFX.play('monster'); madWorld.toast = { text: ev.size === 'big' ? 'A monster TRUCK is coming from behind!' : 'A monster car is coming from behind!', until: performance.now() + 2500 }; }
+  else if (ev.type === 'spawn') { SFX.play('monster'); madWorld.toast = { text: (ev.size === 'big' ? 'A monster TRUCK is ' : 'A monster car is ') + (ev.head ? 'coming round at you!' : 'chasing you!'), until: performance.now() + 2500 }; }
   else if (ev.type === 'stomp') {
     SFX.play('smash'); SFX.play('pop');
     burst(new THREE.Vector3(ev.at.x, ev.at.z + 12, ev.at.y), ev.size === 'big' ? 90 : 50, ['#ffd23f', '#ff7a1a', '#6b2fa0', '#ffffff'], ev.size === 'big' ? 220 : 160);
@@ -6144,9 +6150,10 @@ function drawMadHud() {
   for (const f of mad.foes) { const d = madDiff(mad.T, f.s, p.lastS); if (!near || Math.abs(d) < Math.abs(near.d)) near = { f, d }; }
   if (near && Math.abs(near.d) < 1500 && state === 'running') {
     const ahead = near.d * (p.dir || 1) > 0, m = Math.round(Math.abs(near.d) * UNIT_M);
+    const toward = near.f.dir * (p.dir || 1) < 0;                     // driving at you, or after you
     const text = near.f.size === 'big'
-      ? `BIG monster car ${ahead ? 'ahead' : 'behind'}, ${m} m: drop on it from a loop top`
-      : `Monster car ${ahead ? 'ahead' : 'behind'}, ${m} m: jump over it`;
+      ? (ahead ? `TRUCK ${toward ? 'coming at you' : 'ahead'}, ${m} m: jump across to another track, or drop on it from above` : `TRUCK behind you, ${m} m: keep your speed up`)
+      : (ahead ? `Monster car ${toward ? 'coming at you' : 'ahead'}, ${m} m: jump over it` : `Monster car behind you, ${m} m: keep going, or jump it`);
     ctx.font = '600 15px Fredoka, system-ui, sans-serif';
     const bw = ctx.measureText(text).width + 28, bh = 32, bx = (W - bw) / 2, by = H - bh - 14;
     roundRect(bx, by, bw, bh, bh / 2); ctx.fillStyle = near.f.size === 'big' ? '#b3261e' : '#e5484d'; ctx.fill();

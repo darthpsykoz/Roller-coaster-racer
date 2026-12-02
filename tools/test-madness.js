@@ -10,7 +10,7 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newMadness, madStep, madAt, madWrap, madPlayerPos, MAD };')();
+const G = new Function(src + 'return { newMadness, madStep, madAt, madWrap, madDiff, madPlayerPos, MAD };')();
 const { MAD } = G, STEP = 1 / 120;
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) { fails++; process.exitCode = 1; } };
@@ -36,23 +36,36 @@ const m0 = G.newMadness(1), T0 = m0.T, tops = [];
     if (P[i].uz < -0.7) { if (!run || P[i].uz < P[run].uz) run = run === null ? i : (P[i].uz < P[run].uz ? i : run); }
     else if (run !== null) { tops.push(T0.edge.cum[run]); run = null; }
   } }
-ok(tops.length === 2, `two vertical loops (tops at ${tops.map(s => s.toFixed(0)).join(', ')})`);
+ok(tops.length === 3, `three vertical loops (tops at ${tops.map(s => s.toFixed(0)).join(', ')})`);
+
+// places on the circuit: away from loops, as flat as it gets; the most curved; the outermost
+const L0 = T0.L, P0 = T0.edge.pts, C0 = T0.edge.cum;
+const loopDist = s => Math.min(...tops.map(t => Math.abs(G.madDiff(T0, s, t))));
+const spots = [];
+for (let s = 0; s < L0; s += 30) {
+  if (loopDist(s) < 700) continue;
+  let fz = 0; for (let d = -100; d <= 300; d += 20) fz = Math.max(fz, Math.abs(G.madAt(T0, s + d).fz));
+  spots.push({ s, fz, kh: Math.abs(P0[Math.round(s / 3)]?.kh || 0), r: Math.hypot(G.madAt(T0, s).x, G.madAt(T0, s).y) });
+}
+const flat = spots.slice().sort((a, b) => a.fz - b.fz)[0].s;
+const bend = spots.filter(p => p.fz < 0.2).sort((a, b) => b.kh - a.kh)[0].s;
+const outer = spots.filter(p => p.fz < 0.2).sort((a, b) => b.r - a.r)[0].s;
 
 { const m = quiet(G.newMadness(1)); const alive = !ride(m, 300, {}, mm => !!mm.p.dead);
   ok(alive && !m.p.dead, 'hands-off, the motor carries you round for 5 minutes (loops included)'); }
 
-{ const m = quiet(G.newMadness(1)); m.p.s = 800 * MAD.scale * 0 + 100; m.p.v = 200;   // the flat start of straight 1
+{ const m = quiet(G.newMadness(1)); m.p.s = flat; m.p.lastS = flat; m.p.v = 200;
   ride(m, 4, { brake: true });
   ok(m.p.on && m.p.v < -60, `holding Brake stops you and then drives you backwards (speed ${m.p.v.toFixed(0)})`); }
 
 // too slow into a loop: you come off at the top
-{ const m = quiet(G.newMadness(1)); m.p.s = tops[0] - 600; m.p.v = 150;   // ~210 is needed to get round
+{ const m = quiet(G.newMadness(1)); m.p.s = tops[0] - 500; m.p.lastS = m.p.s; m.p.v = 150;
   const before = ride(m, 6, {}, mm => !mm.p.on);
   ok(before && !m.p.on, 'too slow at the top of a loop: you fall off the track'); }
 
 // jump at a loop top: you drop onto the track below, going the other way
 let landBack = null;
-{ const m = quiet(G.newMadness(1)); m.p.s = tops[1] - 600; m.p.v = 245; let jumped = false;
+{ const m = quiet(G.newMadness(1)); m.p.s = tops[1] - 600; m.p.lastS = m.p.s; m.p.v = 290; let jumped = false;
   for (let k = 0; k < 120 * 8 && !m.p.dead; k++) {
     const jump = !jumped && m.p.on && Math.abs(m.p.s - tops[1]) < 4;
     if (jump) jumped = true;
@@ -65,13 +78,14 @@ let landBack = null;
 
 // a monster car where you'd land: small and big, from the loop top (high) vs a normal jump (low)
 let flatLand = null;
-{ const m = quiet(G.newMadness(1)); m.p.s = 20; m.p.v = 120;
+{ const m = quiet(G.newMadness(1)); m.p.s = flat; m.p.lastS = flat; m.p.v = 150;
   ride(m, 4, mm => ({ jump: mm.time < 0.01 }), mm => { const l = mm.time > 0.1 && mm.p.on; if (l) flatLand = mm.p.s; return l; }); }
 const stompTest = (size, fromLoop) => {
   const m = quiet(G.newMadness(1));
   let target;
-  if (fromLoop) { m.p.s = tops[1] - 600; m.p.v = 245; target = landBack.s; }
-  else { m.p.s = 20; m.p.v = 120; target = flatLand; }                 // a normal jump on the flat
+  if (fromLoop) { m.p.s = tops[1] - 600; m.p.v = 290; target = landBack.s; }
+  else { m.p.s = flat; m.p.v = 150; target = flatLand; }                 // a normal jump
+  m.p.lastS = m.p.s;
   m.foes.push({ id: 99, size, s: target, v: 0, t: 0 });
   let jumped = false;
   for (let k = 0; k < 120 * 8 && !m.p.dead; k++) {
@@ -90,43 +104,48 @@ const stompTest = (size, fromLoop) => {
   ok(c.killed && !c.dead && c.after, 'a big monster car is smashed by dropping on it from a loop top, and you ride on');
   ok(!d.killed && d.dead === 'big', 'a big one can\'t be jumped onto from a normal jump'); }
 
-// jumping over: a small one right ahead, jump in time = clear; big = hit
+// a monster car coming at you: jump the small one in time = clear; a big one = hit
 const overTest = size => {
-  const m = quiet(G.newMadness(1)); m.p.s = 200; m.p.v = 200;
-  m.foes.push({ id: 98, size, s: 200 + 100, v: 0, t: 0 });
+  const m = quiet(G.newMadness(1)); m.p.s = flat; m.p.lastS = flat; m.p.v = 300;
+  m.foes.push({ id: 98, size, s: flat + 400, v: MAD.foes[size].v, t: 0, dir: -1 });
   let jumped = false;
-  for (let k = 0; k < 120 * 3 && !m.p.dead; k++) {
-    m.foes.forEach(f => { f.v = 0; });
-    const jump = !jumped && m.p.on && m.foes[0] && m.foes[0].s - m.p.s < 100; if (jump) jumped = true;
-    G.madStep(m, { lean: 0, jump, brake: false }, STEP); m.events.length = 0;
-  }
+  ride(m, 4, mm => { const f = mm.foes[0], j = !jumped && mm.p.on && f && G.madDiff(mm.T, f.s, mm.p.s) < 170; if (j) jumped = true; return { jump: j }; });
   return m.p.dead;
 };
-ok(!overTest('small'), 'a small monster car can be jumped over');
-// a small one catching up from behind: ride on and it runs into you; jump as it reaches you and it passes under
+ok(!overTest('small'), 'a small monster car coming at you can be jumped over');
+ok(overTest('big') === 'big', 'a big monster car can\'t be jumped over');
+// a chaser catching you from behind while you're slow: it runs into you; jump as it reaches you and it passes under
 const behindTest = hop => {
-  const m = quiet(G.newMadness(1)); m.p.s = 3700; m.p.lastS = 3700; m.p.v = 250;  // on the big flat left turn
-  m.foes.push({ id: 96, size: 'small', s: 3700 - 160, v: 330, t: 0, dir: 1 });
+  const m = quiet(G.newMadness(1)); m.p.s = flat + 200; m.p.lastS = m.p.s; m.p.v = 60;
+  m.foes.push({ id: 96, size: 'small', s: m.p.s - 160, v: 230, t: 0, dir: 1 });
   let jumped = false;
-  ride(m, 4, mm => { const f = mm.foes[0], j = hop && !jumped && f && G.madWrap(mm.T, mm.p.s - f.s) < 75; if (j) jumped = true; return { jump: j }; });
-  return { dead: m.p.dead, ahead: m.foes[0] && G.madWrap(m.T, m.foes[0].s - m.p.s) < 3000 };
+  ride(m, 3, mm => { const f = mm.foes[0], j = hop && !jumped && f && G.madDiff(mm.T, mm.p.s, f.s) < 75; if (j) jumped = true; return { jump: j, brake: mm.p.on && mm.p.v > 60 }; });
+  return { dead: m.p.dead, ahead: m.foes[0] && G.madDiff(m.T, m.foes[0].s, m.p.s) > 0 };
 };
 { const a = behindTest(false), b = behindTest(true);
-  ok(a.dead === 'small', 'a small monster car catching up from behind runs into you');
-  ok(!b.dead && b.ahead, 'jump as it reaches you and it passes underneath, then drives on ahead'); }
-ok(overTest('big') === 'big', 'a big monster car can\'t be jumped over');
-{ const m = quiet(G.newMadness(1)); m.p.s = 200; m.p.v = 0;
-  m.foes.push({ id: 97, size: 'small', s: 260, v: 0, t: 0 });
+  ok(a.dead === 'small', 'you\'re faster, but slow down and a monster car chasing you catches you');
+  ok(!b.dead && b.ahead, 'jump as it reaches you and it passes underneath'); }
+ok(MAD.foes.small.v < MAD.cruise && MAD.foes.big.v < MAD.cruise, 'you are faster than the monster cars');
+{ const m = quiet(G.newMadness(1)); m.p.s = flat; m.p.lastS = flat; m.p.v = 0;
+  m.foes.push({ id: 97, size: 'small', s: flat + 60, v: 0, t: 0 });
   ride(m, 2, {}); ok(m.p.dead === 'small', 'running into a monster car on the track: you lose'); }
 
-// a hop on a bend comes back down on the bend (the car keeps turning as the track did)
-{ const m = quiet(G.newMadness(1)); m.p.s = 1700 * MAD.scale + 600; m.p.v = 240; let jumped = false, landed = false;
+// a hop on a bend comes back down on the bend (the car turns with the track under it)
+{ const m = quiet(G.newMadness(1)); m.p.s = bend; m.p.lastS = bend; m.p.v = 290; let jumped = false, landed = false;
   ride(m, 4, mm => { const j = !jumped && mm.p.on; if (j) jumped = true; return { jump: j }; }, mm => { landed = jumped && mm.p.on && mm.time > 0.2; return landed; });
-  ok(landed && !m.p.dead, `a jump on a bend lands back on the track (${m.p.dead || 'landed'})`); }
-// leaning hard off a jump on a big turn: you miss the track and fall to the ground
-{ const m = quiet(G.newMadness(1)); m.p.s = 1700 * MAD.scale + 600; m.p.v = 240; let jumped = false;
+  ok(landed && !m.p.dead && Math.abs(G.madDiff(m.T, m.p.s, bend)) < 900, `a jump on a bend lands back on the same strand (${m.p.dead || 'landed'})`); }
+// jump and lean across: land on another strand of the braid (beside or below)
+{ let tried = 0, across = 0;
+  for (const sp of spots.filter((p, i) => i % 7 === 0)) for (const lean of [-1, 1]) {
+    const m = quiet(G.newMadness(1)); m.p.s = sp.s; m.p.lastS = sp.s; m.p.v = 280; let jumped = false;
+    ride(m, 5, mm => { const j = !jumped && mm.p.on; if (j) jumped = true; return { jump: j, lean: !mm.p.on && mm.time < 0.4 ? lean : 0 }; }, mm => jumped && mm.p.on && mm.time > 0.2);   // a short lean, then let go
+    tried++; if (m.p.on && !m.p.dead && Math.abs(G.madDiff(m.T, m.p.s, sp.s)) > 600) across++;
+  }
+  ok(across >= tried * 0.3, `jump, lean briefly and let go: you can land on another strand of the braid (${across} of ${tried} tries from all round the circuit)`); }
+// leaning out off the outside of the braid: nothing there, you fall
+{ const m = quiet(G.newMadness(1)); m.p.s = outer; m.p.lastS = outer; m.p.v = 280; let jumped = false;
   ride(m, 8, mm => { const j = !jumped && mm.p.on; if (j) jumped = true; return { jump: j, lean: mm.p.on ? 0 : 1 }; });
-  ok(m.p.dead === 'fell', `jumping off a bend and steering away: you fall and lose (${m.p.dead})`); }
+  ok(m.p.dead === 'fell', `jumping off the outside of the braid: you fall and lose (${m.p.dead})`); }
 
 // monster cars chase you and the same inputs replay the same run
 const play = seed => { const m = G.newMadness(seed); let k = 0;

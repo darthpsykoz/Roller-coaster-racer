@@ -178,37 +178,44 @@ wrapper that shows that file offline.
   `buildMadWorld`, `syncMadScene`, `madCamera`, `drawMadHud`; version label `MAD_VERSION`, bump it
   with each change): one giant closed circuit (`madTrack`, built once, `MAD_TRACK`), no finish, survive
   for points (1 per second, 100 per small and 300 per big monster car smashed; best in
-  `rollercoasterracer.madness.best`). The circuit is a figure-8: straight 1 with two vertical loops
-  (`madLoop`: the top is right above the track it starts from, then the loop moves a car's width
-  sideways on the way down, so a jump at the top drops you on the track below), a 270° left turn, a
-  bridge over the crossing, a 630° right spiral; frames are computed per section (one twist over the
-  whole figure-8 left the track rolled everywhere), and straight 1 with its loops gets exact upright /
-  loop-centre frames. **Physics:** gravity along the track (`MAD.g` = maze gravity), a motor up to
-  `MAD.cruise` that only pushes on the flat (gravity rules the loops: too slow at a loop top and the
-  track lets go when it would have to pull, `MAD.stick`, using the curvature `kn`), light drag.
-  Hold Brake: brake, then drive backwards (`reverse`, `reverseMax`). Jump (`jumpV`, straight up off
-  flat or banked track, off the rails' top elsewhere, so at a loop top it throws you down). In the
-  air: ballistic, ← → steer (`airLean`); over a track (within 30 sideways, below you, `madUnder`) the
-  car turns with its bends, so a hop on a bend lands on the bend, but you can lean away onto another
-  track or off it. Landing (`madLand`): onto the top of any rail within `landLat`, keeping the speed
+  `rollercoasterracer.madness.best`). **The circuit is a braid** (`MAD.braid`), packed into ~1300 × 1000:
+  3 laps round an oval ring on a hill, weaving round the ring's line 5 times (75 sideways, 70 up/down),
+  so everywhere another strand runs beside, over or under you within ~100 (the first figure-8 version
+  had long plain stretches where nothing could happen). Vertical loops (`madLoop`, R `loopR`) at 3 of the
+  braid's tops (nothing above them): the loop's top is right above where it starts, then it moves a
+  car's width outwards on the way down, so a jump at the top drops you on the track below. Frames:
+  upright and banked into turns everywhere (no rotation-minimising twist to build up round a closed
+  knot), exact loop-centre frames in loops (`la`, `lx`/`ly` carried through `resample`), no banking near
+  loops. **Physics:** gravity along the track (`MAD.g` = maze gravity), a motor up to `MAD.cruise` (300)
+  that only pushes on the flat, light drag. The wheels hold you on crests; only upside down / steep
+  (uz < 0.5) does the track let go when it would have to pull (`MAD.stick`, curvature `kn`): too slow at a
+  loop top and you fall off. Hold Brake: brake, then drive backwards (`reverse`, `reverseMax`). Jump
+  (`jumpV` 90, straight up off flat or banked track, off the rails' top elsewhere, so at a loop top it
+  throws you down). In the air: ballistic, ← → steer (`airLean`); over a track (within 40 sideways,
+  below you, `madUnder`) the car turns with its bends and, when you're not leaning, is pulled onto its
+  line (`airPull`): jump, lean briefly towards another strand, let go and you land on it; lean out over
+  nothing and you fall. Landing (`madLand`): onto the top of any rail within `landLat`, keeping the speed
   along it (either way); the car then faces that way (`p.dir`; `p.nose` = flying nose or tail first)
   and the motor drives you that way. Too hard (`crashImpact`) breaks the car; from below = bounce;
-  the ground (z < 0) = fell. **Monster cars** (`MAD.foes`) come up from behind the way you're going:
-  small ones faster than you (jump as one reaches you and it passes underneath, then it drives on ahead
-  and is dropped 2500 ahead), big ones (64 tall: can't be jumped) about your speed, closing in when
-  loops slow you; both are smashed only by landing on them falling fast enough (`stompV`, i.e. from a
-  loop top), any other touch loses; after a smash you're put back on the rails where it was, riding on
-  (no bounce). The first comes after 10 s, each starts 2200-3000 behind with an alert and a growl;
+  the ground (z < 0) = fell. **Monster cars** (`MAD.foes`) are slower than you (small 205+, big trucks
+  175+, a little faster over 3 minutes): 70% come round the circuit at you (head-on: jump the small
+  ones; trucks are 64 tall and can't be jumped, so jump across to another strand or smash them), the rest
+  chase you from behind and catch you when you slow down. Smashed only by landing on them falling fast
+  enough (vertical speed ≥ `stompV`: from a loop top or a higher strand), any other touch loses; after a
+  smash you're put back on the rails where it was, riding on. Removed once 1500 past you or 3200 behind.
+  The first comes after 10 s, each with an alert ("coming round at you" / "chasing you") and a growl;
   spawns get faster and bigger over 3 minutes (`spawnEvery` 12 → 5 s).
   HUD: kills, time, on rails / in the air / reversing, a map of the circuit with you and every monster
   car (trucks as squares, arrows for the way they go), a radar strip at the top (the track 3000 behind
   to 1500 ahead as a line, every monster car on it), and a bar for the nearest one within 1500 (how far,
-  behind/ahead, what to do). Phone: Jump (big
-  button), hold Brake (reads Reverse when going backwards), Lean buttons steer in the air.
-  `node tools/test-madness.js` must pass (closed circuit, clearance, loops, hands-off ride, brake →
+  coming at you / ahead / behind, what to do). Phone: Jump (big button), hold Brake (reads Reverse when
+  going backwards), Lean buttons steer in the air.
+  `node tools/test-madness.js` must pass (closed circuit, clearance, 3 loops, hands-off ride, brake →
   reverse, too slow at a loop top falls off, a loop-top jump lands backwards and the motor then drives
-  you round that way, stomps from a loop top vs a normal jump, jumping small ones (also from behind),
-  big ones can't be jumped, hops on bends land, leaning off a bend falls, determinism).
+  you round that way, stomps from a loop top vs a normal jump, head-on small ones can be jumped, trucks
+  can't, a chaser catches you when slow, you're faster than them, hops on bends land on the same strand,
+  a short lean lands you on another strand (≥ 30% of tries all round), leaning off the outside falls,
+  determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
