@@ -34,7 +34,7 @@ const pilot = (mm, diveAbove = 0) => {
   const sg = Math.sign(p.vel.x * q.tx2 + p.vel.y * q.ty2) || 1;
   const tx = q.x + q.tx2 * sg * 150, ty = q.y + q.ty2 * sg * 150;
   const err = angDiff(Math.atan2(ty - p.pos.y, tx - p.pos.x), heading(p.vel));
-  return { lean: clampN(err * 2.5, -1, 1), dive: diveAbove > 0 && p.pos.z - q.z > diveAbove && bd < 50 * 50 };
+  return { lean: clampN(err * 5, -1, 1), dive: diveAbove > 0 && p.pos.z - q.z > diveAbove && bd < 50 * 50 };
 };
 
 // the circuit
@@ -65,7 +65,7 @@ const loopDist = s => Math.min(...tops.map(t => Math.abs(G.madDiff(T0, s, t))));
 const spots = [];
 for (let s = 0; s < L0; s += 30) {
   if (loopDist(s) < 700) continue;
-  let fz = 0; for (let d = -100; d <= 300; d += 20) fz = Math.max(fz, Math.abs(G.madAt(T0, s + d).fz));
+  let fz = 0; for (let d = -700; d <= 700; d += 20) fz = Math.max(fz, Math.abs(G.madAt(T0, s + d).fz));   // flat both ways
   spots.push({ s, fz, z: G.madAt(T0, s).z });
 }
 const flat = spots.slice().sort((a, b) => a.fz - b.fz)[0].s;
@@ -143,8 +143,8 @@ const stompTest = (size, how) => {
   ok(!b.killed && b.dead === 'big', 'a truck can\'t be hopped: just jumping into it loses'); }
 
 // catching a small one up (they're slower): hop it as you reach it and it passes underneath
-{ const m = quiet(G.newMadness(1)); m.p.s = flat; m.p.lastS = flat; m.p.v = 300;
-  m.foes.push({ id: 98, size: 'small', s: flat + 300, v: MAD.foes.small.v, t: 0, dir: 1 });
+{ const m = quiet(G.newMadness(1)); m.p.s = flat; m.p.lastS = flat; m.p.v = MAD.cruise;
+  m.foes.push({ id: 98, size: 'small', s: flat + 150, v: MAD.foes.small.v, t: 0, dir: 1 });
   let jumped = false;
   ride(m, 6, mm => { const f = mm.foes[0], j = !jumped && mm.p.on && f && G.madDiff(mm.T, f.s, mm.p.s) < 22 + (mm.p.v - f.v) * 0.5; if (j) jumped = true;
     return { jump: j, ...pilot(mm), dive: jumped && !mm.p.on && mm.p.airT > 0.9 }; });
@@ -171,8 +171,9 @@ const stompTest = (size, how) => {
     const m = quiet(G.newMadness(1)); m.p.s = c.hs; m.p.lastS = c.hs; m.p.v = 150; let j1 = false, saw = false;
     m.foes.push({ id: 97, size: 'big', s: c.at, v: 0, t: 0, dir: 1 });
     ride(m, 14, mm => { mm.foes.forEach(f => { f.v = 0; }); const j = !j1 && mm.p.on; if (j) j1 = true; if (mm.p.diveAt) saw = true;
-      return { jump: j, ...(saw ? { lean: 0 } : pilot(mm)), dive: saw }; }, mm => mm.kills > 0 || (j1 && mm.p.on && mm.time > 0.3));
+      return { jump: j, ...(saw ? { lean: mm.p.lean } : pilot(mm)), dive: saw }; }, mm => mm.kills > 0 || (j1 && mm.p.on && mm.time > 0.3));   // dive, holding the lean you have
     if (saw) { shown++; if (m.kills === 1 && !m.p.dead) kills++; }
+    if (process.env.DBG && saw) console.log('    dive', c.hs, c.at, 'kills', m.kills, 'dead', m.p.dead, 'on', m.p.on);
   }
   ok(shown >= 3 && kills === shown, `DIVE NOW shows over a truck below (${shown} of ${cands.length} spots) and diving then smashes it (${kills} of ${shown})`); }
 

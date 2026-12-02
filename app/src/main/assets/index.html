@@ -2208,27 +2208,29 @@ function huntPartHit(run, pt, c) {
    ===================================================================== */
 const MAD = {
   g: GRAVITY,                      // 70 units/s², the maze's gravity
-  cruise: 300, motor: 50,          // the motor pushes up to this speed, this hard (units/s, units/s²)
+  cruise: 450, motor: 100,         // the motor pushes up to this speed, this hard (units/s, units/s²)
   brake: 220,                      // braking (once stopped, the car turns round)
   drag: 0.00015,                   // air drag: a = −drag · v · |v|
   jumpV: 70, jumpCd: 0.6,          // jump: speed off the track; cooldown
   // in the air a glider opens: you sink slowly (sink), ← → turn (turn, rad/s), hold ↑ to dive (dive,
   // pulled down at diveAcc); flying speed eases to speed (diving: diveSpeed); updrafts lift you (lift)
-  glide: { sink: 42, speed: 230, diveSpeed: 190, hRate: 55, turn: 1.4, dive: 180, diveAcc: 240, lift: 85, vzRate: 150, ceiling: 1100 },
+  glide: { sink: 50, speed: 420, diveSpeed: 370, hRate: 80, turn: 1.4, dive: 200, diveAcc: 280, lift: 95, vzRate: 160, ceiling: 1100 },
   landLat: 30, landBand: 3.5,      // landing: within this of the track's middle sideways (generous), and of the surface
   crashImpact: 420,                // landing harder than this (units/s into the track) breaks the car
   stick: -8,                       // the track lets go when it would have to pull (a little slack for rounding)
   carLen: 24,
   foes: {
-    small: { len: 26, h: 16, stompV: 90, pts: 100, v: 205 },    // drop onto it from ~40 above; a hop (22 high) clears it
-    big: { len: 32, h: 44, stompV: 95, pts: 300, v: 175 },      // too tall to hop; drop onto it from ~50 above its top
+    small: { len: 26, h: 16, stompV: 90, pts: 100, v: 300 },    // drop onto it from ~40 above; a hop (22 high) clears it
+    big: { len: 32, h: 44, stompV: 95, pts: 300, v: 260 },      // too tall to hop; drop onto it from ~50 above its top
   },
   foesMax: 10,                     // monster cars on the circuit: 3 at the start, one more every 30 s
   // the circuit: 3 laps round an oval ring (R, oval), weaving round it 5 times (rh sideways, rv up and
   // down) on a hill; vertical loops at the braid's tops (which of the q tops, radius)
-  braid: { p: 3, q: 5, R: 520, oval: 0.16, rh: 75, rv: 70, z: 330, hill: 150, hill2: 70, loops: [0, 2, 4], loopR: 105 },
+  ring: { R: 1650, w3: 0.14, w5: 0.06, z: 45,                               // the circuit: a wavy ring...
+          cliffs: [{ at: 0.1, h: 330 }, { at: 0.35, h: 430 }, { at: 0.6, h: 380 }, { at: 0.85, h: 480 }],   // ...with cliffs (where, how high)
+          climb: 1100, drop: 420, loops: [0.22, 0.47, 0.72], loopR: 130 },      // ramp and drop lengths; loops on the flat
   // updrafts: one over the middle of the ring, four round the outside (radius, how far out)
-  drafts: { mid: 170, out: 4, outR: 150, outGap: 280 },
+  drafts: { mid: 220, r: 170, inside: 330 },
 };
 
 // The circuit: a figure of eight (a bridge crossing over the first straight), with vertical
@@ -2257,18 +2259,27 @@ function madLoop(pts, k, side, R, Wd = 34, rec = 260) {
   return [...pts.slice(0, k), { ...pts[k], la: 0, lx: th.x, ly: th.y }, ...loop, ...after];
 }
 function madTrack() {
-  // A braid: B.p laps round an oval ring with a hill, the track weaving round the ring's line
-  // (B.q times round in all) so its strands run beside, over and under each other all the way
-  const B = MAD.braid, N = 9000, pts = [];
+  // One wide wavy ring that never passes over or beside itself (the braid had strands stacked over each
+  // other, which made the monster cars hard to reach), with cliffs: a long ramp up to a crest, then a
+  // steep drop; vertical loops on the flat stretches between
+  const B = MAD.ring, N = 9000, pts = [];
   for (let i = 0; i < N; i++) {
-    const t = 2 * Math.PI * i / N, th = B.p * t, qt = B.q * t;
-    const r = B.R * (1 + B.oval * Math.cos(2 * th)) + B.rh * Math.cos(qt);
-    pts.push({ x: r * Math.cos(th), y: r * Math.sin(th), z: B.z + B.hill * Math.sin(th) + B.hill2 * Math.sin(2 * th + 1) + B.rv * Math.sin(qt), so: i });
+    const t = 2 * Math.PI * i / N, r = B.R * (1 + B.w3 * Math.cos(3 * t) + B.w5 * Math.sin(5 * t + 1));
+    pts.push({ x: r * Math.cos(t), y: r * Math.sin(t), z: B.z, so: i });
   }
-  // vertical loops where a strand is at the top of the braid (nothing above), drifting outwards
-  // (of the braid's q tops, the ones lowest on the hills: you reach them fast enough to get round)
-  const tops = Array.from({ length: B.q }, (_, k) => Math.round(N * (Math.PI / 2 + 2 * Math.PI * k) / B.q / (2 * Math.PI)));
-  const sites = tops.sort((a, b) => pts[a].z - pts[b].z).slice(0, B.loops.length).sort((a, b) => b - a);
+  const cum0 = [0];
+  for (let i = 1; i < N; i++) cum0.push(cum0[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const L0 = cum0[N - 1] + Math.hypot(pts[0].x - pts[N - 1].x, pts[0].y - pts[N - 1].y);
+  for (const c of B.cliffs) {                                                  // ramp up (eases into a crest), steep drop
+    const top = c.at * L0;
+    pts.forEach((p, i) => {
+      let d = cum0[i] - top; if (d > L0 / 2) d -= L0; if (d < -L0 / 2) d += L0;
+      if (d > -B.climb && d <= 0) p.z += c.h * (1 - Math.cos(Math.PI * (1 + d / B.climb))) / 2;
+      else if (d > 0 && d < B.drop) p.z += c.h * (1 + Math.cos(Math.PI * d / B.drop)) / 2;
+    });
+  }
+  // vertical loops on flat stretches, moving outwards on the way down
+  const sites = B.loops.map(f => cum0.findIndex(c => c >= f * L0)).sort((a, b) => b - a);
   let out = pts;
   for (const k of sites) {
     const P = out[k], th = V.norm(V.sub(out[k + 1], out[k - 1])), lat = V.norm(V.cross(th, UP));
@@ -2330,12 +2341,21 @@ function madTrack() {
   const grid = new Map(), G = 40;
   rp.forEach((p, i) => { const k = `${Math.floor(p.x / G)},${Math.floor(p.y / G)},${Math.floor(p.z / G)}`; (grid.get(k) || grid.set(k, []).get(k)).push(i); });
   // updraft columns (where you can glide up): the ring's middle and round the outside
-  const D = MAD.drafts, drafts = [{ x: 0, y: 0, r: D.mid }];
-  for (let k = 0; k < D.out; k++) {
-    const a = Math.PI / 4 + k * Math.PI * 2 / D.out, rr = B.R * (1 + B.oval * Math.cos(2 * a)) + B.rh + D.outGap;
-    drafts.push({ x: rr * Math.cos(a), y: rr * Math.sin(a), r: D.outR });
+  // updrafts: one over the middle, and one just inside the foot of each cliff's drop (glide off the top,
+  // turn into it and climb)
+  const D = MAD.drafts, drafts = [{ x: 0, y: 0, r: D.mid }], Lr = cum[n - 1], crests = [];
+  for (let i = 0; i < m; i += 5) {                                            // the cliff tops: highest for 600 either way
+    const z = rp[i].z;
+    if (z < B.z + 150 || rp[i].la !== undefined) continue;
+    let top = true;
+    for (let j = -200; j <= 200 && top; j += 5) if (j && rp[(i + j + m) % m].z > z) top = false;
+    if (top && !crests.some(c => Math.abs(c - cum[i]) < 1000)) crests.push(cum[i]);
   }
-  return { edge, L: edge.length, grid, G, grid2, drafts };
+  for (const c of crests) {
+    const q = pointAt(edge, (c + B.drop) % Lr), r = Math.hypot(q.x, q.y);
+    drafts.push({ x: q.x * (1 - D.inside / r), y: q.y * (1 - D.inside / r), r: D.r });
+  }
+  return { edge, L: edge.length, grid, G, grid2, drafts, crests };
 }
 // How much an updraft lifts you here (0 outside, 1 in the middle of one), below its ceiling
 function madDraft(T, pos) {
@@ -2360,42 +2380,30 @@ function madAirMove(T, pos, v, lean, dive, dt) {
   v.x = hx * nh; v.y = hy * nh;
   pos.x += v.x * dt; pos.y += v.y * dt; pos.z += v.z * dt;
 }
-// A monster car you'd come down on if you dived now (for the HUD's 'DIVE NOW' and its marker): the
-// dive's own path (pulled down at diveAcc up to dive speed, flying speed easing to diveSpeed) must
-// reach its top near it, fast enough, with no other track to land on first
+// A monster car you'd come down on if you dived now (for the HUD's 'DIVE NOW' and its marker): flies
+// the dive ahead (keeping your current lean) and keeps the monster car whose top it comes down on,
+// fast enough, before touching any other track
 function madDiveTarget(m) {
   const p = m.p;
   if (p.on) return null;
-  const Gl = MAD.glide, T = m.T, hs = Math.hypot(p.vel.x, p.vel.y) || 1, ux = p.vel.x / hs, uy = p.vel.y / hs, u = -p.vel.z;
-  const down = t => { const t1 = Math.max(0, (Gl.dive - u) / Gl.diveAcc); return t <= t1 ? u * t + Gl.diveAcc * t * t / 2 : u * t1 + Gl.diveAcc * t1 * t1 / 2 + Gl.dive * (t - t1); };
-  const speedAt = t => Math.min(Gl.dive, u + Gl.diveAcc * t);
-  const goAt = t => { const sp = hs + clamp(Gl.diveSpeed - hs, -Gl.hRate * t, Gl.hRate * t); return (hs + sp) / 2 * t; };
-  let best = null;
-  for (const f of m.foes) {
-    const fd = MAD.foes[f.size];
-    let t = 0;
-    for (let it = 0; it < 4; it++) {                                   // when we'd get down to its top, where it is then
-      const q = madAt(T, f.s + f.dir * f.v * t), dz = p.pos.z - (q.z + fd.h);
-      if (dz < 15 || q.uz < 0.85) { t = -1; break; }
-      let lo = 0, hi = 6; for (let k = 0; k < 30; k++) { const mid = (lo + hi) / 2; if (down(mid) < dz) lo = mid; else hi = mid; }
-      t = hi;
+  const T = m.T, near = m.foes.filter(f => { const q = madAt(T, f.s); return Math.hypot(q.x - p.pos.x, q.y - p.pos.y) < 1600 && q.z < p.pos.z; });
+  if (!near.length) return null;
+  const pos = { ...p.pos }, v = { ...p.vel }, dt = 1 / 60;
+  for (let t = dt; t < 4 && pos.z > 0; t += dt) {
+    const z0 = pos.z;
+    madAirMove(T, pos, v, p.lean, true, dt);
+    for (const f of near) {
+      const fd = MAD.foes[f.size], q = madAt(T, f.s + f.dir * f.v * t), top = q.z + fd.h;
+      if (z0 >= top && pos.z < top && q.uz > 0.85 && -v.z >= fd.stompV && Math.hypot(pos.x - q.x, pos.y - q.y) < 22) return { id: f.id, size: f.size, t };
     }
-    if (t < 0) continue;
-    const q = madAt(T, f.s + f.dir * f.v * t), go = goAt(t);
-    const d = Math.hypot(p.pos.x + ux * go - q.x, p.pos.y + uy * go - q.y);
-    if (speedAt(t) < fd.stompV || d > 30 || (best && d >= best.d)) continue;
-    let clear = true;                                                  // no other track to come down on first
-    for (let k = 0.1; k < t - 0.12 && clear; k += 0.05) {
-      const px = p.pos.x + ux * goAt(k), py = p.pos.y + uy * goAt(k), pz = p.pos.z - down(k);
-      const cx = Math.floor(px / T.G), cy = Math.floor(py / T.G), cz = Math.floor(pz / T.G);
-      for (let i = cx - 1; i <= cx + 1 && clear; i++) for (let j = cy - 1; j <= cy + 1 && clear; j++) for (let l = cz - 1; l <= cz + 1 && clear; l++) {
-        const list = T.grid.get(`${i},${j},${l}`);
-        if (list) for (const idx of list) { const c = T.edge.pts[idx]; if (Math.abs(c.x - px) < MAD.landLat && Math.abs(c.y - py) < MAD.landLat && Math.abs(c.z - pz) < 12) { clear = false; break; } }
-      }
+    // any track we'd come down on first?
+    const cx = Math.floor(pos.x / T.G), cy = Math.floor(pos.y / T.G), cz = Math.floor(pos.z / T.G);
+    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) for (let l = cz - 1; l <= cz; l++) {
+      const list = T.grid.get(`${i},${j},${l}`);
+      if (list) for (const idx of list) { const c = T.edge.pts[idx]; if (c.uz > 0.2 && Math.abs(c.x - pos.x) < MAD.landLat && Math.abs(c.y - pos.y) < MAD.landLat && pos.z - c.z < 4 && pos.z - c.z > -6) return null; }
     }
-    if (clear) best = { id: f.id, d, size: f.size };
   }
-  return best;
+  return null;
 }
 const madWrap = (T, s) => ((s % T.L) + T.L) % T.L;
 const madDiff = (T, a, b) => { let d = madWrap(T, a - b); if (d > T.L / 2) d -= T.L; return d; };   // signed a − b round the circuit
@@ -2447,7 +2455,7 @@ function madStep(m, input, dt) {
     // the track can push you but not pull you: leave it if it would have to
     const N = p.v * p.v * madKn(T, p.s) + g * q2.uz;
     const jump = input.jump && p.jumpCd <= 0;
-    if ((N < MAD.stick && q2.uz < 0.5) || jump) {                    // wheels under the rails hold you on crests; in a loop, gravity wins
+    if ((N < MAD.stick && q2.uz < 0.2) || jump) {                    // wheels under the rails hold you on crests and steep drops; nearly upside down, gravity wins
       p.on = false; p.airT = 0; p.nose = 1; p.diveOk = false;          // the glider flies nose first; dive once Jump is let go
       p.pos = { x: q2.x + q2.ux * 0.5, y: q2.y + q2.uy * 0.5, z: q2.z + q2.uz * 0.5 };
       p.vel = { x: q2.fx * p.v, y: q2.fy * p.v, z: q2.fz * p.v };
@@ -5885,7 +5893,7 @@ function showHuntWin() {
    ROLLER MADNESS (browser side): one giant circuit, real gravity, jumps,
    monster cars chasing you. Core: MAD, madTrack, newMadness, madStep.
    ===================================================================== */
-const MAD_VERSION = 'Roller Madness test 8 (glider turns the right way)';         // shown on the start screen
+const MAD_VERSION = 'Roller Madness test 9 (wide ring with cliffs, 1.5x speed, 2x acceleration)';         // shown on the start screen
 const MAD_BEST_KEY = 'rollercoasterracer.madness.best';
 let mad = null, madWorld = null, madBest = loadRecord(MAD_BEST_KEY);
 

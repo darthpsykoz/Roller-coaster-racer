@@ -178,43 +178,43 @@ wrapper that shows that file offline.
   browser: `showMadReady`, `buildMadWorld`, `syncMadScene`, `madCamera`, `drawMadHud`; version label
   `MAD_VERSION`, bump it with each change): one giant closed circuit (`madTrack`, built once,
   `MAD_TRACK`), no finish, survive for points (1 per second, 100 per small and 300 per big monster car
-  smashed; best in `rollercoasterracer.madness.best`). **The circuit is a braid on big hills**
-  (`MAD.braid`), packed into ~1340 × 1030: 3 laps round an oval ring, weaving round the ring's line 5
-  times (75 sideways, 70 up/down), so everywhere another strand runs beside, over or under you within
-  ~100; hills (`hill` 150 + `hill2` 70 round the ring) put the track between ~60 and ~540 so there are
-  high points to glide from (the first figure-8 version had long plain stretches where nothing could
-  happen). Vertical loops (`madLoop`, R `loopR`) at the 3 braid tops lowest on the hills (nothing above
-  them; low enough that the motor's speed gets you round): the loop's top is right above where it starts,
-  then it moves 64 outwards on the way down, so a drop from the top lands on the track below. Frames:
-  upright and banked into turns everywhere (no rotation-minimising twist to build up round a closed
-  knot), exact loop-centre frames in loops (`la`, `lx`/`ly` carried through `resample`), no banking near
-  loops. **Updrafts** (`T.drafts`, `MAD.drafts`): a column over the ring's middle and four round the
-  outside, shown as see-through blue columns with rings and sparkles drifting up, and as blue circles on
-  the map. **Physics on the rails:** gravity along the track (`MAD.g` = maze gravity), a motor up to
-  `MAD.cruise` (300) that only pushes on the flat, light drag. The wheels hold you on crests; only upside
-  down / steep (uz < 0.5) does the track let go when it would have to pull (`MAD.stick`, curvature `kn`):
+  smashed; best in `rollercoasterracer.madness.best`). **The circuit is one wide wavy ring with cliffs**
+  (`MAD.ring`, ~3500 across, ~14600 long): it never passes over or beside itself (an earlier braid had
+  strands stacked over each other, which made the monster cars hard to reach once the glider came in).
+  Four cliffs (`cliffs`: where round the ring, how high, 330-480): a long ramp (`climb` 1100) easing into
+  a crest, then a steep drop (`drop` 420, up to ~60°) back to the ground: jump at the top and glide.
+  Three vertical loops (`madLoop`, R `loopR` 130) on the flat stretches: the loop's top is right above
+  where it starts, then it moves 64 outwards on the way down, so a drop from the top lands on the track
+  below. Frames: upright and banked into turns, exact loop-centre frames in loops (`la`, `lx`/`ly`
+  carried through `resample`), no banking near loops. **Updrafts** (`T.drafts`, `MAD.drafts`): one over
+  the ring's middle and one just inside the foot of each cliff's drop (`T.crests` are the cliff tops),
+  shown as see-through blue columns with rings and sparkles drifting up, and as blue circles on the map.
+  **Physics on the rails:** gravity along the track (`MAD.g` = maze gravity), a motor up to
+  `MAD.cruise` (450; `motor` 100: the user asked for 1.5× the speed and 2× the acceleration) that only
+  pushes on the flat, light drag. The wheels hold you on crests and steep drops; only nearly upside down
+  (uz < 0.2) does the track let go when it would have to pull (`MAD.stick`, curvature `kn`):
   too slow at a loop top and you fall off. Hold Brake: brake; once stopped the car turns round (`p.dir`
   flips, event 'turn') and the motor drives you off that way, which is now forward. Jump (`jumpV` 70,
   straight up off flat or banked track, off the rails' top elsewhere, so at a loop top it throws you
   down). **In the air a hang-glider opens** (`MAD.glide`, `madAirMove`; the user asked for gliding after
-  pure ballistic flights felt bad): after the jump's rise you sink slowly (`sink` 42) at a steady flying
-  speed (`speed` 230); ← → turn the glider (`turn` 1.4 rad/s, the car banks); hold ↑ / Space / the Jump
-  button to dive (`dive` 180 down, pulled at `diveAcc`, flying speed easing to `diveSpeed` 190: steep);
+  pure ballistic flights felt bad): after the jump's rise you sink slowly (`sink` 50) at a steady flying
+  speed (`speed` 420, close to your speed on the rails so a monster car you hopped stays behind); ← → turn the glider (`turn` 1.4 rad/s, the car banks); hold ↑ / Space / the Jump
+  button to dive (`dive` 200 down, pulled at `diveAcc`, flying speed easing to `diveSpeed` 370);
   the dive only starts once Jump has been let go after take-off (`p.diveOk`); an updraft lifts you
   (`lift`, up to `ceiling`). Landing (`madLand`): onto the top of any upright rail within `landLat` 30
   of the track's middle (generous; never onto rails facing down or sideways), keeping the speed along it
   (either way); the car then faces that way (`p.dir`) and the motor drives you that way. Too hard
   (`crashImpact`) breaks the car; from below = bounce; the ground (z < 0) = fell. **Monster cars**
   (`MAD.foes`) are a standing population that drives round the circuit all the time, all the same way
-  (forward), slower than you (small 205+, big trucks 175+, a little faster over 3 minutes): 3 from the
+  (forward), slower than you (small 300+, big trucks 260+, a little faster over 3 minutes): 3 from the
   start (placed ≥ 1200 from you), one more every 30 s up to `foesMax` 10, a smashed one replaced 4 s
   later, never removed otherwise, so the map always shows them all. You catch them up: hop the small
   ones (16 tall); trucks are 44 tall and can't be hopped: glide over them and dive on them. Smashed only
   by coming down on them falling fast enough (vertical speed ≥ `stompV`: small 90, big 95, i.e. a dive),
   which counts as wide as a landing; any other touch loses; after a smash you're put back on the rails
   where it was, riding on. **DIVE NOW:** every 6 steps in the air the core checks whether a dive now
-  would come down on one (`madDiveTarget`: the dive's own path reaches its top near it, fast enough,
-  with no other track to land on first; `p.diveAt`): the HUD shows a big green DIVE NOW and that monster
+  would come down on one (`madDiveTarget` flies the dive ahead, keeping your current lean: it reaches
+  a monster car's top near it, fast enough, before touching any other track; `p.diveAt`): the HUD shows a big green DIVE NOW and that monster
   car's marker turns green. Each new monster car comes with an alert and a growl. Every monster car has
   a marker over it that shows through everything and keeps its size on screen (red; dark red for trucks;
   green for DIVE NOW; hidden when it's right next to you). Camera: chase view, higher and further back
@@ -225,8 +225,8 @@ wrapper that shows that file offline.
   for the nearest one within 1500 (how far, coming at you (brake to turn round) / ahead / behind, what to
   do). Phone: Jump (big button; reads Dive in the air, hold it to dive), hold Brake (stop and turn round),
   Lean buttons turn the glider.
-  `node tools/test-madness.js` must pass (closed circuit, clearance, never underground, big hills,
-  updrafts, 3 loops, hands-off ride, brake → stop → turn round → drive off, too slow at a loop top falls
+  `node tools/test-madness.js` must pass (closed circuit, clearance, never underground, big hills /
+  cliffs, updrafts, 3 loops, hands-off ride, brake → stop → turn round → drive off, too slow at a loop top falls
   off; the glider sinks slowly, dives, no dive while still holding Jump from take-off, turns, an updraft
   lifts you, the ground ends the run, a glide from each big hill lands on track; a loop-top jump and dive
   lands backwards and the motor then drives you round that way; diving from a loop top smashes small
