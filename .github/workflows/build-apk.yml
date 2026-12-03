@@ -46,6 +46,11 @@ jobs:
           echo "Project found in: $dir"
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
+      # main is the release: switch the game's testing options off (other branches keep them)
+      - name: Release settings on main
+        if: github.ref == 'refs/heads/main'
+        run: sed -i 's/^const TEST_BUILD = true;/const TEST_BUILD = false;/' "${{ steps.find.outputs.dir }}/app/src/main/assets/index.html" && grep -n '^const TEST_BUILD' "${{ steps.find.outputs.dir }}/app/src/main/assets/index.html"
+
       - name: Set up Java 17
         uses: actions/setup-java@v5
         with:

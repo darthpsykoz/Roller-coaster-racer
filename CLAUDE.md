@@ -428,6 +428,14 @@ wrapper that shows that file offline.
   traffic at every ride start. Same inputs must give identical results, so records
   are comparable. Do not use Math.random in simulation code (visual effects are fine).
 
+- **Test builds vs main (the user's rule):** side branches are test versions with every testing option; `main` is a
+  beta release with most options but not the free testing ones. One switch, `const TEST_BUILD = true;` in index.html
+  (keep that exact line): the workflows set it to false for main (`build-apk.yml` step "Release settings on main",
+  `pages.yml` on the published main page; previews keep true). With it off: Monster Hunt Practice has no Gun/Life
+  pickers and no "Start at: Boss"; picking a level gives the upgrades a campaign player would have by then
+  (`huntLevelUps`: Gun ⌈(L−1)/2⌉, Life ⌊(L−1)/2⌋). Levels stay pickable for testing. Put any new testing-only option
+  behind `TEST_BUILD`.
+
 ## Repository layout
 
 - `app/src/main/assets/index.html`: the game (single file, three.js r128 inlined).

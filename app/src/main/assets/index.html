@@ -5104,7 +5104,7 @@ function resetRun() {
   huntClear();
   huntLook.yaw = 0; huntLook.pitch = 0.06; huntLook.drag = null; huntLook.tip0 = null; huntLook.base.set(0, 0, 0);
   const camp = huntMode === 'campaign' && huntCamp();       // campaign: your upgrades, and every level starts with full health
-  run = huntLevel ? newHunt(randomSeed(), huntLevel, { ...(camp ? { gun: camp.gun, life: camp.life } : huntSave.practice), hard: !!huntSave.hard }) : newRun(randomSeed(), runStart);
+  run = huntLevel ? newHunt(randomSeed(), huntLevel, { ...(camp ? { gun: camp.gun, life: camp.life } : TEST_BUILD ? huntSave.practice : huntLevelUps(huntLevel)), hard: !!huntSave.hard }) : newRun(randomSeed(), runStart);
   runPress.jump = false;
   elapsed = 0; particles = []; cam.shake = 0;
   syncRunWorld();
@@ -5937,6 +5937,11 @@ function drawRunHud() {
 /* ----- Monster Hunt (browser side): models, aiming, effects, HUD, screens ----- */
 let huntLevel = null;                       // the Monster Hunt level being played (null in Coin Run)
 const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best times per level
+// Test build (side branches) or the main release: on main the workflows switch this line to false, which hides
+// the testing options (Monster Hunt Practice: Gun/Life picked by hand, start at the boss); practice on main
+// gives the upgrades a campaign player would have by that level
+const TEST_BUILD = true;
+const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 20 (campaign: levels unlock, full health each level; fewer monsters)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
@@ -6500,11 +6505,13 @@ function showHuntReady() {
       } else {
         const pr = huntSave.practice, lv = [0, 1, 2, 3, 4, 5, 6].map(n => [n, String(n)]);
         rows.push(seg('Level', HUNT.levels.map((z, i) => [i + 1, String(i + 1), !huntOpen(i + 1)]), huntLevel, k => { huntLevel = k; showHuntReady(); }, true));
-        rows.push(seg('Gun lvl', lv, pr.gun, k => { pr.gun = k; saveHunt(); showHuntReady(); }));
-        rows.push(seg('Life lvl', lv, pr.life, k => { pr.life = k; saveHunt(); showHuntReady(); }));
-        rows.push(seg('Start at', [[false, 'Monsters'], [true, 'Boss']], !!pr.bossNow, k => { pr.bossNow = k; saveHunt(); showHuntReady(); }));   // testing: straight to the boss fight
-        const z = HUNT.levels[huntLevel - 1], best = huntBest()[huntLevel];
-        rows.push(p(`${HUNT_ZONE_TITLE(z)}: ${HUNT.quota(huntLevel)} monsters, then the ${HUNT_NAME[HUNT_BOSS[z].name]}. ${huntMaxHearts(pr.life)} hearts, gun ×${(1 + HUNT.gunStep * pr.gun).toFixed(1)}.` + (best ? ` Best: ${best.toFixed(1)} s` : '')));
+        if (TEST_BUILD) {                                    // testing options (side branches only)
+          rows.push(seg('Gun lvl', lv, pr.gun, k => { pr.gun = k; saveHunt(); showHuntReady(); }));
+          rows.push(seg('Life lvl', lv, pr.life, k => { pr.life = k; saveHunt(); showHuntReady(); }));
+          rows.push(seg('Start at', [[false, 'Monsters'], [true, 'Boss']], !!pr.bossNow, k => { pr.bossNow = k; saveHunt(); showHuntReady(); }));   // straight to the boss fight
+        }
+        const z = HUNT.levels[huntLevel - 1], best = huntBest()[huntLevel], up = TEST_BUILD ? pr : huntLevelUps(huntLevel);
+        rows.push(p(`${HUNT_ZONE_TITLE(z)}: ${HUNT.quota(huntLevel)} monsters, then the ${HUNT_NAME[HUNT_BOSS[z].name]}. ${huntMaxHearts(up.life)} hearts, gun ×${(1 + HUNT.gunStep * up.gun).toFixed(1)}${TEST_BUILD ? '' : ' (the upgrades you\'d have by this level)'}.` + (best ? ` Best: ${best.toFixed(1)} s` : '')));
       }
       const ver = p(HUNT_VERSION); ver.style.opacity = '0.6';
       rows.push(ver);
@@ -6524,7 +6531,7 @@ function showHuntOver() {
 }
 function showHuntWin() {
   const H = run.hunt, L = H.level, next = L < HUNT.levels.length ? L + 1 : null;
-  const t = H.time, best = huntBest()[L], bossOnly = huntMode === 'practice' && huntSave.practice.bossNow, isBest = !bossOnly && (!best || t < best);   // boss-only test runs don't count
+  const t = H.time, best = huntBest()[L], bossOnly = TEST_BUILD && huntMode === 'practice' && huntSave.practice.bossNow, isBest = !bossOnly && (!best || t < best);   // boss-only test runs don't count
   if (isBest) huntBest()[L] = t;
   if (!bossOnly) huntSave.cleared = Math.max(huntSave.cleared, L);
   const beat = `You defeated the ${HUNT_NAME[HUNT_BOSS[H.zone].name]} in ${t.toFixed(1)} s with ${H.hearts} ${H.hearts === 1 ? 'heart' : 'hearts'} left.` + (bossOnly ? ' (Boss-only practice: not counted.)' : isBest ? ' That’s a new best!' : ` Best: ${best.toFixed(1)} s.`);

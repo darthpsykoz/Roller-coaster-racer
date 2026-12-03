@@ -41,6 +41,7 @@ jobs:
         run: |
           mkdir -p _site
           cp app/src/main/assets/index.html _site/index.html
+          sed -i 's/^const TEST_BUILD = true;/const TEST_BUILD = false;/' _site/index.html   # main is the release: testing options off (previews keep them)
           cp web/privacy.html _site/privacy.html          # privacy policy (linked from Google Play and the game)
           touch _site/.nojekyll
           # a preview of the game on every other branch
