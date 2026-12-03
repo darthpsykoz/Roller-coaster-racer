@@ -1897,14 +1897,27 @@ const HUNT = {
 };
 // Monsters by zone: walkers come down the track at you, flyers home in through the air
 // (wob = how much they weave). hp, speed v and size r grow a little with the level.
+// ---- The areas (the user: keep each area's look, monsters and music in one place, so every mode uses them and a
+// change here changes them everywhere). Monsters: walker, flyer; Blast Ride's spitter, brute and elite; the boss.
+// The models are MON[name] (browser side), the music MUSIC.THEMES[music] ----
+const AREAS = {
+  plains:    { name: 'Plains',    walker: 'raptor', flyer: 'ptero',    spitter: 'dilo',       brute: 'trike',    elite: 'quetzal',     boss: 'dino',        music: 'plains' },
+  cave:      { name: 'Cave',      walker: 'spider', flyer: 'bat',      spitter: 'widow',      brute: 'golem',    elite: 'bigbat',      boss: 'spiderqueen', music: 'cave' },
+  sea:       { name: 'Sea',       walker: 'crab',   flyer: 'flyfish',  spitter: 'puffer',     brute: 'turtle',   elite: 'manta',       boss: 'kraken',      music: 'sea' },
+  volcano:   { name: 'Volcano',   walker: 'imp',    flyer: 'firebird', spitter: 'salamander', brute: 'magma',    elite: 'phoenix',     boss: 'dragon',      music: 'volcano' },
+  mountains: { name: 'Mountains', walker: 'troll',  flyer: 'eagle',    spitter: 'shaman',     brute: 'bigtroll', elite: 'condor',      boss: 'bigfoot',     music: 'mountains' },
+  city:      { name: 'Sky City',  walker: 'robot',  flyer: 'drone',    spitter: 'turret',     brute: 'bigbot',   elite: 'gunship',     boss: 'mech',        music: 'city' },
+  space:     { name: 'Space',     walker: 'alien',  flyer: 'ufo',      spitter: 'spitalien',  brute: 'bigalien', elite: 'mothercraft', boss: 'mothership',  music: 'space' },
+};
+const AREA_ORDER = Object.keys(AREAS);
 const HUNT_FOES = {
-  plains:    [{ name: 'raptor', move: 'walk', hp: 1, v: 34, r: 9 },  { name: 'ptero', move: 'fly', hp: 1, v: 55, r: 8, wob: 0.3 }],
-  cave:      [{ name: 'spider', move: 'walk', hp: 3, v: 44, r: 9 }, { name: 'bat', move: 'fly', hp: 2, v: 70, r: 7, wob: 0.8 }],
-  sea:       [{ name: 'crab', move: 'walk', hp: 3, v: 42, r: 10 }, { name: 'flyfish', move: 'fly', hp: 2, v: 70, r: 8, wob: 0.5 }],
-  volcano:   [{ name: 'imp', move: 'walk', hp: 4, v: 55, r: 9 },   { name: 'firebird', move: 'fly', hp: 3, v: 85, r: 9, wob: 0.4 }],
-  mountains: [{ name: 'troll', move: 'walk', hp: 4, v: 46, r: 13 }, { name: 'eagle', move: 'fly', hp: 3, v: 100, r: 10, wob: 0.6 }],
-  city:      [{ name: 'robot', move: 'walk', hp: 5, v: 60, r: 11 }, { name: 'drone', move: 'fly', hp: 3, v: 100, r: 9, wob: 0.7 }],
-  space:     [{ name: 'alien', move: 'walk', hp: 5, v: 70, r: 11 }, { name: 'ufo', move: 'fly', hp: 4, v: 115, r: 11, wob: 0.9 }],
+  plains:    [{ name: AREAS.plains.walker, move: 'walk', hp: 1, v: 34, r: 9 },  { name: AREAS.plains.flyer, move: 'fly', hp: 1, v: 55, r: 8, wob: 0.3 }],
+  cave:      [{ name: AREAS.cave.walker, move: 'walk', hp: 3, v: 44, r: 9 }, { name: AREAS.cave.flyer, move: 'fly', hp: 2, v: 70, r: 7, wob: 0.8 }],
+  sea:       [{ name: AREAS.sea.walker, move: 'walk', hp: 3, v: 42, r: 10 }, { name: AREAS.sea.flyer, move: 'fly', hp: 2, v: 70, r: 8, wob: 0.5 }],
+  volcano:   [{ name: AREAS.volcano.walker, move: 'walk', hp: 4, v: 55, r: 9 },   { name: AREAS.volcano.flyer, move: 'fly', hp: 3, v: 85, r: 9, wob: 0.4 }],
+  mountains: [{ name: AREAS.mountains.walker, move: 'walk', hp: 4, v: 46, r: 13 }, { name: AREAS.mountains.flyer, move: 'fly', hp: 3, v: 100, r: 10, wob: 0.6 }],
+  city:      [{ name: AREAS.city.walker, move: 'walk', hp: 5, v: 60, r: 11 }, { name: AREAS.city.flyer, move: 'fly', hp: 3, v: 100, r: 9, wob: 0.7 }],
+  space:     [{ name: AREAS.space.walker, move: 'walk', hp: 5, v: 70, r: 11 }, { name: AREAS.space.flyer, move: 'fly', hp: 4, v: 115, r: 11, wob: 0.9 }],
 };
 // Bosses. Their body is armour (shots bounce off: 'clank'); only the weak point hurts, and it
 // only opens when you do the right thing. throws: [kind, weight]; every: seconds between throws;
@@ -1921,14 +1934,14 @@ const HUNT_FOES = {
 //   mothership  shoot its 3 shield pods in the order shown (wrong one: shields back + counter-attack),
 //               then the core opens; plasma: shoot; mines: leave (shot = they burst into plasma at you)
 const HUNT_BOSS = {
-  plains:    { name: 'dino', drop: 'boulder', hazEvery: 3, twist: 2, volley: 1, sway: 200, hp: 110, r: 48, throws: [['rock', 1]], every: 1.8, v: 150, bodyK: 0.8, weak: { f: 0.7, u: 0.62 }, weakR: 9 },
-  cave:      { name: 'spiderqueen', drop: 'stalactite', orbit: { w: 0.35, h: 45 }, hp: 50, r: 50, throws: [['web', 0.6], ['egg', 0.4]], every: 2.1, v: 165, bodyK: 0.8, weak: { f: 0.85, u: -0.15 }, weakR: 11 },
-  sea:       { name: 'kraken', drop: 'wave', hp: 60, r: 55, throws: [['water', 0.55], ['ink', 0.45]], every: 2.2, v: 175, bodyK: 0.75, weak: { f: 0.55, u: 0.78 }, weakR: 11,
+  plains:    { name: AREAS.plains.boss, drop: 'boulder', hazEvery: 3, twist: 2, volley: 1, sway: 200, hp: 110, r: 48, throws: [['rock', 1]], every: 1.8, v: 150, bodyK: 0.8, weak: { f: 0.7, u: 0.62 }, weakR: 9 },
+  cave:      { name: AREAS.cave.boss, drop: 'stalactite', orbit: { w: 0.35, h: 45 }, hp: 50, r: 50, throws: [['web', 0.6], ['egg', 0.4]], every: 2.1, v: 165, bodyK: 0.8, weak: { f: 0.85, u: -0.15 }, weakR: 11 },
+  sea:       { name: AREAS.sea.boss, drop: 'wave', hp: 60, r: 55, throws: [['water', 0.55], ['ink', 0.45]], every: 2.2, v: 175, bodyK: 0.75, weak: { f: 0.55, u: 0.78 }, weakR: 11,
                launchers: [{ f: 0.55, u: 0.78 }, { f: 0.35, r: -0.95, u: 0.55 }, { f: 0.35, r: 0.95, u: 0.55 }, { f: 0.4, r: -0.75, u: -0.45 }, { f: 0.4, r: 0.75, u: -0.45 }] },
-  volcano:   { name: 'dragon', drop: 'bomb', hp: 70, r: 55, throws: [['fireball', 0.6], ['lavabomb', 0.4]], every: 1.8, v: 190, bodyK: 0.75, weak: { f: 0.88, u: 0.3 }, weakR: 10, breath: 7 },
-  mountains: { name: 'bigfoot', drop: 'boulder', hp: 80, r: 58, throws: [['snowball', 1]], every: 2.0, v: 195, bodyK: 0.8, weak: { f: 0.9, u: 0.1 }, weakR: 12, ice: true },
-  city:      { name: 'mech', drop: 'girder', hp: 90, r: 58, throws: [['missile', 0.6], ['flare', 0.4]], every: 1.9, v: 210, bodyK: 0.65, weak: { f: 0.72, u: 0.15 }, weakR: 11, crane: true },
-  space:     { name: 'mothership', drop: 'meteor', hp: 100, r: 65, throws: [['plasma', 0.6], ['mine', 0.4]], every: 2.1, v: 225, bodyK: 0.55, weak: { f: 0.45, u: -0.4 }, weakR: 13, pods: true },
+  volcano:   { name: AREAS.volcano.boss, drop: 'bomb', hp: 70, r: 55, throws: [['fireball', 0.6], ['lavabomb', 0.4]], every: 1.8, v: 190, bodyK: 0.75, weak: { f: 0.88, u: 0.3 }, weakR: 10, breath: 7 },
+  mountains: { name: AREAS.mountains.boss, drop: 'boulder', hp: 80, r: 58, throws: [['snowball', 1]], every: 2.0, v: 195, bodyK: 0.8, weak: { f: 0.9, u: 0.1 }, weakR: 12, ice: true },
+  city:      { name: AREAS.city.boss, drop: 'girder', hp: 90, r: 58, throws: [['missile', 0.6], ['flare', 0.4]], every: 1.9, v: 210, bodyK: 0.65, weak: { f: 0.72, u: 0.15 }, weakR: 11, crane: true },
+  space:     { name: AREAS.space.boss, drop: 'meteor', hp: 100, r: 65, throws: [['plasma', 0.6], ['mine', 0.4]], every: 2.1, v: 225, bodyK: 0.55, weak: { f: 0.45, u: -0.4 }, weakR: 13, pods: true },
 };
 // What the bosses throw: shoot it (good), or leave it alone: those fly past you, and shooting one backfires
 const HUNT_THROWN = {
@@ -2438,7 +2451,7 @@ const MAD = {
   grid: { z: 45, climb: 750, drop: 380, loopR: 130, helixR: 230, helixTurns: 2, helixH: 360, hump: 300, humpH: 75, bridge: 110, bridgeW: 420 },
   // the levels (campaign) = the zones in order; each a bigger grid with more cliffs and loops, and more
   // monster cars (2 small + 1 big on level 1, one more each level)
-  zones: ['plains', 'cave', 'sea', 'volcano', 'mountains', 'city', 'space'],
+  zones: AREA_ORDER,
   levels: [
     // updrafts: plenty early on, fewer later; the last levels have obstacles to glide round instead
     // (kind, how many, radius, height or (asteroids) how high they float)
@@ -2987,7 +3000,7 @@ function madFoes(m, dt) {
    course is measured on the centre line (s), so every lane shares one ruler. Seeded and fixed-step.
    ===================================================================== */
 const RACE = {
-  maps: ['plains', 'cave', 'sea', 'volcano', 'mountains', 'city', 'space'],
+  maps: AREA_ORDER,
   len: [12000, 13000, 14000, 15000, 16000, 17000, 18000],  // the finish line, by map
   lanes: 4, gap: 55,                       // lanes side by side, this far apart
   base: 150, speedPts: 300, accel: 140,    // speed = base × log2(2 + points / speedPts); how fast it's reached
@@ -3482,7 +3495,7 @@ function raceStep(r, input, dt) {
    to clear the area. Kills give experience; each level up pauses for a pick of three upgrades (silver, gold, diamond)
    and one special power per run. ----- */
 const BLAST = {
-  zones: ['plains', 'cave', 'sea', 'volcano', 'mountains', 'city', 'space'],
+  zones: AREA_ORDER,
   plan: ['run', 'arena', 'run', 'arena', 'run', 'boss'],  // the stages of an area
   v: 210, brakeTo: 0.3, accel: 260, gap: 60, z: 30,        // riding speed; held brake slows you to this share; tracks this far apart
   jumpT: 0.7, jumpH: 30, jumpCool: 0.2,                    // a jump (clears blocks, chargers and spit); a jump across = a jump to the next track
@@ -7638,16 +7651,7 @@ const MON = (() => {
     alien: () => alien(), spitalien: () => alien(0xb07bff, 0x6a3fb8, 0x63d46a), bigalien: () => alien(0x3fb0a8, 0x2a6a6a, 0xff3b30, 1.5), ufo: () => ufo(), mothercraft: () => ufo(0x5a5a6a, 0xff8adf, 0xff3b30, 1.4),
   };
 })();
-// which monster is which in each area (the user: plains all dinosaurs, cave bats and spiders, mountains trolls, …)
-const MON_BY_ZONE = {
-  plains:    { walker: 'raptor',  flyer: 'ptero',    spitter: 'dilo',       brute: 'trike',    elite: 'quetzal' },
-  cave:      { walker: 'spider',  flyer: 'bat',      spitter: 'widow',      brute: 'golem',    elite: 'bigbat' },
-  sea:       { walker: 'crab',    flyer: 'flyfish',  spitter: 'puffer',     brute: 'turtle',   elite: 'manta' },
-  volcano:   { walker: 'imp',     flyer: 'firebird', spitter: 'salamander', brute: 'magma',    elite: 'phoenix' },
-  mountains: { walker: 'troll',   flyer: 'eagle',    spitter: 'shaman',     brute: 'bigtroll', elite: 'condor' },
-  city:      { walker: 'robot',   flyer: 'drone',    spitter: 'turret',     brute: 'bigbot',     elite: 'gunship' },
-  space:     { walker: 'alien',   flyer: 'ufo',      spitter: 'spitalien',  brute: 'bigalien', elite: 'mothercraft' },
-};
+const MON_BY_ZONE = AREAS;   // (the area registry holds each area's monsters)
 function huntGeometries() {
   if (HUNT_GEO) return HUNT_GEO;
   const S = (r, x, y, z, c, sx = 1, sy = 1, sz = 1) => paint(new THREE.SphereGeometry(r, 16, 12).scale(sx, sy, sz).translate(x, y, z), c);
@@ -8838,7 +8842,7 @@ function adaptResolution(now) {
 /* ----- Race (browser side): the course, the coasters, camera, HUD and screens ----- */
 const RACE_VERSION = 'Race test 6 (jump over a slower coaster, jump sideways to the next track; power boxes: rocket, crate, turbo)';
 const RACE_POWER = { rocket: ['🚀', 'Rocket'], crate: ['📦', 'Crate'], turbo: ['⚡', 'Turbo'] };
-const RACE_NAME = { plains: 'Plains', cave: 'Cave', sea: 'Sea', volcano: 'Volcano', mountains: 'Mountains', city: 'Sky City', space: 'Space' };
+const RACE_NAME = Object.fromEntries(AREA_ORDER.map(z => [z, AREAS[z].name]));   // area names, from the area registry
 let race = null, raceWorld = null, raceMap = 1;
 let raceSave = { best: {}, place: {} };                 // best time and best place per map
 try { Object.assign(raceSave, JSON.parse(localStorage.getItem('rollercoasterracer.race')) || {}); } catch (_) {}
@@ -9695,10 +9699,11 @@ function drawBlastHud() {
 // which music to play: the menus' theme, or the area's theme (more drums in arenas, Monster Hunt and boss fights)
 function musicTheme() {
   if (['title', 'settings', 'garage', 'menu', 'building'].includes(state)) return ['menu', 0];
-  if (mode === 'blast' && blast) { const k = BLAST.plan[blast.stage]; return [blast.zone, k === 'boss' ? 2 : k === 'arena' ? 1 : 0]; }
-  if (mode === 'race' && race) return [race.zone, 0];
-  if (mode === 'mad' && mad) return [mad.zone, 0];
-  if (mode === 'run' && run) return [run.p.piece.zone, run.hunt ? (run.hunt.boss ? 2 : 1) : 0];
+  const area = z => (AREAS[z] || AREAS.plains).music;   // each area's music, from the area registry
+  if (mode === 'blast' && blast) { const k = BLAST.plan[blast.stage]; return [area(blast.zone), k === 'boss' ? 2 : k === 'arena' ? 1 : 0]; }
+  if (mode === 'race' && race) return [area(race.zone), 0];
+  if (mode === 'mad' && mad) return [area(mad.zone), 0];
+  if (mode === 'run' && run) return [area(run.p.piece.zone), run.hunt ? (run.hunt.boss ? 2 : 1) : 0];
   return ['maze', 0];
 }
 // a soft darkening round the edges of the 3D view (drawn behind the HUD, so it never dims it)
