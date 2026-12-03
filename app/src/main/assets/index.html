@@ -332,7 +332,7 @@
   </div>
 
   <div class="keys blast-keys" aria-hidden="true">
-    <span><kbd>←</kbd> <kbd>→</kbd> jump across to the next track (steer when gliding)</span>
+    <span><kbd>←</kbd> <kbd>→</kbd> jump across to the next track</span>
     <span><kbd>↑</kbd> or <kbd>Space</kbd> jump</span>
     <span><kbd>↓</kbd> brake (hold)</span>
     <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> pick an upgrade</span>
@@ -3463,38 +3463,44 @@ function raceStep(r, input, dt) {
   });
 }
 
-/* ----- Blast Ride (the user's design): an auto-shooter on rails. You ride three tracks round a closed circuit while
-   ever more monsters come; your gun shoots them by itself. Your job: stay alive (jump, brake, jump across to another
-   track, glide over the cliffs). Kills give experience; each level up pauses for a pick of three upgrades (silver,
-   gold, diamond), and one special power per run. Survive `runT` seconds to clear an area. ----- */
+/* ----- Blast Ride (the user's design): an auto-shooter on rails. Your gun shoots by itself; you keep the coaster
+   alive. An area is a run of about a minute (tracks splitting and merging into 2-4 lines, turns and corkscrew twists,
+   walls you must jump across to dodge), a glide into an arena (a closed loop with monsters and winged elites waiting:
+   kill them all and an updraft lifts you on), another run and arena, a last run and the boss's arena: kill the boss
+   to clear the area. Kills give experience; each level up pauses for a pick of three upgrades (silver, gold, diamond)
+   and one special power per run. ----- */
 const BLAST = {
   zones: ['plains', 'cave', 'sea', 'volcano', 'mountains', 'city', 'space'],
-  len: 10800, lanes: 3, gap: 60, z: 20,                    // the circuit's length; three tracks this far apart; track height
-  v: 210, brakeTo: 0.3, accel: 260,                        // riding speed; held brake slows you to this share
-  jumpT: 0.7, jumpH: 30, jumpCool: 0.2, hopT: 0.5,         // a jump (clears chargers and spit); a jump across to the next track
-  runT: 600,                                               // survive this long to clear the area
+  plan: ['run', 'arena', 'run', 'arena', 'run', 'boss'],  // the stages of an area
+  v: 210, brakeTo: 0.3, accel: 260, gap: 60, z: 30,        // riding speed; held brake slows you to this share; tracks this far apart
+  jumpT: 0.7, jumpH: 30, jumpCool: 0.2,                    // a jump (clears blocks, chargers and spit); a jump across = a jump to the next track
+  runT: 60,                                                // a run lasts about this long
   hp: 100, inv: 0.7,                                       // health; unhurt this long after a hit
-  gun: { every: 0.5, range: 400, dmg: 1, v: 1600 },
-  xpNeed: l => Math.round(3 + 2.2 * l + 0.2 * l * l),       // experience from level l to l + 1
+  gun: { every: 0.5, range: 430, dmg: 1, v: 1600 },
+  xpNeed: l => Math.round(4 + 2 * l + 0.15 * l * l),        // experience from level l to l + 1
   tiers: [['silver', 0.64], ['gold', 0.28], ['diamond', 0.08]],
-  // monsters: walkers come over the ground (they can't reach you high up), flyers home in, chargers run down a track
-  // at you (jump them or change track), spitters stand beside the course and spit at where you'll be (a red ring:
-  // change track, jump or brake), brutes are big slow walkers. `from`: seconds into the run they start coming
+  // monsters. elite: winged, tough; circles you and fires bolts that always hit: kill it
   foes: {
-    walker:  { hp: 1.5, v: 60,  dmg: 10, xp: 1, r: 12, from: 0,   w: 6 },
-    flyer:   { hp: 1,   v: 85,  dmg: 6,  xp: 1, r: 10, from: 0,   w: 3 },
-    charger: { hp: 4,   v: 120, dmg: 16, xp: 2, r: 13, from: 35,  w: 1.6 },
-    spitter: { hp: 4,   v: 0,   dmg: 12, xp: 2, r: 12, from: 70,  w: 1.4, every: 3.2, flight: 1.15, blobR: 22 },
-    brute:   { hp: 30,  v: 45,  dmg: 25, xp: 8, r: 22, from: 200, w: 0.5 },
+    walker:  { hp: 1.5, v: 60,  dmg: 6,  xp: 1, r: 12, w: 6 },
+    flyer:   { hp: 1,   v: 85,  dmg: 6,  xp: 1, r: 10, w: 3 },
+    charger: { hp: 4,   v: 120, dmg: 14, xp: 2, r: 13, w: 1.4 },
+    spitter: { hp: 4,   v: 0,   dmg: 8,  xp: 2, r: 12, w: 1.4, every: 3, flight: 1.15, blobR: 22 },
+    brute:   { hp: 26,  v: 45,  dmg: 15, xp: 6, r: 22, w: 0.4 },
+    elite:   { hp: 8,   v: 170, dmg: 5,  xp: 8, r: 16, every: 3, boltT: 0.7, ring: [170, 280], h: [55, 120] },
   },
-  zoneHp: [1, 1.12, 1.25, 1.4, 1.55, 1.7, 1.85],             // monster health by area
-  hpGrow: 240,                                             // and they get tougher with time: × (1 + t / hpGrow)
-  spawnRate: t => 1.3 + 4.2 * Math.pow(t / 600, 1.3),       // monsters a second
-  maxAlive: 70,
-  // a boss every 3 minutes: it rides `gap` ahead of you, swaying, and spits volleys at two of the three tracks
-  boss: { at: [180, 360, 540], hp: 90, grow: 1.5, gap: 340, sway: 120, every: 2.6, volley: 2, xp: 40, heal: 30, r: 40, h: 70 },
-  glide: { gaps: 2, len: 1150, climb: 650, height: 200, v: 230, sink: 55, lift: 90, ceiling: 70, down: 170, vzRate: 300, steer: 100, wide: 120,
-           drafts: 3, draftR: 40, draftLen: [260, 380], fallDmg: 15, fallT: 1.5 },
+  zoneHp: [1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6],              // monster health by area
+  runHp: 0.2,                                               // and × (1 + runHp × run number) as the area goes on
+  spawn: { rate: [1.3, 1.6, 1.9], grow: 0.012, max: 60, from: { charger: [8, 0, 0], spitter: [20, 5, 0], brute: [99, 30, 15] } },
+  elite: { first: [18, 10, 8], every: [22, 16, 12] },       // elites in runs: the first after this many seconds, then every
+  obs: { gap: [1.25, 2.0], wallDmg: 20, blockDmg: 10, walls: 0.62 },   // rows of walls (jump across) or blocks (jump) this many seconds apart
+  arena: { R: 380, heal: 0.4, foes: [{ walker: 10, flyer: 6, brute: 1, elite: 2 }, { walker: 12, flyer: 8, brute: 2, elite: 3 }], chargerEvery: 5 },
+  // the boss: most of the time it hovers far out (`far`, beyond your gun's reach from the tracks), now and then it
+  // swoops into the middle of its loop for `nearT` s (every `farT` s). Jump on an updraft pad on its loop (`pads`): it launches you
+  // into a free glide (the user's idea, like Glide'n'dive): fly out to it and shoot it, then come back down onto the
+  // tracks (hold Jump to dive); while you're up there it fires bolts at you
+  boss: { hp: 120, h: 95, r: 42, every: 2.4, eliteEvery: 14, eliteMax: 2, foesEvery: 6, xp: 40, far: 900, farT: 22, nearT: 9, boltEvery: 3, boltDmg: 3 },
+  glide: { pads: 3, launch: 280, v: 300, sink: 28, dive: 220, turn: 2.3, fallDmg: 10, fallT: 1 },
+  fly: { v: 330, arc: 140 },                                // the glides into and out of an arena
 };
 // the upgrades: each card has a tier (silver / gold / diamond) that picks its value
 const BLAST_UP = {
@@ -3522,98 +3528,159 @@ const blastSp = {
   shieldCd: l => Math.max(8, 24 - 3 * l), droneEvery: l => 0.9 / (1 + 0.3 * (l - 1)), novaCd: l => Math.max(3, 8 - l),
   novaR: l => 120 + 20 * l, novaDmg: l => 2 + 1.5 * l, blades: l => Math.min(6, 1 + l), bladeDmg: l => 1 + 0.4 * l, jumps: l => 1 + l,
 };
-// the circuit for an area: a closed curve seen from above (star-shaped about its middle, so it never crosses itself),
-// gentle hills, and before each glide gap a climb to a cliff; three tracks side by side
-function blastTrack(zi) {
-  const rng = mulberry32(zi * 7919 + 11), L = BLAST.len, N = Math.round(L / 3), Gl = BLAST.glide;
-  let amp = 1, raw;
-  const terms = [2, 3, 5].map(k => ({ k, a: (0.04 + 0.08 * rng()) * (1 + 0.15 * zi) / (k / 2), ph: rng() * 6.283 }));
-  for (let tries = 0; tries < 30; tries++, amp *= 0.85) {
-    const M = 6000; raw = [];
-    for (let i = 0; i < M; i++) { const th = i / M * 6.283185307, r = 1 + terms.reduce((a, t) => a + amp * t.a * Math.cos(t.k * th + t.ph), 0); raw.push({ x: r * Math.cos(th), y: r * Math.sin(th) }); }
-    let len = 0; for (let i = 0; i < M; i++) len += Math.hypot(raw[(i + 1) % M].x - raw[i].x, raw[(i + 1) % M].y - raw[i].y);
-    for (const p of raw) { p.x *= L / len; p.y *= L / len; }
-    let minR = 1e9;                                      // tightest bend (the inner track must not fold)
-    for (let i = 0; i < M; i += 5) {
-      const a = raw[(i - 20 + M) % M], b = raw[i], c = raw[(i + 20) % M];
-      const ab = Math.hypot(b.x - a.x, b.y - a.y), bc = Math.hypot(c.x - b.x, c.y - b.y), ca = Math.hypot(a.x - c.x, a.y - c.y);
-      const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
-      if (cross > 1e-9) minR = Math.min(minR, ab * bc * ca / (2 * cross));
-    }
-    if (minR > 420) break;
-  }
-  // even spacing along the curve: N points 3 apart (the last one closes the loop)
-  const c = []; let acc = 0, j = 0;
-  for (let k = 0; k < N; k++) {
-    const want = k * 3;
-    while (true) { const a = raw[j % raw.length], b = raw[(j + 1) % raw.length], d = Math.hypot(b.x - a.x, b.y - a.y); if (acc + d >= want) { const f = (want - acc) / (d || 1); c.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }); break; } acc += d; j++; }
-  }
-  // glide gaps, evenly round the circuit away from the start; hills (whole waves round the loop, so it joins)
-  const gapList = [];
-  for (let k = 0; k < Gl.gaps; k++) {
-    const s0 = Math.round(L * (k + 0.55) / Gl.gaps), g = { s0, s1: s0 + Gl.len, drafts: [] };
-    for (let d = 0; d < Gl.drafts; d++) {
-      const len = Gl.draftLen[0] + rng() * (Gl.draftLen[1] - Gl.draftLen[0]), s = g.s0 + 120 + (Gl.len - 420) * (d + rng() * 0.5) / Gl.drafts;
-      g.drafts.push({ s0: s, s1: s + len, lat: (rng() * 2 - 1) * (Gl.wide - 30) });
-    }
-    gapList.push(g);
-  }
-  const hills = [3, 5].map(n => ({ n, H: 8 + 6 * rng(), ph: rng() * 6.283 }));
-  const near = (u, g) => Math.min(Math.abs(u - g.s0), Math.abs(u - g.s1), Math.abs(u + L - g.s0), Math.abs(u - L - g.s1));
-  const zAt = u => {
-    u = ((u % L) + L) % L;
-    let z = BLAST.z + 8, flat = 1;
-    for (const g of gapList) if ((u > g.s0 - Gl.climb - 250 && u < g.s1 + 250)) flat = 0; else flat = Math.min(flat, smooth01((near(u, g) - 250) / 400));
-    for (const h of hills) z += flat * h.H * (0.5 + 0.5 * Math.cos(6.283185307 * h.n * u / L + h.ph));
-    for (const g of gapList) {
-      if (u > g.s0 - Gl.climb && u <= g.s0) z += Gl.height * smooth01((u - (g.s0 - Gl.climb)) / Gl.climb);
-      else if (u > g.s0 && u < g.s1) z += Gl.height;
-    }
-    return z;
-  };
-  for (let k = 0; k < N; k++) { c[k].z = zAt(k * 3); }
-  c.push({ ...c[0] });
-  const cum = c.map((_, k) => k * 3);
-  const lanes = [];
-  for (let l = 0; l < BLAST.lanes; l++) {
-    const o = (l - (BLAST.lanes - 1) / 2) * BLAST.gap;
-    const pts = c.map((p, k) => {
-      const a = c[(k - 1 + N) % N], b = c[(k + 1) % N], f = V.norm({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }), tl = Math.hypot(f.x, f.y) || 1;
-      const u = V.norm(V.sub(UP, V.mul(f, f.z)));
-      return { x: p.x - f.y / tl * o, y: p.y + f.x / tl * o, z: p.z, ux: u.x, uy: u.y, uz: u.z };
-    });
-    lanes.push({ pts, cum, length: L });
-  }
-  return { zone: BLAST.zones[zi], zi, L, centre: { pts: c, cum, length: L }, lanes, gapList, zAt };
+// ---- the course: runs (2-4 tracks side by side that split and merge, turns, twists) and arenas (closed loops) ----
+const blastLatN = (n, j) => (j - (n - 1) / 2) * BLAST.gap;
+const blastNearest = (n, lat) => clamp(Math.round(lat / BLAST.gap + (n - 1) / 2), 0, n - 1);
+function blastEdge(pts) {                                 // an edge from points 3 apart
+  return { pts, cum: pts.map((_, k) => k * 3), length: (pts.length - 1) * 3 };
 }
-const BLAST_TRACKS = {};
-const blastTrackFor = zi => BLAST_TRACKS[zi] || (BLAST_TRACKS[zi] = blastTrack(zi));
-const blastU = (T, s) => ((s % T.L) + T.L) % T.L;
-const blastLaneLat = l => (l - (BLAST.lanes - 1) / 2) * BLAST.gap;
-const blastGapAt = (T, s) => { const u = blastU(T, s); return T.gapList.find(g => u >= g.s0 && u < g.s1) || null; };
-// a point on the course: distance s along it, lat to the side (+ = right), h above the track
-function blastWorld(T, s, lat, h = 0) {
-  const q = pointAt(T.centre, blastU(T, s));
-  return { x: q.x - q.ty * lat, y: q.y + q.tx * lat, z: q.z + h, tx: q.tx, ty: q.ty };
+function blastUps(c, closed) {                            // up vectors: square to the slope, upright otherwise
+  const n = closed ? c.length - 1 : c.length;
+  c.forEach((p, k) => {
+    const a = c[closed ? (k - 1 + n) % n : Math.max(0, k - 1)], b = c[closed ? (k + 1) % n : Math.min(c.length - 1, k + 1)];
+    const f = V.norm({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }), u = V.norm(V.sub(UP, V.mul(f, f.z)));
+    p.ux = u.x; p.uy = u.y; p.uz = u.z;
+  });
 }
-const blastHeight = p => p.air ? p.air.z - pointAt(p.T.centre, blastU(p.T, p.s)).z : p.jump >= 0 ? 4 * p.jumpH * (p.jump / p.jumpT) * (1 - p.jump / p.jumpT) : 0;
-function blastLat(p) {
-  if (p.air) return p.air.lat;
-  if (p.hop && p.jump >= 0) return blastLaneLat(p.hop.from) + (blastLaneLat(p.hop.to) - blastLaneLat(p.hop.from)) * smooth01(p.jump / p.jumpT);
-  return blastLaneLat(p.lane);
+// a run: starts at (x, y, z) heading `hd`, wanders and ends heading the same way, after a climb to the cliff it leaves from
+function blastRun(zi, k, x, y, z0, hd) {
+  const rng = mulberry32(zi * 7919 + k * 131 + 11), L = Math.round(BLAST.runT * BLAST.v / 3) * 3, n = L / 3 + 1;
+  const turn = 0.45 + 0.08 * zi, terms = [0, 1, 2].map(() => ({ P: 1500 + 2500 * rng(), A: 0.3 + 0.4 * rng(), ph: rng() * 6.283 }));
+  let kmax = 0, amax = 0; for (const t of terms) { kmax += t.A * 6.283 / t.P; amax += t.A; }
+  const ks = Math.min(turn / amax, (1 / 520) / kmax);       // never more than `turn` off course, never tighter than radius 520
+  const ease = s => smooth01((s - 300) / 500) * smooth01((L - 900 - s) / 500);
+  const hills = [0, 1].map(() => ({ P: 900 + 900 * rng(), H: 10 + 5 * zi * rng(), ph: rng() * 6.283 }));
+  const climb = s => 170 * smooth01((s - (L - 800)) / 700);
+  // lines: 3 at the start and the end; between, stretches of 2, 3 or 4 joined by splits and merges
+  const layouts = [], trans = [];
+  let s = 0, nPrev = 3;
+  const TR = 360;
+  layouts.push({ s0: 0, s1: 1200, n: 3 }); s = 1200;
+  while (s < L - 2600) {
+    let nn; do nn = 2 + Math.floor(rng() * 3); while (nn === nPrev);
+    trans.push({ s0: s, s1: s + TR, from: nPrev, to: nn });
+    const len = 1500 + 1300 * rng(), e = Math.min(s + TR + len, L - 1800);
+    layouts.push({ s0: s + TR, s1: e, n: nn }); s = e; nPrev = nn;
+  }
+  if (nPrev !== 3) { trans.push({ s0: s, s1: s + TR, from: nPrev, to: 3 }); s += TR; }
+  layouts.push({ s0: s, s1: L + 1, n: 3 });
+  // twists: the tracks roll right round, now and then (in a stretch, away from its ends)
+  const twists = [];
+  for (const ly of layouts) if (ly.s1 - ly.s0 > 1500 && ly.s0 > 1000 && ly.s1 < L - 1200 && rng() < 0.5 + 0.06 * zi) {
+    const s0 = ly.s0 + 300 + rng() * (ly.s1 - ly.s0 - 1300);
+    twists.push({ s0, s1: s0 + 700, dir: rng() < 0.5 ? -1 : 1 });
+  }
+  const lift = s => twists.reduce((a, t) => a + 120 * smooth01((s - t.s0 + 500) / 450) * smooth01((t.s1 + 500 - s) / 450), 0);   // up high over a twist (the outer tracks roll right round)
+  const c = [];
+  let px = x, py = y;
+  for (let i = 0; i < n; i++) {
+    const s = i * 3, e = ease(s), h = hd + e * ks * terms.reduce((a, t) => a + t.A * Math.sin(6.283 * s / t.P + t.ph), 0);
+    const z = z0 + e * hills.reduce((a, q) => a + q.H * (0.5 - 0.5 * Math.cos(6.283 * s / q.P + q.ph)), 0) + climb(s) + lift(s);
+    c.push({ x: px, y: py, z });
+    px += Math.cos(h) * 3; py += Math.sin(h) * 3;
+  }
+  blastUps(c, false);
+  const T = { kind: 'run', k, closed: false, centre: blastEdge(c), L, layouts, trans, twists, obs: [] };
+  // rows of walls (jump across: every wall has a free track next to it) or blocks (jump), never at a split or a twist
+  const O = BLAST.obs;
+  let id = 1;
+  for (let at = 900; at < L - 1100; at += BLAST.v * (O.gap[0] + rng() * (O.gap[1] - O.gap[0]))) {
+    if (trans.some(t => at > t.s0 - 150 && at < t.s1 + 150) || twists.some(t => at > t.s0 - 150 && at < t.s1 + 150)) continue;
+    const nn = blastN(T, at);
+    if (rng() < O.walls) {
+      let walls;
+      for (let tries = 0; tries < 20; tries++) {
+        walls = []; for (let j = 0; j < nn; j++) if (rng() < 0.55) walls.push(j);
+        if (walls.length && walls.length < nn && walls.every(j => [j - 1, j + 1].some(q => q >= 0 && q < nn && !walls.includes(q)))) break;
+        walls = null;
+      }
+      if (!walls) walls = [Math.floor(rng() * nn)];
+      for (const j of walls) T.obs.push({ id: id++, kind: 'wall', s: at, lane: j });
+    } else {
+      for (let j = 0; j < nn; j++) if (rng() < 0.6) T.obs.push({ id: id++, kind: 'block', s: at, lane: j });
+    }
+  }
+  return T;
 }
-const blastPos = p => p.air ? { ...blastWorld(p.T, p.s, p.air.lat), z: p.air.z } : blastWorld(p.T, p.s, blastLat(p), blastHeight(p));
+// an arena: a closed loop of three tracks round (cx, cy), radius R; distance 0 is the point nearest where you come in
+// from (heading hd), and you go round anticlockwise (seen from above)
+function blastArena(k, cx, cy, z, hd, boss) {
+  const R = BLAST.arena.R, n = Math.round(2 * Math.PI * R / 3), c = [];
+  for (let i = 0; i <= n; i++) { const th = hd + Math.PI + 2 * Math.PI * i / n; c.push({ x: cx + R * Math.cos(th), y: cy + R * Math.sin(th), z }); }
+  blastUps(c, true);
+  const edge = blastEdge(c);
+  return { kind: boss ? 'boss' : 'arena', k, closed: true, centre: edge, L: edge.length, cx, cy, z, R, th0: hd + Math.PI, layouts: [{ s0: 0, s1: 1e9, n: 3 }], trans: [], twists: [], obs: [],
+           exit: Math.PI / 2 * R * (edge.length / (2 * Math.PI * R)),     // a quarter of the way round: heading the way you came
+           pads: boss ? Array.from({ length: BLAST.glide.pads }, (_, i) => edge.length * (i + 0.6) / BLAST.glide.pads) : [] };   // the boss's loop: updraft pads
+}
+function blastCourse(zi) {
+  const tracks = [];
+  let x = 0, y = 0, hd = 0, z = BLAST.z + 10;
+  for (let k = 0; k < 3; k++) {
+    const run = blastRun(zi, k, x, y, z, hd);
+    tracks.push(run);
+    const e = run.centre.pts[run.centre.pts.length - 1], R = BLAST.arena.R, cx = e.x + Math.cos(hd) * (520 + R), cy = e.y + Math.sin(hd) * (520 + R);
+    const ar = blastArena(k, cx, cy, BLAST.z, hd, k === 2);
+    tracks.push(ar);
+    const ex = blastPt(ar, ar.exit, 0);                    // the next run starts ahead of the arena's exit
+    x = ex.x + Math.cos(hd) * 750; y = ex.y + Math.sin(hd) * 750; z = BLAST.z + 30;
+  }
+  return { zi, zone: BLAST.zones[zi], tracks };
+}
+const BLAST_COURSES = {};
+const blastCourseFor = zi => BLAST_COURSES[zi] || (BLAST_COURSES[zi] = blastCourse(zi));
+const blastWrap = (T, s) => T.closed ? ((s % T.L) + T.L) % T.L : clamp(s, 0, T.L);
+const blastTransAt = (T, s) => T.closed ? null : T.trans.find(t => s >= t.s0 && s < t.s1) || null;
+function blastN(T, s) {
+  if (T.closed) return 3;
+  const t = blastTransAt(T, s); if (t) return t.to;
+  const ly = T.layouts.find(l => s >= l.s0 && s < l.s1); return ly ? ly.n : 3;
+}
+// lane j's sideways position at s (in a split or merge, lane j of the new lines)
+function blastLaneLat(T, s, j) {
+  const t = blastTransAt(T, s);
+  if (!t) return blastLatN(blastN(T, s), Math.min(j, blastN(T, s) - 1));
+  const b = blastLatN(t.to, j), a = blastLatN(t.from, blastNearest(t.from, b));
+  return a + (b - a) * smooth01((s - t.s0) / (t.s1 - t.s0));
+}
+const blastRoll = (T, s) => { for (const t of T.twists) if (s > t.s0 && s < t.s1) return t.dir * 2 * Math.PI * smooth01((s - t.s0) / (t.s1 - t.s0)); return 0; };
+// a point: distance s along track T, lat to the side (+ = right), h up from the rails (with the track's roll)
+function blastPt(T, s, lat, h = 0, noRoll) {
+  const q = pointAt(T.centre, blastWrap(T, s)), ro = noRoll ? 0 : blastRoll(T, blastWrap(T, s)), co = Math.cos(ro), si = Math.sin(ro);
+  const rx = -q.ty, ry = q.tx;                             // sideways (level)
+  const dx = rx * co + q.ux * si, dy = ry * co + q.uy * si, dz = q.uz * si;
+  const ux = q.ux * co - rx * si, uy = q.uy * co - ry * si, uz = q.uz * co;
+  return { x: q.x + dx * lat + ux * h, y: q.y + dy * lat + uy * h, z: q.z + dz * lat + uz * h, tx: q.tx, ty: q.ty, fx: q.fx, fy: q.fy, fz: q.fz, ux, uy, uz };
+}
+const bez = (P, t) => { const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t; return { x: a * P[0].x + b * P[1].x + c * P[2].x + d * P[3].x, y: a * P[0].y + b * P[1].y + c * P[2].y + d * P[3].y, z: a * P[0].z + b * P[1].z + c * P[2].z + d * P[3].z }; };
+const blastHeight = p => p.jump >= 0 ? 4 * p.jumpH * (p.jump / p.jumpT) * (1 - p.jump / p.jumpT) : 0;
+function blastLat(b) {
+  const p = b.p, T = b.tracks[p.track];
+  if (p.hop && p.jump >= 0) return p.hop.a + (p.hop.b - p.hop.a) * smooth01(p.jump / p.jumpT);
+  const t = blastTransAt(T, p.s);
+  if (t && p.tFrom !== undefined) return p.tFrom + (blastLatN(t.to, p.lane) - p.tFrom) * smooth01((p.s - t.s0) / (t.s1 - t.s0));
+  return blastLaneLat(T, p.s, p.lane);
+}
+function blastPos(b) {
+  const p = b.p;
+  if (p.glide) return { x: p.glide.x, y: p.glide.y, z: p.glide.z };
+  if (p.fly) return bez(p.fly.P, smooth01(p.fly.t / p.fly.T) * 0.3 + 0.7 * (p.fly.t / p.fly.T));
+  return blastPt(b.tracks[p.track], p.s, blastLat(b), blastHeight(p));
+}
 const blastDist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 function newBlast(seed, zi) {
-  const T = blastTrackFor(zi);
-  const p = { T, s: 30, lane: 1, v: BLAST.v * 0.5, jump: -1, jumpT: BLAST.jumpT, jumpH: BLAST.jumpH, cool: 0, hop: null, air: null, fall: 0,
-              hp: BLAST.hp, inv: 0, gunT: 0.5, xp: 0,
+  const C = blastCourseFor(zi);
+  const p = { track: 0, s: 30, lane: 1, v: BLAST.v * 0.5, jump: -1, jumpT: BLAST.jumpT, jumpH: BLAST.jumpH, cool: 0, hop: null, fly: null,
+              hp: BLAST.hp, inv: 0, gunT: 0.5, xp: 0, tFrom: undefined,
               up: { rate: 0, dmg: 0, multi: 0, range: 0, splash: 0, crit: 0, maxhp: 0, leech: 0, armor: 0, jump: 0, xp: 0 },
-              special: null, spT: 0, droneT: 0, novaT: 0, bladeHit: {} };
-  return { seed, zi, zone: T.zone, T, p, rng: mulberry32(seed * 4241 + 17), time: 0, foes: [], shots: [], blobs: [], nid: 1, level: 1, pending: 0,
-           choice: null, kills: 0, spawnAcc: 0, boss: null, bossNo: 0, dead: false, won: false, events: [] };
+              special: null, spT: 0, droneT: 0, novaT: 0, bladeHit: {}, priT: false };
+  return { seed, zi, zone: C.zone, tracks: C.tracks, p, rng: mulberry32(seed * 4241 + 17), time: 0, stage: 0, stageT: 0, foes: [], shots: [], blobs: [], bolts: [],
+           nid: 1, level: 1, pending: 0, choice: null, kills: 0, spawnAcc: 0, eliteT: BLAST.elite.first[0], chargeT: 0, boss: null, exitOpen: false,
+           broken: new Set(), dead: false, won: false, events: [] };
 }
 const blastMaxHp = p => BLAST.hp + p.up.maxhp;
+const blastRunNo = b => Math.floor(b.stage / 2);
+const blastTough = b => BLAST.zoneHp[b.zi] * (1 + BLAST.runHp * blastRunNo(b));
 // three cards to pick from: random upgrades (no two the same), each with a tier; now and then a special power (only
 // while you have none; once you have one, now and then a card to make it stronger)
 function blastCards(b) {
@@ -3660,21 +3727,30 @@ function blastHurt(b, dmg, why) {
   if (p.hp <= 0) { p.hp = 0; b.dead = true; b.events.push({ type: 'dead', why }); }
   return true;
 }
-function blastSpawn(b, kind) {
-  const T = b.T, p = b.p, F = BLAST.foes[kind], rng = b.rng, side = rng() < 0.5 ? -1 : 1;
-  const hpK = BLAST.zoneHp[b.zi] * (1 + b.time / BLAST.hpGrow), f = { id: b.nid++, kind, hp: F.hp * hpK, max: F.hp * hpK, r: F.r, t: 0, wob: rng() * 6.28 };
-  if (kind === 'charger') {
-    f.s = p.s + 900 + 300 * rng(); f.lane = Math.floor(rng() * BLAST.lanes);
-    if (T.gapList.some(g => { const u = blastU(T, f.s); return u > g.s0 - BLAST.glide.climb - 900 && u < g.s1 + 100; })) return;   // not on the climbs or across a gap
+// a monster: near you (runs: ahead and to the sides; arenas: round the loop), or given where
+function blastSpawn(b, kind, opt = {}) {
+  const p = b.p, T = b.tracks[p.track], F = BLAST.foes[kind], rng = b.rng, side = rng() < 0.5 ? -1 : 1, tough = blastTough(b);
+  const f = { id: b.nid++, kind, hp: F.hp * tough, max: F.hp * tough, r: F.r, t: 0, wob: rng() * 6.28, arena: !!opt.arena };
+  if (kind === 'charger') {                                // runs down a track at you
+    f.track = p.track; f.s = p.s + (T.closed ? 650 : 900 + 300 * rng()); f.lane = Math.floor(rng() * 3);
+    if (!T.closed && (f.s > T.L - 1000 || T.trans.some(t => f.s > t.s0 - 300 && f.s < t.s1 + 300) || T.twists.some(t => f.s > t.s0 - 300 && f.s < t.s1 + 300))) return null;
+    f.lane = Math.min(f.lane, blastN(T, f.s) - 1);
+  } else if (opt.at) { Object.assign(f, opt.at); }
+  else if (kind === 'elite') {
+    const me = blastPos(b), a = rng() * 6.283, R = BLAST.foes.elite.ring[1] + 400;
+    f.x = me.x + Math.cos(a) * R; f.y = me.y + Math.sin(a) * R; f.z = me.z + 150; f.a = a; f.next = 2 + rng() * 1.5;
   } else {
-    const ahead = kind === 'flyer' ? -250 + 950 * rng() : 250 + 700 * rng(), lat = side * (kind === 'spitter' ? 150 + 170 * rng() : 130 + 250 * rng());
-    const q = blastWorld(T, p.s + ahead, lat);
+    if (T.closed) return null;
+    const ahead = kind === 'flyer' ? -250 + 950 * rng() : 250 + 700 * rng(), lat = side * (kind === 'spitter' ? 160 + 160 * rng() : 140 + 250 * rng());
+    const q = blastPt(T, p.s + ahead, lat, 0, true);
     f.x = q.x; f.y = q.y; f.z = kind === 'flyer' ? q.z + 50 + 80 * rng() : 0;
     if (kind === 'spitter') f.next = 1 + rng() * F.every;
   }
+  if (kind === 'elite' && f.a === undefined) { f.a = rng() * 6.283; f.next = 2 + rng() * 1.5; }
   b.foes.push(f);
+  return f;
 }
-const blastFoePos = (b, f) => f.kind === 'charger' ? blastWorld(b.T, f.s, blastLaneLat(f.lane), 0) : f.kind === 'boss' ? blastWorld(b.T, f.s, f.lat, BLAST.boss.h) : f;
+const blastFoePos = (b, f) => f.kind === 'charger' ? blastPt(b.tracks[f.track], f.s, blastLaneLat(b.tracks[f.track], f.s, f.lane), 0) : f;
 function blastKill(b, f, how) {
   const p = b.p, i = b.foes.indexOf(f); if (i < 0) return;
   b.foes.splice(i, 1);
@@ -3683,9 +3759,9 @@ function blastKill(b, f, how) {
   b.kills++;
   const xp = (f.kind === 'boss' ? BLAST.boss.xp : BLAST.foes[f.kind].xp) * (1 + p.up.xp);
   p.xp += xp;
-  p.hp = Math.min(blastMaxHp(p), p.hp + p.up.leech + (f.kind === 'boss' ? BLAST.boss.heal : 0));
-  if (f.kind === 'boss') b.boss = null;
+  p.hp = Math.min(blastMaxHp(p), p.hp + p.up.leech);
   b.events.push({ type: 'kill', kind: f.kind, pos: q, boss: f.kind === 'boss' });
+  if (f.kind === 'boss') { b.boss = null; b.won = true; b.events.push({ type: 'won' }); }
   while (p.xp >= BLAST.xpNeed(b.level)) { p.xp -= BLAST.xpNeed(b.level); b.level++; b.pending++; b.events.push({ type: 'level', level: b.level }); }
 }
 function blastDamage(b, f, d, crit) {
@@ -3702,7 +3778,7 @@ function blastShotHits(b, f, d, crit) {
     b.events.push({ type: 'boom', pos: q, r: p.up.splash });
   }
   if (p.special && p.special.id === 'chain') {
-    let from = q, hit = new Set([f.id]);
+    let from = q; const hit = new Set([f.id]);
     for (let k = 0; k < blastSp.jumps(p.special.lvl); k++) {
       let best = null, bd = 170;
       for (const o of b.foes) { if (hit.has(o.id)) continue; const dd = blastDist(blastFoePos(b, o), from); if (dd < bd) { bd = dd; best = o; } }
@@ -3714,151 +3790,240 @@ function blastShotHits(b, f, d, crit) {
   }
   blastDamage(b, f, d, crit);
 }
+// fire at the nearest monsters in range; an elite in range comes first (it's the one hurting you); a boss every other volley
 function blastFire(b, from, n, dmgMul) {
   const p = b.p, range = BLAST.gun.range * (1 + p.up.range), cand = [];
-  for (const f of b.foes) { const d = blastDist(blastFoePos(b, f), from); if (d < range) cand.push([d, f]); }
+  for (const f of b.foes) { const d = blastDist(blastFoePos(b, f), from); if (d < range + (f.kind === 'boss' ? f.r : 0)) cand.push([d, f]); }
   cand.sort((a, c) => a[0] - c[0]);
+  const ei = cand.findIndex(([, f]) => f.kind === 'elite');
+  if (ei > 0) cand.unshift(cand.splice(ei, 1)[0]);
   const bi = cand.findIndex(([, f]) => f.kind === 'boss');
-  if (bi > 0 && (p.bossTurn = !p.bossTurn)) cand.unshift(cand.splice(bi, 1)[0]);   // a boss in range: every other volley goes for it
+  if (bi > 0 && (p.glide || (p.priT = !p.priT))) cand.unshift(cand.splice(bi, 1)[0]);   // (gliding out to the boss: every volley)
   for (const [, f] of cand.slice(0, n)) {
     const crit = b.rng() < p.up.crit;
     b.shots.push({ x: from.x, y: from.y, z: from.z, to: f.id, d: BLAST.gun.dmg * (1 + p.up.dmg) * dmgMul * (crit ? 2 : 1), crit, t: 0 });
   }
   return cand.length > 0;
 }
-// one step. input: { jump (pressed), hop (−1 / +1 pressed: jump across to that side), steer (held, −1..1: the glider),
-// brake (held) }
+// a glide along a curve from where you are to (track, s, lane), arriving along that track
+function blastFlyTo(b, to) {
+  const p = b.p, from = blastPos(b), T = b.tracks[to.track], end = blastPt(T, to.s, blastLaneLat(T, to.s, to.lane), 0);
+  const cur = b.tracks[p.track], f0 = blastPt(cur, p.s, 0), D = Math.hypot(end.x - from.x, end.y - from.y), A = BLAST.fly.arc;
+  const P = [from, { x: from.x + f0.tx * D / 3, y: from.y + f0.ty * D / 3, z: from.z + A }, { x: end.x - end.tx * D / 3, y: end.y - end.ty * D / 3, z: end.z + A * 0.6 }, end];
+  p.fly = { P, t: 0, T: Math.max(1.2, D * 1.15 / BLAST.fly.v), to }; p.jump = -1; p.hop = null; p.tFrom = undefined;
+  b.events.push({ type: 'glide' });
+}
+// a stage begins: an arena fills with monsters (and the boss's arena with its boss) as you glide in
+function blastStage(b, st) {
+  b.stage = st; b.stageT = 0; b.exitOpen = false;
+  b.foes = b.foes.filter(f => f.kind === 'elite' && BLAST.plan[st] === 'run');   // the run's monsters stay behind
+  b.blobs = []; b.spawnAcc = 0; b.chargeT = 3;
+  const T = b.tracks[st], rng = b.rng;
+  if (T.closed) {
+    const want = T.kind === 'boss' ? { walker: 6, flyer: 4, elite: 1 } : BLAST.arena.foes[T.k];
+    for (const [kind, n] of Object.entries(want)) for (let i = 0; i < n; i++) {
+      const a = rng() * 6.283, rr = BLAST.arena.R + (rng() < 0.5 ? -1 : 1) * (80 + 200 * rng());
+      const at = { x: T.cx + Math.cos(a) * rr, y: T.cy + Math.sin(a) * rr, z: kind === 'flyer' ? T.z + 60 + 70 * rng() : kind === 'elite' ? T.z + 110 : 0 };
+      blastSpawn(b, kind, { arena: true, at });
+    }
+    if (T.kind === 'boss') {
+      const B = BLAST.boss, hp = B.hp * BLAST.zoneHp[b.zi];
+      b.boss = { id: b.nid++, kind: 'boss', x: T.cx + B.far, y: T.cy, z: T.z + B.h, hp, max: hp, r: B.r, t: 0, next: 3, eliteT: 4, foesT: B.foesEvery, a: 0, phase: 'far', phaseT: B.farT, boltT: B.boltEvery };
+      b.foes.push(b.boss);
+      b.events.push({ type: 'boss' });
+    }
+    b.events.push({ type: 'arena', boss: T.kind === 'boss', n: b.foes.length });
+  } else { b.eliteT = BLAST.elite.first[blastRunNo(b)]; b.events.push({ type: 'run', no: blastRunNo(b) + 1 }); }
+}
+// one step. input: { jump (pressed), hop (−1 / +1 pressed: jump across to that side), brake (held) }
 function blastStep(b, inp, dt) {
   if (b.dead || b.won || b.choice) return;
-  const T = b.T, p = b.p, G = BLAST.glide, rng = b.rng;
-  b.time += dt;
+  const p = b.p, rng = b.rng, T = b.tracks[p.track];
+  b.time += dt; b.stageT += dt;
   p.inv = Math.max(0, p.inv - dt); p.cool = Math.max(0, p.cool - dt); p.spT = Math.max(0, p.spT - dt);
-  // riding
+  // gliding free over the boss's loop: steer (← →), sink, hold Jump to dive; come down on the tracks or fall
   if (p.fall > 0) {
     p.fall -= dt;
-    if (p.fall <= 0) { const g = p.fallGap; p.s = p.s - blastU(T, p.s) + g.s1 + 20; p.air = null; p.lane = 1; p.v = BLAST.v * 0.6; b.events.push({ type: 'back' }); }
+    if (p.fall <= 0) b.events.push({ type: 'back' });
+  } else if (p.glide) {
+    const g = p.glide, G = BLAST.glide;
+    g.h += clamp(inp.steer || 0, -1, 1) * G.turn * dt;
+    if (inp.dive && g.diveOk) g.vz = Math.max(g.vz - 600 * dt, -G.dive); else { g.vz = Math.max(-G.sink, g.vz - 160 * dt); if (!inp.dive) g.diveOk = true; }
+    g.x += Math.cos(g.h) * G.v * dt; g.y += Math.sin(g.h) * G.v * dt; g.z += g.vz * dt;
+    if (g.z <= T.z && g.vz < 0) {
+      const r = Math.hypot(g.x - T.cx, g.y - T.cy), th = Math.atan2(g.y - T.cy, g.x - T.cx);
+      p.s = T.R * (((th - T.th0) % 6.283185307 + 6.283185307) % 6.283185307) * (T.L / (2 * Math.PI * T.R));
+      p.glide = null; p.cool = BLAST.jumpCool;
+      if (Math.abs(r - T.R) <= BLAST.gap * 1.5 + 12) { p.lane = blastNearest(3, T.R - r); b.events.push({ type: 'land' }); }
+      else { p.lane = 1; p.fall = G.fallT; b.events.push({ type: 'fall' }); p.inv = 0; blastHurt(b, G.fallDmg, 'fall'); p.inv = G.fallT + 0.5; }
+    }
+  } else if (p.fly) {
+    p.fly.t += dt;
+    if (p.fly.t >= p.fly.T) {
+      const to = p.fly.to; p.fly = null; p.track = to.track; p.s = to.s; p.lane = to.lane; p.cool = BLAST.jumpCool;
+      b.events.push({ type: 'land' });
+    }
   } else {
-    if (!p.air) p.v += clamp((inp.brake ? BLAST.v * BLAST.brakeTo : BLAST.v) - p.v, -BLAST.accel * 3 * dt, BLAST.accel * dt);
+    p.v += clamp((inp.brake ? BLAST.v * BLAST.brakeTo : BLAST.v) - p.v, -BLAST.accel * 3 * dt, BLAST.accel * dt);
     const sPrev = p.s;
-    p.s += (p.air ? Math.max(p.v, G.v) : p.v) * dt;
-    const gap = blastGapAt(T, p.s);
-    if (!p.air) {
-      if (p.jump >= 0) {
-        p.jump += dt;
-        if (p.hop && !p.hop.mid && p.jump >= p.jumpT / 2) { p.lane = p.hop.to; p.hop.mid = true; }
-        if (p.jump >= p.jumpT) { p.jump = -1; p.hop = null; p.cool = BLAST.jumpCool; }
-      } else if (p.cool <= 0 && (inp.jump || inp.hop)) {
-        const to = p.lane + (inp.hop || 0);
-        if (inp.hop && to >= 0 && to < BLAST.lanes) { p.jump = 0; p.hop = { from: p.lane, to, mid: false }; b.events.push({ type: 'hop' }); }
-        else if (inp.jump) { p.jump = 0; p.hop = null; b.events.push({ type: 'jump' }); }
-      }
-      if (gap) {                                         // off the cliff: glide
-        const z0 = pointAt(T.centre, blastU(T, sPrev)).z;
-        p.air = { z: z0 + blastHeight(p) + 6, vz: 20, lat: blastLat(p) }; p.jump = -1; p.hop = null;
-        b.events.push({ type: 'glide' });
+    p.s += p.v * dt;
+    // a split or merge starting: onto the nearest of the new lines
+    const tr = blastTransAt(T, p.s);
+    if (tr && !blastTransAt(T, sPrev)) {
+      if (p.hop) { p.lane = p.hop.to; p.hop = null; }
+      p.tFrom = blastLaneLat(T, sPrev, p.lane); p.lane = blastNearest(tr.to, p.tFrom);
+    }
+    if (!tr) p.tFrom = undefined;
+    if (p.jump >= 0) {
+      p.jump += dt;
+      if (p.hop && !p.hop.mid && p.jump >= p.jumpT / 2) { p.lane = p.hop.to; p.hop.mid = true; }
+      if (p.jump >= p.jumpT) { p.jump = -1; p.hop = null; p.cool = BLAST.jumpCool; }
+    } else if (p.cool <= 0 && (inp.jump || inp.hop)) {
+      const n = blastN(T, p.s), to = p.lane + (inp.hop || 0), ahead = p.s + p.v * p.jumpT + 30;
+      const steady = T.closed || (!tr && !blastTransAt(T, ahead) && blastN(T, ahead) === n);
+      if (inp.hop && to >= 0 && to < n && steady) { p.jump = 0; p.hop = { from: p.lane, to, mid: false, a: blastLaneLat(T, p.s, p.lane), b: blastLaneLat(T, p.s, to) }; b.events.push({ type: 'hop' }); }
+      else if (inp.jump) { p.jump = 0; p.hop = null; b.events.push({ type: 'jump' }); }
+    }
+    // walls and blocks on your track
+    if (!T.closed) for (const o of T.obs) {
+      if (o.s <= sPrev || o.s > p.s || b.broken.has(p.track + ':' + o.id)) continue;
+      const lane = p.hop ? (p.jump >= p.jumpT / 2 ? p.hop.to : p.hop.from) : p.lane;
+      if (o.lane !== lane) continue;
+      if (o.kind === 'block' && blastHeight(p) > 12) continue;
+      b.broken.add(p.track + ':' + o.id);
+      blastHurt(b, o.kind === 'wall' ? BLAST.obs.wallDmg : BLAST.obs.blockDmg, o.kind);
+      b.events.push({ type: 'smash', kind: o.kind, track: p.track, id: o.id });
+    }
+    // jumping on an updraft pad on the boss's loop: up into a free glide, the way you were going
+    if (T.closed && T.pads.length && p.jump >= 0) for (const pad of T.pads) {
+      const d = ((p.s - pad) % T.L + T.L * 1.5) % T.L - T.L / 2;
+      if (Math.abs(d) < BLAST.gap * 1.6) {
+        const q = blastPos(b), f = blastPt(T, p.s, 0, 0, true);
+        p.glide = { x: q.x, y: q.y, z: q.z, h: Math.atan2(f.ty, f.tx), vz: BLAST.glide.launch, diveOk: false }; p.jump = -1; p.hop = null;
+        b.events.push({ type: 'launch' }); break;
       }
     }
-    if (p.air) {
-      const a = p.air, u = blastU(T, p.s), g = gap || T.gapList.find(g => u >= g.s1 && u < g.s1 + 400);
-      a.lat = clamp(a.lat + clamp(inp.steer || 0, -1, 1) * G.steer * dt, -G.wide, G.wide);
-      const lift = gap && a.z < T.zAt(gap.s0) + G.ceiling && gap.drafts.some(d => u >= d.s0 && u <= d.s1 && Math.abs(a.lat - d.lat) < G.draftR);
-      a.vz += clamp((lift ? G.lift : gap ? -G.sink : -G.down) - a.vz, -G.vzRate * dt, G.vzRate * dt);   // over the track again: come down
-      a.z += a.vz * dt;
-      if (gap) {
-        if (a.z < T.zAt(gap.s1 + 4) - 20) {              // too low for the far side: you fall, and are carried across
-          p.fall = G.fallT; p.fallGap = gap; p.air = null;
-          b.events.push({ type: 'fall' });
-          p.inv = 0; blastHurt(b, G.fallDmg, 'fall'); p.inv = G.fallT + 0.5;
-        }
-      } else if (a.z - pointAt(T.centre, u).z <= 0) {   // down on the track: the nearest one
-        let best = 0; for (let l = 1; l < BLAST.lanes; l++) if (Math.abs(blastLaneLat(l) - a.lat) < Math.abs(blastLaneLat(best) - a.lat)) best = l;
-        p.lane = best; p.air = null; p.cool = BLAST.jumpCool; b.events.push({ type: 'land' });
-      }
+    // the end of a run: glide into the arena; an arena cleared: its updraft lifts you on to the next run
+    if (!T.closed && p.s >= T.L - 2) { blastFlyTo(b, { track: p.track + 1, s: 0, lane: Math.min(p.lane, 2) }); blastStage(b, p.track + 1); }
+    else if (T.closed && b.exitOpen && T.kind !== 'boss') {
+      const a = blastWrap(T, sPrev), c = blastWrap(T, p.s);
+      if ((a < T.exit && c >= T.exit) || (a > c && (a < T.exit || c >= T.exit))) { blastFlyTo(b, { track: p.track + 1, s: 0, lane: Math.min(p.lane, 2) }); blastStage(b, p.track + 1); b.events.push({ type: 'updraft' }); }
     }
   }
-  const me = blastPos(p), mh = p.air ? 99 : blastHeight(p), fwd = blastWorld(T, p.s, 0);
-  const pv = { x: fwd.tx * p.v, y: fwd.ty * p.v };
-  // monsters come: more as time goes on (half as many while a boss is out)
-  if (b.boss === null && b.bossNo < BLAST.boss.at.length && b.time >= BLAST.boss.at[b.bossNo]) {
-    const B = BLAST.boss;
-    b.boss = { id: b.nid++, kind: 'boss', no: b.bossNo, s: p.s + 1300, lat: 0, hp: B.hp * BLAST.zoneHp[b.zi] * Math.pow(B.grow, b.bossNo), r: B.r, t: 0, next: 3 };
-    b.boss.max = b.boss.hp; b.foes.push(b.boss); b.bossNo++;
-    b.events.push({ type: 'boss', no: b.bossNo });
-  }
-  b.spawnAcc += BLAST.spawnRate(b.time) * (b.boss ? 0.5 : 1) * dt;
-  while (b.spawnAcc >= 1) {
-    b.spawnAcc -= 1;
-    if (b.foes.length >= BLAST.maxAlive) continue;
-    const kinds = Object.entries(BLAST.foes).filter(([, F]) => b.time >= F.from), tot = kinds.reduce((a, [, F]) => a + F.w, 0);
-    let x = rng() * tot, kind = kinds[0][0];
-    for (const [k, F] of kinds) { x -= F.w; if (x <= 0) { kind = k; break; } }
-    blastSpawn(b, kind);
+  const TT = b.tracks[p.track], me = blastPos(b), up = p.fly || p.glide || p.fall > 0, mh = up ? 99 : blastHeight(p), lat = up ? 0 : blastLat(b);
+  const fwd = blastPt(TT, p.s, 0, 0, true), pv = { x: fwd.tx * p.v, y: fwd.ty * p.v };
+  // more monsters come in runs; chargers come round in arenas
+  const run = BLAST.plan[b.stage] === 'run', rn = blastRunNo(b), S = BLAST.spawn;
+  if (run && !up) {
+    b.spawnAcc += (S.rate[rn] + S.grow * b.stageT) * dt;
+    while (b.spawnAcc >= 1) {
+      b.spawnAcc -= 1;
+      if (b.foes.length >= S.max) continue;
+      const kinds = ['walker', 'flyer', 'charger', 'spitter', 'brute'].filter(k => b.stageT >= (S.from[k] ? S.from[k][rn] : 0)), tot = kinds.reduce((a, k) => a + BLAST.foes[k].w, 0);
+      let x = rng() * tot, kind = kinds[0];
+      for (const k of kinds) { x -= BLAST.foes[k].w; if (x <= 0) { kind = k; break; } }
+      blastSpawn(b, kind);
+    }
+    b.eliteT -= dt;
+    if (b.eliteT <= 0) { b.eliteT = BLAST.elite.every[rn]; blastSpawn(b, 'elite'); b.events.push({ type: 'elite' }); }
+  } else if (TT.closed && !p.fly) {
+    b.chargeT -= dt;
+    if (b.chargeT <= 0) { b.chargeT = BLAST.arena.chargerEvery; blastSpawn(b, 'charger'); }
+    if (TT.kind === 'boss' && b.boss) {                   // the boss calls in elites and more monsters
+      const B = BLAST.boss, bs = b.boss;
+      bs.eliteT -= dt; bs.foesT -= dt;
+      if (bs.eliteT <= 0) { bs.eliteT = B.eliteEvery; if (b.foes.filter(f => f.kind === 'elite').length < B.eliteMax) { blastSpawn(b, 'elite', { at: { x: bs.x, y: bs.y, z: bs.z } }); b.events.push({ type: 'elite', boss: true }); } }
+      if (bs.foesT <= 0) { bs.foesT = B.foesEvery; for (let i = 0; i < 4; i++) { const a = rng() * 6.283, rr = BLAST.arena.R + 250; blastSpawn(b, i % 2 ? 'flyer' : 'walker', { at: { x: TT.cx + Math.cos(a) * rr, y: TT.cy + Math.sin(a) * rr, z: i % 2 ? TT.z + 80 : 0 } }); } }
+    }
+    if (TT.kind !== 'boss' && !b.exitOpen && !b.foes.some(f => f.arena)) {   // cleared: the updraft opens, and you get some health back
+      b.exitOpen = true; const heal = Math.min(blastMaxHp(p) - p.hp, blastMaxHp(p) * BLAST.arena.heal); p.hp += heal;
+      b.events.push({ type: 'clear', heal });
+    }
   }
   // monsters move and attack
   const lead = { x: me.x + pv.x * 0.35, y: me.y + pv.y * 0.35, z: me.z };
   for (const f of b.foes.slice()) {
     f.t += dt;
-    if (f.kind === 'boss') {                             // rides ahead of you, swaying, and spits volleys at the tracks
+    if (f.kind === 'boss') {                             // hovers far out, swoops into the middle now and then; spits at two of the three tracks
       const B = BLAST.boss;
-      f.s += (p.v + clamp(p.s + B.gap - f.s, -300, 300)) * dt;
-      f.lat = B.sway * Math.sin(f.t * 0.6);
+      f.phaseT -= dt;
+      if (f.phaseT <= 0) { f.phase = f.phase === 'far' ? 'near' : 'far'; f.phaseT = f.phase === 'far' ? B.farT : B.nearT; b.events.push({ type: f.phase === 'near' ? 'swoop' : 'away' }); }
+      if (f.phase === 'far') f.a += 0.1 * dt;
+      const tx = TT.cx + (f.phase === 'far' ? Math.cos(f.a) * B.far : 0), ty = TT.cy + (f.phase === 'far' ? Math.sin(f.a) * B.far : 0), dd = Math.hypot(tx - f.x, ty - f.y), sp = Math.min(dd, 450 * dt);
+      if (dd > 0.01) { f.x += (tx - f.x) / dd * sp; f.y += (ty - f.y) / dd * sp; }
+      f.boltT -= dt;
+      if (p.glide && f.boltT <= 0) { f.boltT = B.boltEvery; b.bolts.push({ x: f.x, y: f.y, z: f.z, t: 0, T: 0.8, dmg: B.boltDmg, why: 'boss' }); b.events.push({ type: 'bolt' }); }
       f.next -= dt;
-      if (f.next <= 0 && !p.fall) {
+      if (f.next <= 0 && !up) {
         f.next = B.every;
-        const at = p.s + Math.max(p.v, 60) * BLAST.foes.spitter.flight, lanes = [0, 1, 2].filter(l => !blastGapAt(T, at));
-        const safe = Math.floor(rng() * BLAST.lanes);                  // one track is always left clear
-        const from = blastWorld(T, f.s, f.lat, B.h);
-        for (const l of lanes) if (l !== safe) b.blobs.push({ s: at, lat: blastLaneLat(l), from: { x: from.x, y: from.y, z: from.z }, t: 0, T: BLAST.foes.spitter.flight, dmg: 14, boss: true });
+        const at = p.s + Math.max(p.v, 60) * BLAST.foes.spitter.flight, safe = Math.floor(rng() * 3);
+        for (let l = 0; l < 3; l++) if (l !== safe) b.blobs.push({ track: p.track, s: at, lat: blastLaneLat(TT, at, l), from: { x: f.x, y: f.y, z: f.z }, t: 0, T: BLAST.foes.spitter.flight, dmg: 14, boss: true });
         b.events.push({ type: 'volley' });
       }
       continue;
     }
     const F = BLAST.foes[f.kind];
     if (f.kind === 'charger') {
+      const CT = b.tracks[f.track];
       f.s -= F.v * dt;
-      if (blastGapAt(T, f.s) || f.s < p.s - 600) { b.foes.splice(b.foes.indexOf(f), 1); continue; }
-      const q = blastWorld(T, f.s, blastLaneLat(f.lane));
-      if (!p.air && !p.fall && Math.abs(blastLat(p) - blastLaneLat(f.lane)) < 24 && Math.abs(f.s - p.s) < f.r + 10 && mh < 16) { blastHurt(b, F.dmg, 'charger'); blastKill(b, f, 'touch'); }
+      if (f.track !== p.track || f.s < p.s - 500) { b.foes.splice(b.foes.indexOf(f), 1); continue; }
+      f.lane = Math.min(f.lane, blastN(CT, f.s) - 1);
+      if (!up && Math.abs(lat - blastLaneLat(CT, f.s, f.lane)) < 24 && Math.abs(f.s - p.s) < f.r + 10 && mh < 16) { blastHurt(b, F.dmg, 'charger'); blastKill(b, f, 'touch'); }
+      continue;
+    }
+    if (f.kind === 'elite') {                            // circles you, a little above, and fires bolts that always hit
+      f.a += 0.5 * dt;
+      const R = F.ring[0] + (F.ring[1] - F.ring[0]) * (0.5 + 0.5 * Math.sin(f.t * 0.7 + f.wob));
+      const tx = me.x + Math.cos(f.a) * R - f.x, ty = me.y + Math.sin(f.a) * R - f.y, tz = me.z + F.h[0] + (F.h[1] - F.h[0]) * (0.5 + 0.5 * Math.sin(f.t + f.wob)) - f.z;
+      const d = Math.hypot(tx, ty, tz) || 1, sp = Math.min(d * 2, F.v + p.v);
+      f.x += tx / d * sp * dt; f.y += ty / d * sp * dt; f.z += tz / d * sp * dt;
+      f.next -= dt;
+      if (f.next <= 0) { f.next = F.every; if (blastDist(f, me) < 700) { b.bolts.push({ x: f.x, y: f.y, z: f.z, t: 0, T: F.boltT, dmg: F.dmg }); b.events.push({ type: 'bolt' }); } }
       continue;
     }
     if (f.kind === 'spitter') {
       f.next -= dt;
       const d = Math.hypot(f.x - me.x, f.y - me.y);
-      if (f.next <= 0 && d < 750 && !p.air && !p.fall) {
+      if (f.next <= 0 && d < 750 && !up && !TT.closed) {
         f.next = F.every;
         const at = p.s + Math.max(p.v, 60) * F.flight;
-        if (!blastGapAt(T, at)) b.blobs.push({ s: at, lat: blastLat(p), from: { x: f.x, y: f.y, z: f.z + 20 }, t: 0, T: F.flight, dmg: F.dmg });
-        b.events.push({ type: 'spit' });
+        if (at < TT.L - 300) { b.blobs.push({ track: p.track, s: at, lat, from: { x: f.x, y: f.y, z: f.z + 20 }, t: 0, T: F.flight, dmg: F.dmg }); b.events.push({ type: 'spit' }); }
       }
       if (d > 1500) b.foes.splice(b.foes.indexOf(f), 1);
       continue;
     }
     // walkers, brutes (on the ground) and flyers home in on you
     const tx = lead.x - f.x, ty = lead.y - f.y, tz = f.kind === 'flyer' ? lead.z + 6 - f.z : 0, d = Math.hypot(tx, ty, tz) || 1;
-    const sp = F.v + (f.kind === 'flyer' ? p.v * 0.7 : 0);
+    const sp = F.v + (f.kind === 'flyer' ? p.v * 0.7 : 0) + (f.arena ? 25 : 0);   // (arena monsters close in faster)
     f.x += tx / d * sp * dt + (f.kind === 'flyer' ? Math.sin(f.t * 3 + f.wob) * 25 * dt : 0); f.y += ty / d * sp * dt; f.z += tz / d * sp * dt;
-    if (d > 1600) { b.foes.splice(b.foes.indexOf(f), 1); continue; }
-    if (p.fall > 0) continue;
+    if (d > 1600 && !f.arena) { b.foes.splice(b.foes.indexOf(f), 1); continue; }
     if (f.kind === 'flyer') { if (blastDist(f, me) < f.r + 12) { blastHurt(b, F.dmg, 'flyer'); blastKill(b, f, 'touch'); } }
-    else if (Math.hypot(f.x - me.x, f.y - me.y) < f.r + 14 && me.z < 60 + f.r) {   // a walker reaches you (not high up)
+    else if (Math.hypot(f.x - me.x, f.y - me.y) < f.r + 14 && me.z < 70 + f.r) {   // a walker reaches you (not high up)
       if (blastHurt(b, F.dmg, f.kind)) { const k = 90 / (Math.hypot(f.x - me.x, f.y - me.y) || 1); f.x += (f.x - me.x) * k; f.y += (f.y - me.y) * k; }   // knocked back
     }
   }
-  // spit lands where you were going to be
+  // spit lands where you were going to be; elite bolts always find you
   for (let i = b.blobs.length - 1; i >= 0; i--) {
     const o = b.blobs[i]; o.t += dt;
     if (o.t >= o.T) {
       b.blobs.splice(i, 1);
-      const hit = !p.air && !p.fall && Math.abs(p.s - o.s) < BLAST.foes.spitter.blobR && Math.abs(blastLat(p) - o.lat) < BLAST.foes.spitter.blobR && mh < 14;
-      b.events.push({ type: 'splat', s: o.s, lat: o.lat, hit });
+      const ds = TT.closed ? Math.abs(((p.s - o.s) % TT.L + TT.L * 1.5) % TT.L - TT.L / 2) : Math.abs(p.s - o.s);
+      const hit = !up && o.track === p.track && ds < BLAST.foes.spitter.blobR && Math.abs(lat - o.lat) < BLAST.foes.spitter.blobR && mh < 14;
+      b.events.push({ type: 'splat', hit });
       if (hit) blastHurt(b, o.dmg, 'spit');
     }
+  }
+  for (let i = b.bolts.length - 1; i >= 0; i--) {
+    const o = b.bolts[i]; o.t += dt;
+    const k = Math.min(1, dt / Math.max(dt, o.T - o.t + dt));
+    o.x += (me.x - o.x) * k; o.y += (me.y - o.y) * k; o.z += (me.z + 8 - o.z) * k;
+    if (o.t >= o.T) { b.bolts.splice(i, 1); blastHurt(b, o.dmg, o.why || 'elite'); }
   }
   // your gun (and drone) shoot by themselves
   p.gunT -= dt;
   if (p.gunT <= 0) p.gunT = blastFire(b, { x: me.x, y: me.y, z: me.z + 10 }, 1 + p.up.multi, 1) ? BLAST.gun.every / (1 + p.up.rate) : 0.05;
   const sp = p.special;
-  if (sp && sp.id === 'drone') { p.droneT -= dt; if (p.droneT <= 0) { const dp = blastWorld(T, p.s - 10, blastLat(p) + 35, mh + 45); p.droneT = blastFire(b, dp, 1, 0.8) ? blastSp.droneEvery(sp.lvl) : 0.05; } }
+  if (sp && sp.id === 'drone') { p.droneT -= dt; if (p.droneT <= 0) { const dp = { x: me.x - fwd.ty * 35, y: me.y + fwd.tx * 35, z: me.z + 45 }; p.droneT = blastFire(b, dp, 1, 0.8) ? blastSp.droneEvery(sp.lvl) : 0.05; } }
   if (sp && sp.id === 'nova') {
     p.novaT -= dt;
     if (p.novaT <= 0) {
@@ -3871,7 +4036,7 @@ function blastStep(b, inp, dt) {
     const n = blastSp.blades(sp.lvl);
     for (let k = 0; k < n; k++) {
       const a = b.time * 3.2 + k * 6.283 / n, bp = { x: me.x + Math.cos(a) * 55, y: me.y + Math.sin(a) * 55, z: me.z + 8 };
-      for (const f of b.foes.slice()) if (f.kind !== 'boss' && blastDist(blastFoePos(b, f), bp) < f.r + 12 && !(b.time < (p.bladeHit[f.id] || 0))) { p.bladeHit[f.id] = b.time + 0.4; blastDamage(b, f, blastSp.bladeDmg(sp.lvl) * (1 + p.up.dmg), false); }
+      for (const f of b.foes.slice()) { const q = blastFoePos(b, f); if (f.kind !== 'boss' && Math.hypot(q.x - bp.x, q.y - bp.y) < f.r + 12 && Math.abs(q.z - bp.z) < 80 && !(b.time < (p.bladeHit[f.id] || 0))) { p.bladeHit[f.id] = b.time + 0.4; blastDamage(b, f, blastSp.bladeDmg(sp.lvl) * (1 + p.up.dmg), false); } }
     }
   }
   for (let i = b.shots.length - 1; i >= 0; i--) {
@@ -3882,33 +4047,42 @@ function blastStep(b, inp, dt) {
     s.x += dx / d * step; s.y += dy / d * step; s.z += dz / d * step;
   }
   if (!b.choice && b.pending > 0) { b.pending--; b.choice = blastCards(b); }
-  if (!b.dead && b.time >= BLAST.runT) { b.won = true; b.events.push({ type: 'won' }); }
 }
-// a test player: jumps chargers and spit in its track, or jumps across to a clear track; steers the glider to the
-// updrafts. skill = how often it reacts (in time)
+// a test player: jumps across away from walls, jumps blocks, chargers and spit (or jumps across from them).
+// skill = how often it reacts in time
 function blastBot(b, skill = 1) {
-  const p = b.p, T = b.T, out = { jump: false, hop: 0, steer: 0, brake: false };
-  const plan = b.botPlans || (b.botPlans = {});
-  if (p.air) {
-    const g = blastGapAt(T, p.s), u = blastU(T, p.s), d = g && g.drafts.find(d => d.s1 > u + 30);
-    const want = d ? d.lat : 0;
-    out.steer = Math.abs(want - p.air.lat) > 4 ? Math.sign(want - p.air.lat) : 0;
+  const p = b.p, T = b.tracks[p.track], out = { jump: false, hop: 0, brake: false, steer: 0, dive: false };
+  if (p.glide) {                                           // out to the boss and back: steer for it, then for the tracks, and dive onto them
+    const g = p.glide, B = b.boss, r = Math.hypot(g.x - T.cx, g.y - T.cy);
+    const back = !B || g.back || Math.hypot(B.x - g.x, B.y - g.y) < 200 || g.z - T.z < 85;
+    if (back) g.back = true;
+    const tx = back ? T.cx + (g.x - T.cx) / (r || 1) * T.R : B.x, ty = back ? T.cy + (g.y - T.cy) / (r || 1) * T.R : B.y;
+    let da = Math.atan2(ty - g.y, tx - g.x) - g.h; da = Math.atan2(Math.sin(da), Math.cos(da));
+    out.steer = Math.abs(da) > 0.05 ? Math.sign(da) : 0;
+    out.dive = back && Math.abs(r - T.R) < 60;
     return out;
   }
-  if (p.jump >= 0 || p.fall > 0) return out;
-  const lat = blastLat(p), danger = l => {                // how soon something hits you on track l (seconds), or Infinity
-    let t = Infinity;
-    for (const f of b.foes) if (f.kind === 'charger' && f.lane === l && f.s > p.s) t = Math.min(t, (f.s - p.s - f.r) / (p.v + BLAST.foes.charger.v));
-    for (const o of b.blobs) if (Math.abs(o.lat - blastLaneLat(l)) < 20 && Math.abs(o.s - (p.s + p.v * (o.T - o.t))) < BLAST.foes.spitter.blobR + 10) t = Math.min(t, o.T - o.t);
-    return t;
+  if (p.fly || p.fall > 0 || p.jump >= 0) return out;
+  if (T.pads && T.pads.length && b.boss && b.boss.phase === 'far' && b.boss.phaseT > 6 && T.pads.some(pad => { const d = ((pad - p.s) % T.L + T.L) % T.L; return d > 5 && d < 40; })) { out.jump = true; return out; }   // jump on a pad: glide out to the boss
+  const plan = b.botPlans || (b.botPlans = {});
+  const n = blastN(T, p.s), v = Math.max(p.v, 1);
+  const danger = (l, wallsOnly) => {                       // how soon something hits you on lane l (seconds) and whether you can jump it
+    let t = Infinity, jumpable = true;
+    if (!T.closed) for (const o of T.obs) if (o.lane === l && o.s > p.s && !b.broken.has(p.track + ':' + o.id)) { const tt = (o.s - p.s) / v; if (tt < t) { t = tt; jumpable = o.kind === 'block'; } if (o.s - p.s > 600) break; }
+    if (!wallsOnly) {
+      for (const f of b.foes) if (f.kind === 'charger' && f.track === p.track && f.lane === l && f.s > p.s) { const tt = (f.s - p.s - f.r) / (v + BLAST.foes.charger.v); if (tt < t) { t = tt; jumpable = true; } }
+      for (const o of b.blobs) if (o.track === p.track && Math.abs(o.lat - blastLaneLat(T, o.s, l)) < 20 && Math.abs(o.s - (p.s + v * (o.T - o.t))) < BLAST.foes.spitter.blobR + 10) { const tt = o.T - o.t; if (tt < t) { t = tt; jumpable = true; } }
+    }
+    return { t, jumpable };
   };
-  const t = danger(p.lane);
-  if (t < 0.32 && t > 0) {
-    const key = 'd' + Math.floor(b.time * 4);
-    if (!(plan[key] ??= { ok: b.rng() < skill }).ok) return out;
-    const clear = [p.lane - 1, p.lane + 1].filter(l => l >= 0 && l < BLAST.lanes && danger(l) > 1);
-    if (clear.length && p.cool <= 0) out.hop = clear[0] - p.lane; else out.jump = true;
-  }
+  const d = danger(p.lane), w = danger(p.lane, true);
+  if (d.t > 0.75) return out;
+  const key = 'd' + Math.floor(b.time * 3);
+  if (!(plan[key] ??= { ok: b.rng() < skill }).ok) return out;
+  const near = [p.lane - 1, p.lane + 1].filter(l => l >= 0 && l < n);
+  const free = near.filter(l => danger(l).t > 0.9), noWall = near.filter(l => danger(l, true).t > 1.2);
+  if (!w.jumpable && w.t < 1.2 && (d.t < 0.3 || w.t < 0.75) && (free.length || noWall.length)) out.hop = (free[0] ?? noWall[0]) - p.lane;   // a wall coming: across (that also jumps whatever is nearer)
+  else if (d.jumpable && d.t < 0.3) out.jump = true;
   return out;
 }
 
@@ -4153,12 +4327,12 @@ for (const [btn, k, dir] of [[leanL, 'leanL', -1], [leanR, 'leanR', 1]]) {
     e.preventDefault();
     if (mode !== 'maze') {
       runPress.jump = true; brakeBtn.classList.add('on');
-      if (mode === 'mad' || mode === 'race') { touch.jump = true; try { brakeBtn.setPointerCapture(e.pointerId); } catch (_) {} }   // Glide'n'dive, Race: held in the air = dive
+      if (mode === 'mad' || mode === 'race' || mode === 'blast') { touch.jump = true; try { brakeBtn.setPointerCapture(e.pointerId); } catch (_) {} }   // Glide'n'dive, Race, Blast Ride: held in the air = dive
       return;
     }
     touch.brake = true; brakeBtn.classList.add('on'); try { brakeBtn.setPointerCapture(e.pointerId); } catch (_) {}
   };
-  const off = () => { if (mode === 'mad' || mode === 'race') touch.jump = false; else touch.brake = false; brakeBtn.classList.remove('on'); };
+  const off = () => { if (mode === 'mad' || mode === 'race' || mode === 'blast') touch.jump = false; else touch.brake = false; brakeBtn.classList.remove('on'); };
   brakeBtn.addEventListener('pointerdown', on);
   brakeBtn.addEventListener('pointerup', off);
   brakeBtn.addEventListener('pointercancel', off);
@@ -4168,9 +4342,9 @@ function syncPad() {
   const l = mode !== 'maze' ? touch.leanL : lean === -1, r = mode !== 'maze' ? touch.leanR : lean === 1;
   leanL.classList.toggle('on', l); leanL.setAttribute('aria-pressed', String(l));
   leanR.classList.toggle('on', r); leanR.setAttribute('aria-pressed', String(r));
-  const label = mode === 'mad' ? (mad && !mad.p.on ? 'Dive' : 'Jump') : mode === 'race' ? (race && race.racers[RACE.you].air ? 'Dive' : 'Jump') : mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : mode === 'blast' ? 'Jump' : 'Brake';
+  const label = mode === 'mad' ? (mad && !mad.p.on ? 'Dive' : 'Jump') : mode === 'race' ? (race && race.racers[RACE.you].air ? 'Dive' : 'Jump') : mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : mode === 'blast' ? (blast && blast.p.glide ? 'Dive' : 'Jump') : 'Brake';
   if (brakeBtn.textContent !== label) brakeBtn.textContent = label;
-  if (mode !== 'maze' && !runPress.jump && (mode === 'mad' || mode === 'race' ? !touch.jump : !touch.brake)) brakeBtn.classList.remove('on');
+  if (mode !== 'maze' && !runPress.jump && (mode === 'mad' || mode === 'race' || mode === 'blast' ? !touch.jump : !touch.brake)) brakeBtn.classList.remove('on');
   if (mode === 'race' && race) {
     const pw = race.racers[RACE.you].power, t = pw ? RACE_POWER[pw][0] + ' ' + RACE_POWER[pw][1] : 'Use';
     if (runBrakeBtn.textContent !== t) runBrakeBtn.textContent = t;
@@ -5698,7 +5872,7 @@ function updateHUD() {
     labTime.textContent = 'Time'; labBest.textContent = 'Best';
     timeEl.textContent = blast ? mmss(blast.time) : '0:00';
     speedEl.textContent = `${Math.round(blast ? blast.p.v * KMH : 0)} km/h`;
-    bestEl.textContent = bt ? (bt >= BLAST.runT ? 'Cleared' : mmss(bt)) : '–';
+    bestEl.textContent = bt ? mmss(bt) : '–';
     return;
   }
   if (mode === 'race') {
@@ -5857,7 +6031,7 @@ function showTitle() {
       card('Monster Hunt', `Ride and shoot the monsters, then beat each zone’s boss.${huntSave.cleared ? ` Cleared ${huntSave.cleared}/${HUNT.levels.length}` : ''}`, () => showHuntReady()),
       card('Glide\'n\'dive', `Jump off cliffs, glide, dive and smash monster cars.${madSave.cleared ? ` Cleared ${madSave.cleared}/${MAD.zones.length}` : ''}`, showMadReady),
       card('Race', `Race 3 rival coasters to the finish: grab coins to go faster, jump the blocks.${Object.values(raceSave.place).includes(1) ? ` Wins: ${Object.values(raceSave.place).filter(v => v === 1).length}/${RACE.maps.length}` : ''}`, showRaceReady),
-      card('Blast Ride', `Your gun fires by itself: dodge, survive the hordes, level up and pick upgrades.${blastSave.cleared ? ` Cleared ${blastSave.cleared}/${BLAST.zones.length}` : ''}`, showBlastReady));
+      card('Blast Ride', `Your gun fires by itself: dodge walls and hordes, clear arenas, beat the boss.${blastSave.cleared ? ` Cleared ${blastSave.cleared}/${BLAST.zones.length}` : ''}`, showBlastReady));
     const links = document.createElement('div');
     links.className = 'menu-links';
     for (const [label, run] of [['Settings', showSettings], ['Guide', () => showGuide()], ['About', showAbout]]) {
@@ -5904,12 +6078,12 @@ const GUIDE = {
     'Power boxes (gifts on every track): 🚀 Rocket flies at the coaster ahead (it can jump it), 📦 Crate lands on the track in front of it (or behind you if you lead), ⚡ Turbo. Fire with ↓ / Use. Further back, better powers.',
     'A track\'s coins come back a second after they\'re taken. 7 maps, one per zone; your best place and time are kept.']],
   blast: ['Blast Ride', [
-    'Monsters come in ever bigger hordes. Your gun shoots the nearest ones by itself: your job is to stay alive. Survive 10 minutes to clear an area and open the next.',
-    'Three tracks side by side. ← → (or the ◀ Track ▶ buttons) jump you across to the next track. Jump (↑ / Space) hops; hold Brake (↓) to slow down.',
-    'Chargers run down a track at you: jump them or switch track. Spitters beside the course spit at where you\'ll be (a red ring): switch track, jump, or brake. Walkers can\'t reach you high up; flyers can, so shoot them first.',
-    'Kills give experience. Each level up pauses the game: pick one of three upgrades. Silver, gold and diamond cards are stronger in that order.',
-    'One special power per run (bubble shield, attack drone, shock nova, spinning blades, chain lightning); picking it again makes it stronger.',
-    'A boss comes every 3 minutes and spits at two of the three tracks: take the clear one. Cliffs: glide across and steer into the blue updrafts.']],
+    'Your gun shoots the nearest monsters by itself: your job is to stay alive. An area: a run (about a minute), an arena, a run, an arena, a last run, then the boss.',
+    'Runs: the tracks split and merge (2-4 lines), turn and twist. ← → (or ◀ Track ▶) jump you across to the next track; Jump (↑ / Space) hops; hold Brake (↓) to slow down.',
+    'Striped walls can\'t be jumped: jump across to a clear track (there\'s always one next to it). Blocks, chargers and spit (a red ring) you can jump, jump across from, or brake for.',
+    'Winged elites circle you and fire bolts that always hit: your gun shoots them first, kill them fast. Walkers can\'t reach you high up; flyers can.',
+    'Arenas: you glide into a loop full of monsters. Kill them all (you get some health back), then ride round into the updraft to fly on. The boss sits in the middle of its loop, spits at two tracks (take the third) and calls in elites: kill it to clear the area.',
+    'Kills give experience; each level up pauses the game for a pick of three cards (silver, gold, diamond), and one special power per run (shield, drone, nova, blades, lightning).']],
   controls: ['Controls', [
     'Phone: the buttons at the bottom (Lean ◀ ▶, Brake, Jump). In Settings, Steering: Tilt phone lets you turn the phone like a wheel to lean.',
     'Keyboard: ← → lean, ↑ / Space jump, ↓ brake, V seat view, R restart, T main menu, M full map (maze), Enter starts.',
@@ -8527,12 +8701,13 @@ function drawRaceHud() {
   }
 }
 
-/* ----- Blast Ride (browser): the circuit, monsters, shots, level-up cards and HUD ----- */
-const BLAST_VERSION = 'Blast Ride test 1 (first version: 7 areas, 5 monster kinds, bosses, 11 upgrades, 5 special powers)';
+/* ----- Blast Ride (browser): the runs and arenas, monsters, shots, level-up cards and HUD ----- */
+const BLAST_VERSION = 'Blast Ride test 2 (runs and arenas: splitting tracks, twists, walls, winged elites; the boss far out over its loop: glide to it from the blue pads)';
 const BLAST_TIER = [['Silver', '#c7ced8', '#20263a'], ['Gold', '#ffcf3f', '#2a1f00'], ['Diamond', '#7fe6ff', '#062a3a']];
+const BLAST_STAGE_NAME = { run: 'Run', arena: 'Arena', boss: 'Boss' };
 let blast = null, blastW = null, blastZone = 0;
 const blastPress = { hop: 0, l: false, r: false };
-let blastSave = { cleared: 0, best: {}, kills: {} };   // areas cleared; longest ride and most kills per area
+let blastSave = { cleared: 0, best: {}, kills: {}, reach: {} };   // areas cleared; fastest clear, kills and furthest stage per area
 try { Object.assign(blastSave, JSON.parse(localStorage.getItem('rollercoasterracer.blast')) || {}); } catch (_) {}
 const saveBlast = () => { try { localStorage.setItem('rollercoasterracer.blast', JSON.stringify(blastSave)); } catch (_) {} };
 const blastOpen = zi => TEST_BUILD || zi <= blastSave.cleared;
@@ -8546,69 +8721,94 @@ function blastLook(kind, zone) {
   if (kind === 'charger') return [walk.name, 2.3];
   if (kind === 'spitter') return [zone === 'volcano' ? 'slime' : 'imp', 2];
   if (kind === 'brute') return [zone === 'mountains' ? 'robot' : 'yeti', 3.4];
-  return [HUNT_BOSS[zone].name, 1.25];
+  if (kind === 'elite') return [zone === 'volcano' ? 'eagle' : 'firebird', 2.2];
+  return [HUNT_BOSS[zone].name, 1.4];
+}
+// the rails of one track: every line (and in a split or merge, each line's curve from where it was to where it goes)
+function blastRails(T) {
+  const curves = [], seg = (s0, s1, lat) => { const pts = []; for (let s = s0; s <= s1 + 0.01; s += 3) { const q = blastPt(T, s, lat(s), 0); pts.push(q); } return pts; };
+  if (T.closed) { for (let j = 0; j < 3; j++) curves.push(seg(0, T.L, () => blastLatN(3, j))); return curves; }
+  for (const ly of T.layouts) for (let j = 0; j < ly.n; j++) curves.push(seg(ly.s0, Math.min(ly.s1, T.L), () => blastLatN(ly.n, j)));
+  for (const t of T.trans) {
+    const k = s => smooth01((s - t.s0) / (t.s1 - t.s0)), pairs = new Set();
+    for (let j = 0; j < t.to; j++) pairs.add(blastNearest(t.from, blastLatN(t.to, j)) + '>' + j);
+    for (let i = 0; i < t.from; i++) pairs.add(i + '>' + blastNearest(t.to, blastLatN(t.from, i)));
+    for (const pr of pairs) { const [i, j] = pr.split('>').map(Number), a = blastLatN(t.from, i), b = blastLatN(t.to, j); curves.push(seg(t.s0, t.s1, s => a + (b - a) * k(s))); }
+  }
+  return curves;
 }
 function buildBlastWorld() {
-  const T = blast.T, g = new THREE.Group(), o = new THREE.Object3D(), m4 = new THREE.Matrix4();
-  const there = u => !T.gapList.some(gp => u >= gp.s0 && u < gp.s1);
-  for (const ln of T.lanes) {                                    // steel tracks round the circuit (none across a gap)
-    const tube = { pos: [], nor: [], idx: [] };
-    let run = [];
-    const flush = () => { if (run.length > 2) { addTube(tube, run, -5, 3, 1.5, 8); addTube(tube, run, 5, 3, 1.5, 8); addTube(tube, run, 0, -4, 2.6, 10); } run = []; };
-    ln.pts.forEach((p, k) => { if (there(k * 3)) run.push(p); else flush(); }); flush();
+  const g = new THREE.Group(), o = new THREE.Object3D(), m4 = new THREE.Matrix4(), G = runGeometries();
+  const near = new Set(), key = (x, y) => `${Math.floor(x / 60)},${Math.floor(y / 60)}`;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  const obsMeshes = new Map(), wallGeo = new THREE.BoxGeometry(6, 46, 46).translate(0, 23, 0);
+  const stripe = document.createElement('canvas'); stripe.width = 64; stripe.height = 64;
+  { const x = stripe.getContext('2d'); for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#ffffff' : '#e5484d'; x.beginPath(); x.moveTo(i * 16 - 64, 64); x.lineTo(i * 16 - 48, 64); x.lineTo(i * 16, 0); x.lineTo(i * 16 - 16, 0); x.fill(); } }
+  const stripeTex = new THREE.CanvasTexture(stripe); stripeTex.encoding = THREE.sRGBEncoding;
+  const wallMat = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.6 });
+  blast.tracks.forEach((T, ti) => {
+    const tube = { pos: [], nor: [], idx: [] }, ties = [], pil = [];
+    for (const c of blastRails(T)) {
+      addTube(tube, c, -5, 3, 1.5, 8); addTube(tube, c, 5, 3, 1.5, 8); addTube(tube, c, 0, -4, 2.6, 10);
+      for (let i = 0; i < c.length; i += 6) ties.push(c[i]);
+      for (let i = 3; i < c.length; i += 20) if (c[i].uz > 0.95 && c[i].z > 14) pil.push(c[i]);
+      for (let i = 0; i < c.length; i += 8) { const p = c[i]; x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); for (let a = -2; a <= 2; a++) for (let b2 = -2; b2 <= 2; b2++) near.add(key(p.x + a * 60, p.y + b2 * 60)); }
+    }
     const tm = tubeMesh(tube, MAT.rail); tm.castShadow = tm.receiveShadow = true; g.add(tm);
-    const ties = [], pil = [];
-    for (let s = 4.5; s < ln.length; s += 18) if (there(s)) ties.push(pointAt(ln, s));
     const tieM = new THREE.InstancedMesh(tieGeometry(), MAT.tie, ties.length);
     ties.forEach((p, i) => { const fr = frameAt(p); tieM.setMatrixAt(i, m4.makeBasis(fr.f, fr.up, fr.right).setPosition(p.x, p.z, p.y)); });
     tieM.castShadow = true; g.add(tieM);
-    for (let s = 25; s < ln.length; s += 60) { const p = pointAt(ln, s); if (p.z > 14 && there(s)) pil.push(p); }
     const pm = new THREE.InstancedMesh(GEO.pillar, MAT.pillar, pil.length);
     pil.forEach((p, i) => { o.position.set(p.x, -2, p.y); o.rotation.set(0, 0, 0); o.scale.set(1.7, p.z - 6.5 + 2, 1.7); o.updateMatrix(); pm.setMatrixAt(i, o.matrix); });
     g.add(pm);
-  }
-  const draftMat = new THREE.MeshBasicMaterial({ color: 0x8fd8ff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false });
-  const colGeo = new THREE.CylinderGeometry(1, 1, 1, 24, 1, true);
-  for (const gp of T.gapList) {
-    for (const d of gp.drafts) {                                 // updrafts in each gap
-      const sm = (d.s0 + d.s1) / 2, q = pointAt(T.centre, sm), fr = frameAt(q), top = T.zAt(gp.s0) + 400, bot = -150;
-      const col = new THREE.Mesh(colGeo, draftMat);
-      col.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, new THREE.Vector3(0, 1, 0), new THREE.Vector3().crossVectors(fr.f, new THREE.Vector3(0, 1, 0)).normalize()));
-      col.position.set(q.x - q.ty * d.lat, (top + bot) / 2, q.y + q.tx * d.lat); col.scale.set((d.s1 - d.s0) / 2, top - bot, BLAST.glide.draftR);
-      col.renderOrder = 3; g.add(col);
+    for (const ob of T.obs) {                                    // walls (striped, too tall to jump) and blocks
+      const p = blastPt(T, ob.s, blastLaneLat(T, ob.s, ob.lane), 0), fr = frameAt(p);
+      const mesh = new THREE.Mesh(ob.kind === 'wall' ? wallGeo : G.block, ob.kind === 'wall' ? wallMat : MAT.car);
+      mesh.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, fr.up, fr.right)); mesh.position.set(p.x, p.z, p.y); mesh.castShadow = true;
+      g.add(mesh); obsMeshes.set(ti + ':' + ob.id, mesh);
     }
-    // a blue GLIDE arch at the cliff edge
-    const a = pointAt(T.centre, gp.s0 - 60), fr = frameAt(a), w = BLAST.gap * BLAST.lanes + 40, ag = new THREE.Group();
-    const c = document.createElement('canvas'); c.width = 256; c.height = 32; const x = c.getContext('2d');
-    for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) % 2 ? '#2f9cf5' : '#bfe8ff'; x.fillRect(i * 8, j * 8, 8, 8); }
-    x.font = 'bold 24px sans-serif'; x.textAlign = 'center'; x.fillStyle = '#fff'; x.strokeStyle = '#0b4f8a'; x.lineWidth = 4; for (const cx of [64, 192]) { x.strokeText('GLIDE', cx, 25); x.fillText('GLIDE', cx, 25); }
-    const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
-    const face = new THREE.MeshBasicMaterial({ map: tex }), banner = new THREE.Mesh(new THREE.BoxGeometry(4, 14, w), [face, face, MAT.pillar, MAT.pillar, MAT.pillar, MAT.pillar]);
-    banner.position.y = 62; ag.add(banner);
-    for (const sd of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(5, 70, 5), MAT.pillar); post.position.set(0, 35, sd * w / 2); ag.add(post); }
-    ag.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, new THREE.Vector3(0, 1, 0), new THREE.Vector3().crossVectors(fr.f, new THREE.Vector3(0, 1, 0)).normalize()));
-    ag.position.set(a.x, a.z - 6, a.y); g.add(ag);
+    if (!T.closed) {                                            // a GLIDE arch at the end of each run
+      const a = blastPt(T, T.L - 40, 0), fr = frameAt(a), w = BLAST.gap * 3 + 60, ag = new THREE.Group();
+      const c = document.createElement('canvas'); c.width = 256; c.height = 32; const x = c.getContext('2d');
+      for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) % 2 ? '#2f9cf5' : '#bfe8ff'; x.fillRect(i * 8, j * 8, 8, 8); }
+      x.font = 'bold 22px sans-serif'; x.textAlign = 'center'; x.fillStyle = '#fff'; x.strokeStyle = '#0b4f8a'; x.lineWidth = 4; for (const cx of [64, 192]) { x.strokeText(T.k === 2 ? 'BOSS' : 'ARENA', cx, 25); x.fillText(T.k === 2 ? 'BOSS' : 'ARENA', cx, 25); }
+      const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
+      const face = new THREE.MeshBasicMaterial({ map: tex }), banner = new THREE.Mesh(new THREE.BoxGeometry(4, 14, w), [face, face, MAT.pillar, MAT.pillar, MAT.pillar, MAT.pillar]);
+      banner.position.y = 62; ag.add(banner);
+      for (const sd of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(5, 70, 5), MAT.pillar); post.position.set(0, 35, sd * w / 2); ag.add(post); }
+      ag.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, new THREE.Vector3(0, 1, 0), new THREE.Vector3().crossVectors(fr.f, new THREE.Vector3(0, 1, 0)).normalize()));
+      ag.position.set(a.x, a.z - 6, a.y); g.add(ag);
+    }
+  });
+  // each arena's way out: an updraft column at its exit, lit once the arena is cleared
+  const exits = blast.tracks.map(T => {
+    if (!T.closed || T.kind === 'boss') return null;
+    const q = blastPt(T, T.exit, 0), col = new THREE.Mesh(new THREE.CylinderGeometry(70, 70, 700, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x8fd8ff, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }));
+    col.position.set(q.x, q.z + 300, q.y); col.renderOrder = 3; g.add(col); return col;
+  });
+  // updraft pads on the boss's loop
+  for (const T of blast.tracks) for (const pad of T.pads || []) {
+    const q = blastPt(T, pad, 0), col = new THREE.Mesh(new THREE.CylinderGeometry(BLAST.gap * 1.6, BLAST.gap * 1.6, 500, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x8fd8ff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }));
+    col.position.set(q.x, q.z + 220, q.y); col.renderOrder = 3; g.add(col);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(BLAST.gap * 1.6, 3, 8, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2f9cf5, toneMapped: false })); ring.position.set(q.x, q.z + 2, q.y); g.add(ring);
   }
-  // trees round the circuit, kept off the track
-  const near = new Set(), key = (x, y) => `${Math.floor(x / 60)},${Math.floor(y / 60)}`;
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  for (const p of T.centre.pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) near.add(key(p.x + i * 60, p.y + j * 60)); }
-  const rs = mulberry32(T.zi * 31 + 9), nT = rich() ? 1300 : 500;
+  // trees, kept off the tracks
+  const rs = mulberry32(blast.zi * 31 + 9), nT = rich() ? 2600 : 1000;
   for (const kind of ['broadleaf', 'conifer']) {
     const list = [];
     for (let i = 0; i < nT / 2; i++) {
-      const x = x0 - 1200 + rs() * (x1 - x0 + 2400), y = y0 - 1200 + rs() * (y1 - y0 + 2400);
+      const x = x0 - 900 + rs() * (x1 - x0 + 1800), y = y0 - 900 + rs() * (y1 - y0 + 1800);
       if (near.has(key(x, y))) continue;
       const sc = 0.8 + rs() * 0.9; o.position.set(x, 0, y); o.rotation.set(0, rs() * 6.283, 0); o.scale.set(sc, sc * (0.85 + rs() * 0.4), sc); o.updateMatrix(); list.push(o.matrix.clone());
     }
     const tm2 = new THREE.InstancedMesh(treeGeometry(kind), MAT.tree, list.length);
-    list.forEach((mt, i) => tm2.setMatrixAt(i, mt)); tm2.castShadow = true; tm2.visible = ['plains', 'mountains', 'sea'].includes(T.zone); g.add(tm2);
+    list.forEach((mt, i) => tm2.setMatrixAt(i, mt)); tm2.castShadow = true; tm2.visible = ['plains', 'mountains', 'sea'].includes(blast.zone); g.add(tm2);
   }
-  // shots (glowing pellets), spit balls and the rings where they'll land
+  // shots (glowing pellets), elite bolts, spit balls and the rings where they'll land
   const shotM = new THREE.InstancedMesh(new THREE.SphereGeometry(2.6, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe066, toneMapped: false }), 160);
-  shotM.frustumCulled = false; g.add(shotM);
-  const blobM = new THREE.InstancedMesh(huntGeometries().fireball || new THREE.SphereGeometry(6, 10, 8), MAT.car, 40), ringM = new THREE.InstancedMesh(runGeometries().marker, MAT.marker, 40);
-  blobM.frustumCulled = ringM.frustumCulled = false; g.add(blobM, ringM);
+  const boltM = new THREE.InstancedMesh(new THREE.SphereGeometry(5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3df2, toneMapped: false }), 40);
+  const blobM = new THREE.InstancedMesh(huntGeometries().fireball || new THREE.SphereGeometry(6, 10, 8), MAT.car, 40), ringM = new THREE.InstancedMesh(G.marker, MAT.marker, 40);
+  for (const m of [shotM, boltM, blobM, ringM]) { m.frustumCulled = false; g.add(m); }
   const wing = raceWing(profile.color); runWorld.player.g.add(wing);
   const bubble = new THREE.Mesh(new THREE.SphereGeometry(26, 20, 14), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.28, depthWrite: false, toneMapped: false }));
   bubble.position.y = 10; bubble.visible = false; runWorld.player.g.add(bubble);
@@ -8618,7 +8818,7 @@ function buildBlastWorld() {
   const novaMat = new THREE.MeshBasicMaterial({ color: 0x8fd8ff, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
   const nova = new THREE.Mesh(new THREE.TorusGeometry(1, 0.04, 6, 48).rotateX(Math.PI / 2), novaMat); nova.visible = false; g.add(nova);
   runWorld.group.add(g);
-  blastW = { g, zi: T.zi, foes: new Map(), shotM, blobM, ringM, wing, bubble, blades, drone, nova, novaT: -9, bubbleUntil: 0, fx: [], pops: [], hurtT: -9 };
+  blastW = { g, zi: blast.zi, foes: new Map(), obsMeshes, exits, shotM, boltM, blobM, ringM, wing, bubble, blades, drone, nova, novaT: -9, bubbleUntil: 0, fx: [], pops: [], hurtT: -9 };
 }
 function showBlastReady() {
   closeGarage();
@@ -8631,7 +8831,7 @@ function showBlastReady() {
   resetBlast();
   state = 'ready';
   trackNameEl.textContent = 'Blast Ride';
-  showOverlay('Blast Ride', `Your gun shoots by itself: you keep the coaster alive. Jump, brake and jump across to another track to dodge; kill monsters to level up and pick upgrades. Survive ${BLAST.runT / 60} minutes. More in the Guide.`,
+  showOverlay('Blast Ride', 'Your gun shoots by itself: you keep the coaster alive. Jump, and jump across to another track, to dodge. Run, clear two arenas, then beat the boss in its loop. More in the Guide.',
     [{ label: 'Start', run: startBlast }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. T goes to the main menu.', custom: el => {
       const row = document.createElement('div');
       row.className = 'seg-row';
@@ -8643,9 +8843,9 @@ function showBlastReady() {
         row.children[1].appendChild(b);
       });
       const p = t => { const e = document.createElement('p'); e.className = 'run-best'; e.textContent = t; return e; };
-      const bt = blastSave.best[blastZone], k = blastSave.kills[blastZone];
+      const bt = blastSave.best[blastZone], k = blastSave.kills[blastZone], r = blastSave.reach[blastZone];
       const ver = p(BLAST_VERSION); ver.style.opacity = '0.6';
-      el.replaceChildren(row, p(bt ? `Best here: ${bt >= BLAST.runT ? 'cleared' : mmss(bt)}, ${k || 0} kills.` : 'Clear an area to open the next.'), ver);
+      el.replaceChildren(row, p(bt ? `Cleared in ${mmss(bt)} (${k || 0} kills).` : r ? `Furthest: ${BLAST_STAGE_NAME[BLAST.plan[r]]} ${r + 1} of ${BLAST.plan.length}.` : 'Clear an area to open the next.'), ver);
     } });
 }
 function resetBlast() {
@@ -8658,6 +8858,7 @@ function resetBlast() {
   if (!blastW) buildBlastWorld();
   for (const m of blastW.foes.values()) blastW.g.remove(m);
   blastW.foes.clear(); blastW.fx = []; blastW.pops = [];
+  for (const m of blastW.obsMeshes.values()) m.visible = true;
   runPress.jump = false; blastPress.hop = 0;
   elapsed = 0; particles = []; cam.shake = 0;
   applyZoneEnv(0, true);
@@ -8676,9 +8877,8 @@ function readBlastInput() {
   if (l && !blastPress.l) blastPress.hop = -1;                  // a press: jump across to that side
   if (r && !blastPress.r) blastPress.hop = 1;
   blastPress.l = l; blastPress.r = r;
-  const tl = tiltSteer();
-  return { jump: runPress.jump, hop: blastPress.hop, steer: (l ? -1 : 0) + (r ? 1 : 0) || (tl !== null ? tl : 0),
-           brake: keys.has('arrowdown') || keys.has('s') || touch.brake };
+  return { jump: runPress.jump, hop: blastPress.hop, brake: keys.has('arrowdown') || keys.has('s') || touch.brake,
+           steer: (l ? -1 : 0) + (r ? 1 : 0), dive: keys.has('arrowup') || keys.has('w') || keys.has(' ') || touch.jump };   // gliding: steer, hold Jump to dive
 }
 // level up: the game waits while you pick one of three cards
 function showBlastCards() {
@@ -8729,56 +8929,80 @@ function blastSimStep(input, now) {
     else if (ev.type === 'hit') { if (W.fx.length < 80) W.fx.push({ kind: 'num', id: ev.id, text: (ev.d < 1 ? ev.d.toFixed(1) : Math.round(ev.d)) + (ev.crit ? '!' : ''), crit: ev.crit, t0: now }); }
     else if (ev.type === 'kill') {
       kills++;
-      const n = ev.boss ? 60 : 10, cols = ev.boss ? ['#ffd23f', '#ff5a4f', '#ffffff'] : ['#ff8a3d', '#ffd23f', '#9b59d0'];
+      const big = ev.boss || ev.kind === 'elite', n = ev.boss ? 60 : big ? 24 : 10, cols = big ? ['#ffd23f', '#ff5a4f', '#ffffff'] : ['#ff8a3d', '#ffd23f', '#9b59d0'];
       for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, sp2 = 40 + Math.random() * (ev.boss ? 260 : 120); particles.push({ x: ev.pos.x, y: ev.pos.y, h: ev.pos.z + 8, vx: Math.cos(a) * sp2, vy: Math.sin(a) * sp2, vh: 60 + Math.random() * 120, life: 0.6, max: 0.6, c: cols[i % 3] }); }
-      if (ev.boss) { SFX.play('killBig'); cam.shake = Math.max(cam.shake, 0.8); pop('BOSS DOWN! +health', 2000, true); }
+      if (ev.kind === 'elite') SFX.play('killBig');
     }
     else if (ev.type === 'pop') for (let i = 0; i < 6; i++) particles.push({ x: ev.pos.x, y: ev.pos.y, h: ev.pos.z + 8, vx: (Math.random() - 0.5) * 120, vy: (Math.random() - 0.5) * 120, vh: 80, life: 0.4, max: 0.4, c: '#ffffff' });
     else if (ev.type === 'boom') for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; particles.push({ x: ev.pos.x, y: ev.pos.y, h: ev.pos.z, vx: Math.cos(a) * ev.r * 3, vy: Math.sin(a) * ev.r * 3, vh: 20, life: 0.3, max: 0.3, c: '#ffb52e' }); }
     else if (ev.type === 'zap') W.fx.push({ kind: 'zap', from: ev.from, to: ev.to, t0: now });
     else if (ev.type === 'nova') { SFX.play('boom'); W.novaT = now; W.novaR = ev.r; }
     else if (ev.type === 'shield') { SFX.play('fly'); W.bubbleUntil = now + (2 + 0.6 * blast.p.special.lvl) * 1000; pop('BUBBLE SHIELD!', 1000, true); }
-    else if (ev.type === 'hurt') { SFX.play('hurt'); cam.shake = Math.max(cam.shake, 0.5); W.hurtT = now; }
+    else if (ev.type === 'hurt') { SFX.play('hurt'); cam.shake = Math.max(cam.shake, ev.why === 'wall' ? 0.8 : 0.5); W.hurtT = now; if (ev.why === 'wall') pop('WALL! Jump across to a clear track', 1300); }
+    else if (ev.type === 'smash') { const m = W.obsMeshes.get(ev.track + ':' + ev.id); if (m) m.visible = false; SFX.play('smash'); }
     else if (ev.type === 'level') SFX.play('speedup');
-    else if (ev.type === 'boss') { SFX.play('monster'); pop(`BOSS ${ev.no}: ${HUNT_BOSS[blast.zone].name.toUpperCase()}! It spits at two tracks: take the third`, 2600); }
+    else if (ev.type === 'elite') { SFX.play('monster'); if (!ev.boss) pop('ELITE! Its bolts always hit: it\'s shot first', 1600); }
+    else if (ev.type === 'bolt') SFX.play('pew');
+    else if (ev.type === 'boss') { SFX.play('monster'); pop(`${HUNT_BOSS[blast.zone].name.toUpperCase()}! It spits at two tracks: take the third`, 2600); }
+    else if (ev.type === 'arena') pop(ev.boss ? 'THE BOSS\'S LOOP' : `ARENA: kill all ${ev.n} to get out`, 2000, true);
+    else if (ev.type === 'clear') { SFX.play('zone'); pop(`ALL CLEAR! +${Math.round(ev.heal)} health. Ride round into the updraft`, 2600, true); }
+    else if (ev.type === 'updraft' || ev.type === 'launch') SFX.play('rise');
+    else if (ev.type === 'swoop') { SFX.play('monster'); pop('THE BOSS SWOOPS IN: shoot it!', 1800, true); }
+    else if (ev.type === 'fall') { SFX.play('whistle'); pop('MISSED THE TRACKS! Back on the loop…', 1600); }
+    else if (ev.type === 'back') SFX.play('land');
+    else if (ev.type === 'run') pop(`RUN ${ev.no}`, 1200, true);
     else if (ev.type === 'volley' || ev.type === 'spit') SFX.play('pew');
     else if (ev.type === 'splat') { if (ev.hit) SFX.play('splash'); }
     else if (ev.type === 'glide') SFX.play('whoosh');
-    else if (ev.type === 'land' || ev.type === 'back') SFX.play('land');
-    else if (ev.type === 'fall') { SFX.play('whistle'); pop('TOO LOW! Carried across…', 1600); }
+    else if (ev.type === 'land') SFX.play('land');
     else if (ev.type === 'dead') { state = 'crashed'; crashTime = now; countEl.textContent = ''; SFX.play('crash'); }
-    else if (ev.type === 'won') { state = 'won'; crashTime = now; countEl.textContent = ''; SFX.play('finish'); }
+    else if (ev.type === 'won') { state = 'won'; crashTime = now; countEl.textContent = ''; SFX.play('finish'); cam.shake = 0.8; }
   }
   if (kills) SFX.play('kill');
 }
 function blastRecord() {
-  const b = blast, zi = b.zi, t = Math.min(b.time, BLAST.runT), was = blastSave.best[zi] || 0;
-  const newBest = t > was || (t === was && b.kills > (blastSave.kills[zi] || 0));
-  if (newBest) { blastSave.best[zi] = +t.toFixed(1); blastSave.kills[zi] = b.kills; }
-  if (b.won && zi + 1 > blastSave.cleared) blastSave.cleared = Math.min(BLAST.zones.length, zi + 1);
+  const b = blast, zi = b.zi;
+  let nb = false;
+  if (b.won) { if (!blastSave.best[zi] || b.time < blastSave.best[zi]) { blastSave.best[zi] = +b.time.toFixed(1); blastSave.kills[zi] = b.kills; nb = true; } if (zi + 1 > blastSave.cleared) blastSave.cleared = Math.min(BLAST.zones.length, zi + 1); }
+  blastSave.reach[zi] = Math.max(blastSave.reach[zi] || 0, b.stage);
   saveBlast();
-  return newBest;
+  return nb;
 }
 function showBlastOver() {
   const b = blast, nb = blastRecord(), sp = b.p.special ? ` Special: ${BLAST_SPECIAL[b.p.special.id].name} ${b.p.special.lvl}.` : '';
-  showOverlay(b.won ? 'Area cleared!' : 'Knocked out', (b.won ? `You survived ${mmss(BLAST.runT)}` : `You lasted ${mmss(b.time)} of ${mmss(BLAST.runT)}`) + `: level ${b.level}, ${b.kills} kills, ${b.bossNo - (b.boss ? 1 : 0)} boss${b.bossNo === 1 ? '' : 'es'} out.${sp}` + (nb ? ' A new best here!' : '') + (b.won && b.zi + 1 < BLAST.zones.length ? ` ${RACE_NAME[BLAST.zones[b.zi + 1]]} is open.` : ''),
+  showOverlay(b.won ? 'Area cleared!' : 'Knocked out', (b.won ? `Boss down in ${mmss(b.time)}` : `Out in ${BLAST_STAGE_NAME[BLAST.plan[b.stage]]} ${b.stage + 1} of ${BLAST.plan.length}, after ${mmss(b.time)}`) + `: level ${b.level}, ${b.kills} kills.${sp}` + (nb ? ' A new best here!' : '') + (b.won && b.zi + 1 < BLAST.zones.length ? ` ${RACE_NAME[BLAST.zones[b.zi + 1]]} is open.` : ''),
     [{ label: 'Ride again', run: startBlast }, { label: 'Blast Ride', run: showBlastReady }, { label: 'Main menu', run: showTitle }], { hint: 'Enter rides again, T goes to the main menu.' });
 }
+// where you are and how you're turned: on a track (rolling through twists) or gliding along the curve
+function blastPose() {
+  const b = blast, p = b.p;
+  if (p.glide) {
+    const g = p.glide, f = new THREE.Vector3(Math.cos(g.h), clamp(g.vz / BLAST.glide.v, -0.6, 0.6), Math.sin(g.h)).normalize(), up0 = new THREE.Vector3(0, 1, 0);
+    const right = new THREE.Vector3().crossVectors(f, up0).normalize(), up = new THREE.Vector3().crossVectors(right, f).normalize();
+    up.applyAxisAngle(f, -(blastPress.l ? -1 : blastPress.r ? 1 : 0) * 0.45); right.crossVectors(f, up).normalize();   // banks into turns
+    return { pos: v3w(g), f, up, right, flat: new THREE.Vector3(Math.cos(g.h), 0, Math.sin(g.h)) };
+  }
+  if (p.fly) {
+    const k = p.fly.t / p.fly.T, a = blastPos(b), c = bez(p.fly.P, Math.min(1, k + 0.02)), f = new THREE.Vector3(c.x - a.x, c.z - a.z, c.y - a.y).normalize();
+    const up = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3().crossVectors(f, up).normalize();
+    return { pos: v3w(a), f, up: new THREE.Vector3().crossVectors(right, f).normalize(), right, flat: new THREE.Vector3(f.x, 0, f.z).normalize() };
+  }
+  const T = b.tracks[p.track], q = blastPt(T, p.s, blastLat(b), blastHeight(p)), fr = frameAt(q);
+  return { pos: v3w(q), f: fr.f, up: fr.up, right: fr.right, flat: new THREE.Vector3(q.tx, 0, q.ty).normalize() };
+}
 function blastCamera(dt, snap) {
-  const p = blast.p, me = blastPos(p), fr = frameAt(pointAt(blast.T.centre, blastU(blast.T, p.s)));
-  const f = new THREE.Vector3(fr.f.x, 0, fr.f.z).normalize(), pos = v3w(me);
-  camF.lerp(f, snap ? 1 : 1 - Math.exp(-dt * 4)).normalize();
-  camUp.set(0, 1, 0);
+  const ps = blastPose();
+  camF.lerp(ps.flat, snap ? 1 : 1 - Math.exp(-dt * 4)).normalize();
   if (cam.view === 'seat') {
-    const eye = pos.clone().add(new THREE.Vector3(0, 22, 0));
-    camera3.up.set(0, 1, 0); camera3.position.copy(eye); camera3.fov = 80; camera3.updateProjectionMatrix();
-    camera3.lookAt(eye.clone().addScaledVector(camF, 100).add(new THREE.Vector3(0, -12, 0)));
+    const eye = ps.pos.clone().addScaledVector(ps.up, 22);
+    camera3.up.copy(ps.up); camera3.position.copy(eye); camera3.fov = 80; camera3.updateProjectionMatrix();
+    camera3.lookAt(eye.clone().addScaledVector(ps.f, 100).addScaledVector(ps.up, -12));
     return;
   }
-  const air = p.air ? 1 : 0;
+  const air = blast.p.fly || blast.p.glide ? 1 : 0;
   blastW.airCam = (blastW.airCam || 0) + (air - (blastW.airCam || 0)) * (snap ? 1 : 1 - Math.exp(-dt * 2));
-  const target = pos.clone().add(new THREE.Vector3(0, 10, 0));
-  const desired = target.clone().addScaledVector(camF, -(130 + 30 * blastW.airCam)).add(new THREE.Vector3(0, 95 + 30 * blastW.airCam, 0));   // high and behind: see what's coming from the sides
+  const target = ps.pos.clone().add(new THREE.Vector3(0, 10, 0));
+  const desired = target.clone().addScaledVector(camF, -(130 + 40 * blastW.airCam)).add(new THREE.Vector3(0, 95 + 40 * blastW.airCam, 0));   // high and behind: see what's coming from the sides
   cam.pos.lerp(desired, snap ? 1 : 1 - Math.exp(-dt * 6)); cam.pos.y = Math.max(cam.pos.y, 10);
   cam.look.lerp(target.clone().addScaledVector(camF, 110), snap ? 1 : 1 - Math.exp(-dt * 8));
   camera3.up.set(0, 1, 0); camera3.position.copy(cam.pos);
@@ -8789,62 +9013,59 @@ function blastCamera(dt, snap) {
 function syncBlastScene() {
   syncSky();
   applyZoneEnv(1 / 60, false);
-  const b = blast, p = b.p, T = b.T, W = blastW, t = performance.now() / 1000, now = performance.now();
+  const b = blast, p = b.p, W = blastW, t = performance.now() / 1000, now = performance.now(), me = blastPos(b), ps = blastPose();
   if (!runWorld.groundAt || Math.hypot(camera3.position.x - runWorld.groundAt.x, camera3.position.z - runWorld.groundAt.y) > 1500) recentreGround(camera3.position.x, camera3.position.z);
-  const me = blastPos(p), q = pointAt(T.centre, blastU(T, p.s)), fr = frameAt(q);
   followSun(me.x, me.y, me.z);
   syncSparks(runWorld.sparks);
   const car = runWorld.player;
-  car.g.visible = cam.view !== 'seat' && !(p.fall > 0 && p.fall < BLAST.glide.fallT - 0.8); car.shadow.visible = false;
-  car.g.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f, fr.up, fr.right)); v3w(me, car.g.position);
-  if (p.fall > 0) car.g.position.y -= 300 * (BLAST.glide.fallT - p.fall);
-  car.g.translateY(8); car.g.rotateX(p.air ? clamp(blastPress.l ? -1 : blastPress.r ? 1 : 0, -1, 1) * 0.4 : p.hop && p.jump >= 0 ? (p.hop.to - p.hop.from) * 0.3 * Math.sin(Math.PI * p.jump / p.jumpT) : 0); car.g.translateY(-8);
-  W.wing.visible = !!p.air;
+  car.g.visible = cam.view !== 'seat'; car.shadow.visible = false;
+  car.g.quaternion.setFromRotationMatrix(tmpM.makeBasis(ps.f, ps.up, ps.right)); car.g.position.copy(ps.pos);
+  car.g.translateY(8); car.g.rotateX(p.hop && p.jump >= 0 ? (p.hop.to - p.hop.from) * 0.3 * Math.sin(Math.PI * p.jump / p.jumpT) : 0); car.g.translateY(-8);
+  W.wing.visible = !!(p.fly || p.glide);
+  if (p.fall > 0) car.g.visible = false;
   W.bubble.visible = now < W.bubbleUntil; W.bubble.material.opacity = 0.2 + 0.1 * Math.sin(t * 8);
-  if (p.inv > 0 && !W.bubble.visible && p.fall <= 0) car.g.visible = car.g.visible && Math.floor(t * 14) % 2 === 0;   // blinking after a hit
+  if (p.inv > 0 && !W.bubble.visible) car.g.visible = car.g.visible && Math.floor(t * 14) % 2 === 0;   // blinking after a hit
+  W.exits.forEach((col, i) => { if (col) { const lit = b.exitOpen && b.stage === i; col.material.opacity = lit ? 0.3 + 0.08 * Math.sin(t * 5) : 0.06; } });
   // monsters
   const G = huntGeometries(), seen = new Set(), cv = camera3.position;
   for (const f of b.foes) {
     let m = W.foes.get(f.id);
     if (!m) {
-      const [name, sc] = blastLook(f.kind, T.zone);
-      m = new THREE.Mesh(G[name], T.zone === 'cave' ? MAT.crystal : MAT.car); m.castShadow = true; m.userData.sc = sc;
+      const [name, sc] = blastLook(f.kind, b.zone);
+      m = new THREE.Mesh(G[name], b.zone === 'cave' || f.kind === 'elite' ? MAT.crystal : MAT.car); m.castShadow = true; m.userData.sc = sc;
       W.g.add(m); W.foes.set(f.id, m);
     }
     seen.add(f.id);
     v3w(blastFoePos(b, f), m.position);
-    if (f.kind !== 'flyer' && f.kind !== 'boss') m.position.y += f.kind === 'charger' ? 0 : Math.abs(Math.sin(t * 7 + f.id)) * 3;
-    const hit = b.time - (f.hitT ?? -9) < 0.08 ? 1.25 : 1;
+    if (f.kind === 'walker' || f.kind === 'brute' || f.kind === 'spitter') m.position.y += Math.abs(Math.sin(t * 7 + f.id)) * 3;
+    const hit = b.time - (f.hitT ?? -9) < 0.08 ? 1.2 : 1;
     m.scale.setScalar(m.userData.sc * hit);
     m.lookAt(cv.x, m.position.y, cv.z);
-    if (f.kind === 'flyer') m.rotateZ(Math.sin(t * 9 + f.id) * 0.25);
+    if (f.kind === 'flyer' || f.kind === 'elite') m.rotateZ(Math.sin(t * (f.kind === 'elite' ? 4 : 9) + f.id) * 0.25);
   }
   for (const [id, m] of W.foes) if (!seen.has(id)) { W.g.remove(m); W.foes.delete(id); }
-  // shots
-  const o = new THREE.Object3D();
-  for (let i = 0; i < 160; i++) {
-    const s = b.shots[i];
-    if (s) { o.position.set(s.x, s.z, s.y); o.scale.setScalar(s.crit ? 1.8 : 1); } else { o.position.set(0, -9999, 0); }
-    o.updateMatrix(); W.shotM.setMatrixAt(i, o.matrix);
-  }
-  W.shotM.instanceMatrix.needsUpdate = true;
+  // shots and bolts
+  const o = new THREE.Object3D(), put = (M, i, x, y, z, sc) => { o.position.set(x, z, y); o.rotation.set(0, 0, 0); o.scale.setScalar(sc); o.updateMatrix(); M.setMatrixAt(i, o.matrix); };
+  for (let i = 0; i < 160; i++) { const s = b.shots[i]; if (s) put(W.shotM, i, s.x, s.y, s.z, s.crit ? 1.8 : 1); else put(W.shotM, i, 0, 0, -9999, 1); }
+  for (let i = 0; i < 40; i++) { const s = b.bolts[i]; if (s) put(W.boltM, i, s.x, s.y, s.z, 1 + 0.3 * Math.sin(t * 30)); else put(W.boltM, i, 0, 0, -9999, 1); }
+  W.shotM.instanceMatrix.needsUpdate = W.boltM.instanceMatrix.needsUpdate = true;
   // spit: a ball flying in an arc, and a red ring where it will land
   for (let i = 0; i < 40; i++) {
     const s = b.blobs[i];
     if (s) {
-      const land = blastWorld(T, s.s, s.lat, 2), k = s.t / s.T;
-      o.position.set(s.from.x + (land.x - s.from.x) * k, s.from.z + (land.z - s.from.z) * k + 160 * k * (1 - k) * 4 * 0.5, s.from.y + (land.y - s.from.y) * k);
+      const T = b.tracks[s.track], land = blastPt(T, s.s, s.lat, 2), k = s.t / s.T;
+      o.position.set(s.from.x + (land.x - s.from.x) * k, s.from.z + (land.z - s.from.z) * k + 160 * k * (1 - k) * 2, s.from.y + (land.y - s.from.y) * k);
       o.rotation.set(t * 5, t * 3, 0); o.scale.setScalar(s.boss ? 1.6 : 1.1); o.updateMatrix(); W.blobM.setMatrixAt(i, o.matrix);
-      const lq = pointAt(T.centre, blastU(T, s.s)), lf = frameAt(lq);
-      o.position.set(land.x, land.z + 1, land.y); o.rotation.set(0, 0, 0); o.quaternion.setFromRotationMatrix(tmpM.makeBasis(lf.f, lf.up, lf.right)); o.scale.setScalar(BLAST.foes.spitter.blobR / 14 * (0.8 + 0.2 * Math.sin(t * 12))); o.updateMatrix(); W.ringM.setMatrixAt(i, o.matrix);
+      const lf = frameAt(land);
+      o.position.set(land.x, land.z, land.y); o.rotation.set(0, 0, 0); o.quaternion.setFromRotationMatrix(tmpM.makeBasis(lf.f, lf.up, lf.right)); o.scale.setScalar(BLAST.foes.spitter.blobR / 14 * (0.8 + 0.2 * Math.sin(t * 12))); o.updateMatrix(); W.ringM.setMatrixAt(i, o.matrix);
       o.quaternion.identity();
-    } else { o.position.set(0, -9999, 0); o.scale.setScalar(1); o.updateMatrix(); W.blobM.setMatrixAt(i, o.matrix); W.ringM.setMatrixAt(i, o.matrix); }
+    } else { put(W.blobM, i, 0, 0, -9999, 1); put(W.ringM, i, 0, 0, -9999, 1); }
   }
-  W.blobM.instanceMatrix.needsUpdate = true; W.ringM.instanceMatrix.needsUpdate = true;
+  W.blobM.instanceMatrix.needsUpdate = W.ringM.instanceMatrix.needsUpdate = true;
   // special powers
-  const sp = p.special, mp = v3w(me);
+  const sp = p.special;
   W.drone.visible = !!(sp && sp.id === 'drone');
-  if (W.drone.visible) { const dp = blastWorld(T, p.s - 10, blastLat(p) + 35, 0); W.drone.position.set(dp.x, me.z + 45 + Math.sin(t * 3) * 4, dp.y); W.drone.scale.setScalar(1.5); W.drone.lookAt(cam.look); }
+  if (W.drone.visible) { W.drone.position.copy(ps.pos).addScaledVector(ps.right, 35).add(new THREE.Vector3(0, 45 + Math.sin(t * 3) * 4, 0)); W.drone.scale.setScalar(1.5); W.drone.lookAt(cam.look); }
   const nb = sp && sp.id === 'orbit' ? blastSp.blades(sp.lvl) : 0;
   W.blades.forEach((m, k) => {
     m.visible = k < nb;
@@ -8852,12 +9073,19 @@ function syncBlastScene() {
   });
   const nk = (now - W.novaT) / 400;
   W.nova.visible = nk < 1;
-  if (W.nova.visible) { W.nova.position.copy(mp); W.nova.scale.setScalar(W.novaR * nk + 1); W.nova.material.opacity = 0.6 * (1 - nk); }
+  if (W.nova.visible) { W.nova.position.copy(ps.pos); W.nova.scale.setScalar(W.novaR * nk + 1); W.nova.material.opacity = 0.6 * (1 - nk); }
 }
 function drawBlastHud() {
-  const b = blast, p = b.p, now = performance.now(), Wd = W, Hp = H_px();
-  // damage numbers and lightning, projected from the 3D view
+  const b = blast, p = b.p, now = performance.now(), Wd = W, Hp = H_px(), st = BLAST.plan[b.stage];
   const v = new THREE.Vector3(), scr = q => { v3w(q, v).project(camera3); return v.z < 1 ? [(v.x + 1) / 2 * Wd, (1 - v.y) / 2 * Hp] : null; };
+  // elites (and the boss): a health bar over each
+  for (const f of b.foes) if (f.kind === 'elite' || f.kind === 'boss') {
+    const s = scr({ x: f.x, y: f.y, z: f.z + (f.kind === 'boss' ? 110 : 45) }); if (!s) continue;
+    const w = f.kind === 'boss' ? 90 : 46;
+    roundRect(s[0] - w / 2, s[1], w, 7, 3.5); ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fill();
+    roundRect(s[0] - w / 2, s[1], w * clamp(f.hp / f.max, 0, 1), 7, 3.5); ctx.fillStyle = f.kind === 'boss' ? '#b44bff' : '#ff3df2'; ctx.fill();
+  }
+  // damage numbers and lightning
   blastW.fx = blastW.fx.filter(f => now - f.t0 < (f.kind === 'zap' ? 160 : 650));
   ctx.textAlign = 'center';
   for (const f of blastW.fx) {
@@ -8867,7 +9095,7 @@ function drawBlastHud() {
       for (let k = 1; k < 5; k++) ctx.lineTo(a[0] + (c[0] - a[0]) * k / 5 + (Math.random() - 0.5) * 14, a[1] + (c[1] - a[1]) * k / 5 + (Math.random() - 0.5) * 14);
       ctx.lineTo(c[0], c[1]); ctx.stroke(); continue;
     }
-    const foe = b.foes.find(o => o.id === f.id); if (foe) f.at = { ...blastFoePos(b, foe) }; if (!f.at) continue;
+    const foe = b.foes.find(o => o.id === f.id); if (foe) { const q = blastFoePos(b, foe); f.at = { x: q.x, y: q.y, z: q.z }; } if (!f.at) continue;
     const s = scr({ x: f.at.x, y: f.at.y, z: f.at.z + 30 }); if (!s) continue;
     const k = (now - f.t0) / 650;
     ctx.globalAlpha = 1 - k; ctx.font = `700 ${f.crit ? 20 : 14}px Fredoka, system-ui, sans-serif`;
@@ -8889,38 +9117,54 @@ function drawBlastHud() {
   roundRect(x + 10, y + 44, (w - 20) * clamp(p.xp / BLAST.xpNeed(b.level), 0, 1), 7, 3.5); ctx.fillStyle = '#2f9cf5'; ctx.fill();
   ctx.font = '600 12px Fredoka, system-ui, sans-serif'; ctx.fillStyle = C.muted;
   ctx.fillText(`💀 ${b.kills}` + (p.special ? `   ${BLAST_SPECIAL[p.special.id].icon} ${BLAST_SPECIAL[p.special.id].name} ${p.special.lvl}` + (p.special.id === 'shield' && p.spT > 0 ? ` (${Math.ceil(p.spT)} s)` : '') : ''), x + 10, y + 64);
-  // time left, and the boss's health
-  ctx.textAlign = 'center'; ctx.font = `700 ${Wd < 600 ? 22 : 28}px Bungee, Fredoka, system-ui, sans-serif`;
-  const tl = Math.max(0, BLAST.runT - b.time), ty = Wd < 600 ? y + 98 : y + 26, tx = Wd < 600 ? x + 50 : Wd / 2;
-  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.strokeText(mmss(tl), tx, ty); ctx.fillStyle = '#ffffff'; ctx.fillText(mmss(tl), tx, ty);
-  if (b.boss) {
-    const bw = Math.min(Wd - 40, 360), bx = (Wd - bw) / 2, by = Wd < 600 ? y + 140 : y + 40;
-    roundRect(bx, by, bw, 12, 6); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
-    roundRect(bx, by, bw * clamp(b.boss.hp / b.boss.max, 0, 1), 12, 6); ctx.fillStyle = '#b44bff'; ctx.fill();
-    ctx.font = '700 12px Fredoka, system-ui, sans-serif'; ctx.fillStyle = '#ffffff'; ctx.fillText('BOSS', Wd / 2, by + 10);
-  }
-  // pops
+  // the stages: run, arena, run, arena, run, boss; and what's left of this one
+  const phone = Wd < 600, cw = phone ? 26 : 34, sx = phone ? x : (Wd - cw * 6 - 10) / 2, sy = phone ? y + 80 : y + 4;
+  BLAST.plan.forEach((k, i) => {
+    roundRect(sx + i * (cw + 2), sy, cw, 18, 6);
+    ctx.fillStyle = i < b.stage ? '#3ecf5a' : i === b.stage ? (k === 'run' ? '#2f9cf5' : k === 'boss' ? '#b44bff' : '#ff8a3d') : 'rgba(0,0,0,0.25)'; ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '700 11px Fredoka, system-ui, sans-serif'; ctx.fillText(k === 'run' ? '➜' : k === 'boss' ? '☠' : '⚔', sx + i * (cw + 2) + cw / 2, sy + 13);
+  });
+  const T = b.tracks[p.track], left = st === 'run' ? (p.fly ? '' : `${Math.max(0, Math.ceil((T.L - p.s) / Math.max(p.v, 60)))} s to the arena`) : st === 'arena' ? (b.exitOpen ? 'Clear! Into the updraft' : `${b.foes.filter(f => f.arena).length} left`) : b.boss ? 'Kill the boss' : '';
+  ctx.textAlign = phone ? 'left' : 'center'; ctx.font = '700 14px Fredoka, system-ui, sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  const lx = phone ? sx : Wd / 2, ly = sy + 36;
+  ctx.strokeText(left, lx, ly); ctx.fillStyle = '#ffffff'; ctx.fillText(left, lx, ly);
+  // pops (wrapped to the screen's width)
   blastW.pops = blastW.pops.filter(pp => pp.until > now);
-  for (const pp of blastW.pops) {                         // (wrapped to the screen's width)
-    ctx.font = `700 ${Wd < 600 ? 16 : 24}px Bungee, Fredoka, system-ui, sans-serif`; ctx.textAlign = 'center';
+  for (const pp of blastW.pops) {
+    ctx.font = `700 ${phone ? 16 : 24}px Bungee, Fredoka, system-ui, sans-serif`; ctx.textAlign = 'center';
     const lines = [''];
     for (const wd of pp.text.split(' ')) { const t2 = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + wd : wd; if (ctx.measureText(t2).width > Wd - 30 && lines[lines.length - 1]) lines.push(wd); else lines[lines.length - 1] = t2; }
-    lines.forEach((ln, i) => { const yy = Hp * 0.34 + i * (Wd < 600 ? 22 : 32); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.strokeText(ln, Wd / 2, yy); ctx.fillStyle = pp.good ? '#5be36b' : '#ff5a4f'; ctx.fillText(ln, Wd / 2, yy); });
+    lines.forEach((ln, i) => { const yy = Hp * 0.34 + i * (phone ? 22 : 32); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.strokeText(ln, Wd / 2, yy); ctx.fillStyle = pp.good ? '#5be36b' : '#ff5a4f'; ctx.fillText(ln, Wd / 2, yy); });
   }
-  // one hint: what's about to hit you, or where the updraft is
+  // one hint: what's about to hit you
   let hint = null;
-  if (state === 'running') {
-    const T = b.T, lat = blastLat(p);
-    const charger = b.foes.find(f => f.kind === 'charger' && Math.abs(blastLaneLat(f.lane) - lat) < 20 && f.s > p.s && (f.s - p.s) / (p.v + BLAST.foes.charger.v) < 1.3);
-    const blob = b.blobs.find(o => Math.abs(o.lat - lat) < 25 && Math.abs(o.s - (p.s + p.v * (o.T - o.t))) < 40);
-    if (p.fall > 0) hint = ['Fell! Carried across…', '#ff5a4f', '#ffffff'];
-    else if (p.air && blastGapAt(T, p.s)) {
-      const g = blastGapAt(T, p.s), u = blastU(T, p.s), d = g.drafts.find(d => d.s1 > u + 20), dl = d ? d.lat - p.air.lat : 0;
-      hint = [!d ? 'Glide on: keep your height' : Math.abs(dl) < BLAST.glide.draftR * 0.7 ? 'Updraft ahead: stay on this line ▲' : dl < 0 ? '◀◀ Updraft this way' : 'Updraft this way ▶▶', '#2f9cf5', '#ffffff'];
+  const B = b.boss;
+  if (B && st === 'boss') {                                  // where the boss is, when it's off the screen
+    const s = scr({ x: B.x, y: B.y, z: B.z }), on = s && s[0] > 20 && s[0] < Wd - 20 && s[1] > 60 && s[1] < Hp - 20;
+    if (!on) {
+      v3w(B, v).project(camera3); let dx = v.x, dy = -v.y; if (v.z > 1) { dx = -dx; dy = -dy; }
+      const a = Math.atan2(dy, dx), cx = Wd / 2 + Math.cos(a) * (Math.min(Wd, Hp) / 2 - 40), cy = Hp / 2 + Math.sin(a) * (Math.min(Wd, Hp) / 2 - 40);
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(-10, -12); ctx.lineTo(-10, 12); ctx.closePath(); ctx.fillStyle = '#b44bff'; ctx.fill(); ctx.restore();
+      ctx.font = '700 12px Fredoka, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffffff'; ctx.fillText('BOSS', cx, cy + 26);
     }
+  }
+  if (state === 'running' && p.glide) {
+    const r = Math.hypot(p.glide.x - T.cx, p.glide.y - T.cy), over = Math.abs(r - T.R) < BLAST.gap * 1.5;
+    const near = B && Math.hypot(B.x - p.glide.x, B.y - p.glide.y) < BLAST.gun.range * (1 + p.up.range);
+    hint = over ? [coarse ? 'Over the tracks: hold Dive to land' : 'Over the tracks: hold ↑ to dive and land', '#2f9cf5', '#ffffff'] : near ? ['In range: shoot it! Then steer back to the loop', '#b44bff', '#ffffff'] : [coarse ? 'Glide: ◀ ▶ steer to the boss, then back' : 'Glide: ← → steer to the boss, then back to the loop', '#2f9cf5', '#ffffff'];
+  } else if (state === 'running' && st === 'boss' && B && B.phase === 'far' && !p.fly && !(p.fall > 0)) hint = [coarse ? 'Boss out of reach: Jump on a blue pad to glide out to it' : 'Boss out of reach: jump on a blue pad to glide out to it', '#b44bff', '#ffffff'];
+  if (state === 'running' && !p.fly && !p.glide && !hint) {
+    const v2 = Math.max(p.v, 1), lat = blastLat(b);
+    const wall = !T.closed && T.obs.find(o => o.kind === 'wall' && o.lane === p.lane && o.s > p.s && (o.s - p.s) / v2 < 1.4 && !b.broken.has(p.track + ':' + o.id));
+    const blk = !T.closed && T.obs.find(o => o.kind === 'block' && o.lane === p.lane && o.s > p.s && (o.s - p.s) / v2 < 0.9 && !b.broken.has(p.track + ':' + o.id));
+    const charger = b.foes.find(f => f.kind === 'charger' && f.track === p.track && f.lane === p.lane && f.s > p.s && (f.s - p.s) / (v2 + BLAST.foes.charger.v) < 1.3);
+    const blob = b.blobs.find(o => o.track === p.track && Math.abs(o.lat - lat) < 25 && Math.abs(o.s - (p.s + v2 * (o.T - o.t))) < 40);
+    const split = !T.closed && T.trans.find(tr => tr.s0 > p.s && (tr.s0 - p.s) / v2 < 2);
+    if (wall) hint = [coarse ? 'WALL on your track: tap ◀ or ▶ to jump across' : 'WALL on your track: ← or → to jump across', '#ff3b30', '#ffffff'];
     else if (blob) hint = ['SPIT LANDING ON YOU: jump, switch track or brake', '#ff3b30', '#ffffff'];
-    else if (charger) hint = [coarse ? 'CHARGER on your track: Jump, or tap ◀ ▶ to switch' : 'CHARGER on your track: jump, or ← → to switch track', '#ffd23f', '#2a1f00'];
-    else if (T.gapList.some(g => { const d = g.s0 - blastU(T, p.s); return d > 0 && d / Math.max(p.v, 1) < 2.5; })) hint = ['CLIFF AHEAD: glide across, steer into the updrafts', '#2f9cf5', '#ffffff'];
+    else if (charger) hint = ['CHARGER on your track: jump it or switch', '#ffd23f', '#2a1f00'];
+    else if (blk) hint = ['JUMP ▲ block', '#ffd23f', '#2a1f00'];
+    else if (split) hint = [split.to > split.from ? 'The tracks split' : 'The tracks merge', '#bfe8ff', '#0b3a66'];
   }
   if (hint) {
     ctx.font = '700 16px Fredoka, system-ui, sans-serif'; const tw = ctx.measureText(hint[0]).width + 34, bh = 34, bx2 = (Wd - tw) / 2, by2 = Hp - bh - 16;

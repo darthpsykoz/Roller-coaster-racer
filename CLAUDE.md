@@ -398,39 +398,53 @@ wrapper that shows that file offline.
   last; a block spills coins; determinism).
 
 - **Blast Ride** (sixth mode, test branch `blast` (made from `race`); the user's design: an auto-shooter on rails; core:
-  `BLAST`, `BLAST_UP`, `BLAST_SPECIAL`, `blastSp`, `blastTrack`, `newBlast`, `blastStep`, `blastCards`, `blastPick`,
-  `blastBot`; browser: `showBlastReady`, `buildBlastWorld`, `blastSimStep`, `showBlastCards`, `syncBlastScene`,
-  `blastCamera`, `drawBlastHud`, `showBlastOver`; version label `BLAST_VERSION`, bump it with each change). Ever bigger
-  hordes of monsters while **your gun shoots the nearest ones by itself** (`gun`: every 0.5 s, range 400, homing shots);
-  the player only keeps the coaster alive. **Survive `runT` (10 min) to clear an area**; 7 areas = the zones (each its own
-  closed circuit `blastTrack(zi)`, a star-shaped curve so it never crosses itself, bends no tighter than radius ~420,
-  `len` 10800 round; monster health ×`zoneHp`); clearing one opens the next (`blastSave.cleared`; all open in a
-  `TEST_BUILD`); best time and kills per area in `rollercoasterracer.blast`. **Three tracks** side by side (`gap` 60):
-  ← → / the ◀ Track ▶ buttons (a tap; held = steer when gliding) **jump you across** to the next track (`hop`, a jump
-  with the lane switching halfway); ↑ / Space / Jump hops (`jumpT`, `jumpH`; clears chargers and spit); hold ↓ / Brake
-  slows you to `brakeTo`. **Monsters** (`BLAST.foes`, Monster Hunt's models per zone, `blastLook`; `from` = seconds into
-  the run they start; health × (1 + t / `hpGrow`); `spawnRate(t)` a second, `maxAlive`): walkers (over the ground, can't
-  reach you high up), flyers (home in, can't be dodged: shoot them), chargers (run down a track at you: jump or switch
-  track), spitters (beside the course, spit at where you'll be in `flight` s, a red ring: jump, switch track or brake),
-  brutes (big). A hit costs health (`hp` 100) and leaves you unhurt for `inv` s. **Bosses** every 3 minutes
-  (`boss.at`; the zone's Monster Hunt boss model) ride `gap` ahead swaying and spit volleys at two of the three tracks
-  (one always clear); half the spawns while one is out; every other gun volley goes for it; a kill heals `heal`.
-  **Glide gaps** (2 per circuit, after a climb): glide across like Race (sink, updrafts lift up to `ceiling` over the
-  cliff, steer; over the track again you come down at `down`); too low = fall: `fallDmg` and carried across.
-  **Levelling:** kills give experience (`xpNeed(level)`); each level up pauses the game (`b.choice`, state
-  'levelup') for a pick of **three cards** (`blastCards`: different upgrades, each with a tier silver 64% / gold 28% /
-  diamond 8% that sets its value; keys 1-2-3). Upgrades (`BLAST_UP`): fire rate, damage, more targets (gold+), range,
-  explosive shots (splash), crits, max health, heal per kill, armour (≤ 60%), jump (higher and longer), experience.
-  **One special power per run** (`BLAST_SPECIAL`, offered from level 2 while you have none; picking it again raises
-  its level by tier + 1): bubble shield (automatic when you'd be hurt, with a cooldown), attack drone, shock nova,
-  spinning blades, chain lightning. HUD: health, level and experience bars, kills and special, time left, boss bar,
-  damage numbers, one hint (spit landing on you / charger on your track / cliff / which way the updraft is).
-  Balance (`node tools/test-blast.js`; the bot dodges perfectly and picks cards at random): it clears the plains about
-  3 in 4 (level ~13-25, 300-1300 kills), later areas less often (space ~1 in 4); doing nothing is out in ~2-3½ minutes.
-  `node tools/test-blast.js` must pass (circuits closed, tracks apart, never underground, gaps lower on the far side;
-  chargers and spit hit unless dodged by jump / jump across / brake; no jumping off the edge; updrafts get you over,
-  otherwise you fall and are hurt; level up waits for 3 different cards and a pick applies; each special; boss volleys
-  leave a track clear; balance; determinism).
+  `BLAST`, `BLAST_UP`, `BLAST_SPECIAL`, `blastSp`, `blastCourse` (`blastRun`, `blastArena`), `newBlast`, `blastStep`,
+  `blastStage`, `blastFlyTo`, `blastCards`, `blastPick`, `blastBot`; browser: `showBlastReady`, `buildBlastWorld`
+  (`blastRails`), `blastSimStep`, `showBlastCards`, `syncBlastScene`, `blastPose`, `blastCamera`, `drawBlastHud`,
+  `showBlastOver`; version label `BLAST_VERSION`, bump it with each change). **Your gun shoots the nearest monsters by
+  itself** (`gun`: every 0.5 s, range 430, homing shots; an elite in range always first, a boss every other volley);
+  the player keeps the coaster alive. Test 2 (the user's call: test 1's 10 minutes on three parallel tracks round a
+  circuit let monsters float by): **an area = `plan`: run, arena, run, arena, run, boss** (`b.stage`; each a track in
+  `b.tracks`, laid out along one heading by `blastCourse(zi)`, cached per area). **Runs** (`blastRun`, about `runT`
+  60 s of riding): turns (never more than ~0.45-0.93 rad off course, radius ≥ 520), hills, the lines **split and merge**
+  between 2, 3 and 4 (`layouts`, `trans`: a lane's sideways place `blastLaneLat`; entering a split puts you on the
+  nearest new line, `p.tFrom`), **corkscrew twists** (`twists`, `blastRoll`: all lines roll 360° round the middle; the
+  track is lifted 120 over them so nothing goes underground), and rows of **walls** (striped, can't be jumped: jump
+  across; every wall has a free line next to it) or **blocks** (jump) every `obs.gap` 1.25-2 s (`T.obs`, `b.broken`;
+  none at a split or twist). A run ends with a climb and a glide (`blastFlyTo`, a curve, `p.fly`) into the next arena.
+  **Arenas** (`blastArena`: a closed loop of 3 lines, radius `arena.R` 380 so all of its middle is in range): monsters
+  and elites wait there (`arena.foes`, `f.arena`), chargers come round; kill them all: +`heal` (40%) of max health,
+  and the exit updraft (a quarter of the way round, `T.exit`) lifts you on to the next run. **The boss's loop**: the
+  zone's Monster Hunt boss hovers `boss.far` (900) out, beyond your gun's reach from the tracks, and **swoops into the
+  middle** for `nearT` s every `farT` s; **jumping on one of the blue updraft pads** (`T.pads`; the user's idea, like
+  Glide'n'dive) launches you into a **free glide** (`p.glide`: ← → steer, hold Jump to dive, sink slowly): fly out and
+  shoot it, then come down on the tracks (missing them: `glide.fallDmg` and back on the loop); while you glide it fires
+  bolts at you. It spits at two of the three tracks (one clear) and calls in elites and monsters; killing it clears
+  the area. Controls: ← → / ◀ Track ▶ (a tap) jump across to the next line; ↑ / Space / Jump hops (clears blocks,
+  chargers and spit); hold ↓ / Brake to slow down. **Monsters** (`BLAST.foes`, Monster Hunt's models per zone,
+  `blastLook`; health × `zoneHp` × (1 + `runHp` × run number); in runs `spawn.rate` + `grow` × seconds, kinds by
+  `spawn.from`): walkers (can't reach you high up), flyers (home in), chargers (down a line at you), spitters (spit at
+  where you'll be, a red ring: jump, jump across or brake), brutes, and **winged elites** (the user's call: much more
+  health; they circle you and fire bolts that **always hit**, so shoot them down; in runs from `elite.first` s, every
+  `elite.every`; in arenas; the boss calls them in; a health bar over each). A hit leaves you unhurt for `inv` s.
+  **Levelling:** kills give experience (`xpNeed(level)`); each level up pauses the game (`b.choice`, state 'levelup')
+  for **three cards** (`blastCards`, different upgrades, tier silver 64% / gold 28% / diamond 8% sets the value; keys
+  1-2-3). Upgrades (`BLAST_UP`): fire rate, damage, more targets (gold+), range, explosive shots, crits, max health,
+  heal per kill, armour (≤ 60%), jump, experience. **One special power per run** (`BLAST_SPECIAL`, from level 2; again =
+  stronger): bubble shield (automatic when you'd be hurt, cooldown), attack drone, shock nova, spinning blades (cut
+  anything under them too), chain lightning. HUD: health, level and experience, kills and special, the six stages
+  (run / arena / boss) with seconds to the arena or monsters left, damage numbers, a BOSS arrow when it's off screen,
+  one hint (wall / spit / charger / block / split or merge / glide). Best clear time, kills and furthest stage per area
+  in `rollercoasterracer.blast` (`blastSave`); clearing an area opens the next (all open in a `TEST_BUILD`).
+  Balance (`node tools/test-blast.js`; the bot dodges perfectly, picks cards at random, jumps on the pads and glides
+  out to the boss): it clears the plains, cave and volcano about 3 in 4 (5-7 minutes), space rarely; doing nothing is
+  out in the first run (~25 s, walls).
+  `node tools/test-blast.js` must pass (every area: 3 runs and 3 arenas apart, 2/3/4 lines, twists, never underground,
+  every wall beside a free line; walls need a jump across, blocks a jump; splits and merges never jump you sideways;
+  chargers and spit dodged by jump / jump across / brake; elite bolts always hit unless it's shot down, and it's shot
+  first; arena: glide in, clear it, health back, the updraft takes you on; the boss out of reach from its loop, swoops
+  in, a pad glide gets hits on it, killing it clears the area; missing the tracks costs health; level up and cards;
+  each special; balance; determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
@@ -558,7 +572,7 @@ wrapper that shows that file offline.
   `HARD=1` for Hard mode, `BOSS=1` for just the boss fights, `TRIES=n`, `TUNE='{...}'` to try `HUNT` values without
   editing the game.
 - `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
-- `tools/test-blast.js`: Blast Ride checks (circuits, dodging, glide, levelling, specials, bosses, balance, determinism).
+- `tools/test-blast.js`: Blast Ride checks (courses, walls and dodging, splits, elites, arenas, the boss glide, levelling, specials, balance, determinism).
 - `tools/test-race.js`: Race checks (lanes, fairness, overtaking, powers, a perfect rider wins, determinism).
 - `tools/test-madness.js`: Glide'n'dive checks (circuit, physics, jumps and landings, monster cars, determinism).
 - `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule, no
