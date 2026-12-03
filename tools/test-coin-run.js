@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const R = new Function(src + 'return { newRun, runStep, runMult, runJumpH, runHeight, runGrant, runZone, runEdge, runLocal, pointAt, RUN };')();
+const R = new Function(src + 'return { newRun, runStep, runMult, runJumpH, runHeight, runGrant, runZone, runEdge, runLocal, pointAt, runPick, RUN };')();
 const STEP = 1 / 120;
 // Items ahead along the route the rider will take (current choice), with distance from the rider
 function upcoming(run, maxD) {
@@ -17,7 +17,7 @@ function upcoming(run, maxD) {
     for (const it of e.items) { const d = off + it.s; if (d > 0 && d < maxD && !it.taken) out.push({ it, d }); }
     off += e.length;
     const next = run.pieces[++i]; if (!next) break;
-    e = next.split ? next.edges[run.choice < 0 ? 0 : 1] : next.edges[0];
+    e = R.runPick(run, next);
   }
   return out;
 }
@@ -37,8 +37,19 @@ function bot(run) {
   if (run.falling.some(it => !it.landed) && p.brakeCool <= 0) brake = true;
   const beam = ahead.find(a => a.it.kind === 'beam' && a.d < v * 0.55 + 20);
   if (beam) lean = -beam.it.side;
+  // close tracks: a wall coming on ours: jump across to a track without one (soon enough to be over halfway)
+  const pc = p.piece;
+  if (pc.multi && !p.hop && p.jump < 0 && p.cool <= 0) {                // (flying too: a jump with a lean is a jump across)
+    const wall = ahead.find(a => a.it.kind === 'wall' && a.d < v * (RUN.hopT * 0.7) + 4);   // (over halfway, and still well up, as we pass the row)
+    if (wall) {
+      const k = pc.edges.indexOf(p.edge), frac = p.s / p.edge.length;
+      const clear = [k - 1, k + 1].filter(j => j >= 0 && j < pc.edges.length && !pc.edges[j].items.some(it => it.kind === 'wall' && Math.abs(it.s - frac * pc.edges[j].length) < v * 0.9));
+      if (clear.length) return { lean: clear[0] - k, jump: true, brake };
+    }
+  }
   const hop = ahead.find(a => (a.it.kind === 'block' || a.it.kind === 'critter') && a.d <= v * RUN.jumpT / 2 + 2);
-  if (hop && !p.flying) jump = true;                   // with the fairy, Jump while flying would land you
+  if (hop && !p.flying && !p.hop) jump = true;          // with the fairy, Jump while flying would land you
+  if (jump && pc.multi) lean = 0;                       // (a lean would make it a jump across)
   if (!lean) {                                         // set up the branch for the next split
     const sp = nextSplit(run);
     if (sp && sp.d < 1500) {
@@ -135,6 +146,28 @@ let fails = 0;
 for (const seed of [1, 2, 3, 42, 777, 2024]) { const r = play(seed, 600); if (r.dead) fails++; console.log(JSON.stringify(r)); }
 for (const start of ['space', 'mountains', 'sea', 'city']) { const r = play(5, 400, true, start); if (r.dead) fails++; console.log(JSON.stringify({ start, ...r })); }
 console.log(fails ? `BOT DIED in ${fails} runs` : 'bot survived every run (all obstacles avoidable at every speed)');
+// close tracks: every row of walls leaves a track open next to each wall, and a jump across dodges a wall
+{ const run = R.newRun(9, 'classic'); let multis = 0, rows = 0, bad = 0;
+  for (let k = 0; k < 120 * 200; k++) { R.runStep(run, bot(run), STEP); run.events.length = 0; run.removed.length = 0;
+    for (const pc of run.added.splice(0)) if (pc.multi) { multis++;
+      const byRow = new Map(); pc.edges.forEach((e, j) => e.items.filter(i => i.kind === 'wall').forEach(i => { const u = Math.round(i.s / e.length * pc.len / 5); if (!byRow.has(u)) byRow.set(u, []); byRow.get(u).push(j); }));
+      for (const walls of byRow.values()) { rows++; if (walls.length >= pc.edges.length || walls.some(j => ![j - 1, j + 1].some(q => q >= 0 && q < pc.edges.length && !walls.includes(q)))) bad++; } } }
+  console.log((multis > 3 && rows > 10 && !bad ? 'ok   ' : 'FAIL ') + `close tracks: ${multis} stretches, ${rows} rows of walls, every wall with an open track beside it`);
+  if (!(multis > 3 && !bad)) process.exitCode = 1; }
+{ const dodge = hop => { const run = R.newRun(9, 'classic');
+    for (let k = 0; k < 120 * 300 && !run.p.dead; k++) {
+      const p = run.p, pc = p.piece, w = pc.multi && p.edge.items.find(i => i.kind === 'wall' && i.s > p.s && (i.s - p.s) < p.v * 0.38 + 4);
+      let inp = bot(run);
+      if (pc.multi) { inp = { lean: 0, jump: false, brake: false }; if (w && hop && !p.hop && p.cool <= 0) { const k2 = pc.edges.indexOf(p.edge); inp = { lean: k2 > 0 ? -1 : 1, jump: true, brake: false }; } }
+      R.runStep(run, inp, STEP); run.events.length = 0; run.added.length = 0; run.removed.length = 0;
+      if (pc.multi && w && hop) { /* keep going */ }
+      if (p.dead) return p.dead;
+      if (hop && run.time > 120) return 'alive';
+    }
+    return run.p.dead || 'alive'; };
+  const a = dodge(false), b = dodge(true);
+  console.log((a === 'wall' && b !== 'wall' ? 'ok   ' : 'FAIL ') + `on close tracks a wall ends the run unless you jump across (no jump across: ${a}; jumping across: ${b})`);
+  if (!(a === 'wall' && b !== 'wall')) process.exitCode = 1; }
 if (fails) process.exitCode = 1;
 // zones follow the coins
 // zones follow the coins, one step at a time (a jackpot can't skip one), at least 3 pieces each

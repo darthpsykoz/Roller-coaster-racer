@@ -1376,6 +1376,10 @@ const RUN = {
   z: 40,                         // track height above the ground at piece joins
   ahead: 3600, behind: 900,      // course kept in front of / behind the rider (along the track)
   branch: 46,                    // sideways offset of split branches
+  // close tracks (the user's call: like Race and Blast Ride): 2 or 3 tracks side by side `near` apart; lean + Jump
+  // hops across (`hopT` s, then `hopCool` s); rows of walls (jump across: every wall has an open track next to it),
+  // blocks and critters every `rows` s; jumps there recover quickly too
+  near: 50, hopT: 0.55, hopCool: 0.2, multi: { rows: [1.4, 1.9] },
   maxTurn: 0.8,                  // the course heads at most this far (radians) off +x
   jumpT: 1.0, jumpH: 26, jumpCool: 1.0,
   flyH: 34, power: 15,           // fairy flight height; how long a power lasts (s)
@@ -1417,7 +1421,9 @@ const RUN_WARN = { block: 'warnBlock', beam: 'warnBeam', wall: 'warnWall', critt
 const RUN_POWERS = [['puncher', 0.3], ['shooter', 0.3], ['jackpot', 0.15], ['fairy', 0.25]];
 // Speed rises smoothly with points: x1 at 0, x1.6 at 500, x2 at 1000, x3 at 3000, x4 at 7000 ...
 const runMult = score => Math.min(RUN.maxMult, Math.log2(2 + score / RUN.speedPts));
-const runJumpH = p => { if (p.jump < 0) return 0; const u = p.jump / RUN.jumpT; return 4 * RUN.jumpH * u * (1 - u); };
+const runJumpH = p => { if (p.hop) { const u = p.hop.t / RUN.hopT; return 4 * RUN.jumpH * u * (1 - u); } if (p.jump < 0) return 0; const u = p.jump / RUN.jumpT; return 4 * RUN.jumpH * u * (1 - u); };
+// which track of a piece you ride onto: a wide split by your last lean; close tracks: the middle of three, or your lean's side of two
+const runPick = (run, pc) => pc.split ? pc.edges[run.choice < 0 ? 0 : 1] : pc.multi ? pc.edges[pc.edges.length === 3 ? 1 : run.choice < 0 ? 0 : 1] : pc.edges[0];
 const runHeight = p => Math.max(runJumpH(p), p.lift);     // jump arc or fairy flight
 
 // A piece's own frame: integrate heading phi(s) for L units (u forward, v right), height base + zf(s)
@@ -1589,14 +1595,14 @@ function genRunPiece(run) {
   if (!type) {
     const r = rng();
     if (run.hunt) type = run.forceShow || (r < (run.hunt.arena ? HUNT.boss.show : HUNT.show[run.hunt.level - 1]) && run.last !== 'show') ? 'show' : 'plain';   // Monster Hunt: no splits; boss fights twist and loop more
-    else type = r < 0.27 && run.last !== 'split' ? 'split' : r < 0.52 && run.last !== 'show' ? 'show' : 'plain';
+    else type = r < 0.2 && run.last !== 'split' ? 'split' : r < 0.4 && run.last !== 'multi' && n > 3 ? 'multi' : r < 0.6 && run.last !== 'show' ? 'show' : 'plain';
   }
   const bend = run.hunt ? (run.hunt.arena ? Math.max(HUNT.boss.curve, HUNT.curve[run.hunt.level - 1]) : HUNT.curve[run.hunt.level - 1]) : 1;     // Monster Hunt: gentle track in early levels, twisting in boss fights
   const arena = false;                                            // (boss fights used to be on level track; with free look they twist and loop)
   run.lastBefore = run.last;
   run.last = type;
   const zone = runZone(run);
-  const piece = { id: n, type, s0: S0, edges: [], split: type === 'split', zone };
+  const piece = { id: n, type, s0: S0, edges: [], split: type === 'split', multi: type === 'multi', zone };
   piece.start = { px: run.px, py: run.py, pz: run.pz, hd: run.hd, lastObsS: run.lastObsS, lastObsJump: run.lastObsJump, lastDropS: run.lastDropS,
                   lastGiftS: run.lastGiftS, bonus: run.bonus, last: run.lastBefore };
   const lead = Math.max(80, vs * 1.3);     // obstacle-free run-up before the end (time to pick a branch)
@@ -1651,6 +1657,23 @@ function genRunPiece(run) {
     const e = edge(runLocal(L, phi, zf, null, run.pz - dz));
     if (type === 'intro') { runCoins(e, 160, 6, 0, 10); runCoins(e, 360, 6, 10, 14); runCoins(e, 540, 6, -10, 14); }
     else runFill(run, e, 80, L - lead, vs, true, zone);
+  } else if (type === 'multi') {
+    // 2 or 3 close tracks: they spread out, run side by side (rows of walls, blocks, critters), and come back together
+    const nT = rng() < 0.5 ? 2 : 3, D = 220, P = Math.round(clamp(vs * 7, 900, 2600) * (0.85 + 0.3 * rng())), M = RUN.multi;
+    L = 2 * D + P;
+    const shape = u => u < D ? smooth01(u / D) : u > L - D ? smooth01((L - u) / D) : 1;
+    for (let j = 0; j < nT; j++) { const off = (j - (nT - 1) / 2) * RUN.near; edge(runLocal(L, null, null, u => off * shape(u), run.pz)).lane = j; }
+    const pats = nT === 2 ? [[0], [1]] : [[0], [1], [2], [0, 2], [0, 2], [1]];
+    let prevBlock = -1;
+    for (let u = D + Math.max(120, vs * 1.2); u < L - D - 80; u += vs * (M.rows[0] + rng() * (M.rows[1] - M.rows[0]))) {
+      // a row of walls (jump across to an open track) or a row of blocks and critters (jump them), never both at once
+      const wallRow = rng() < 0.62 || prevBlock >= 0, walls = wallRow ? pats[Math.floor(rng() * pats.length)] : [], open = [...Array(nT).keys()].filter(j => !walls.includes(j));
+      for (const j of walls) piece.edges[j].items.push({ kind: 'wall', s: runSAt(piece.edges[j], u) });
+      if (!wallRow) for (const j of open) if (rng() < 0.75) piece.edges[j].items.push({ kind: rng() < 0.5 ? 'block' : 'critter', s: runSAt(piece.edges[j], u) });
+      prevBlock = wallRow ? -1 : 1;
+      for (const j of open) if (rng() < 0.7) runCoins(piece.edges[j], runSAt(piece.edges[j], u + 40), 4, 0, 10);
+    }
+    run.lastObsS = S0 + L - D; run.lastObsJump = false;
   } else if (type === 'split') {
     const D = 200, P = Math.round(clamp(vs * 2.4, 450, 1700) * (0.85 + 0.3 * rng()));
     L = 2 * D + P;
@@ -1721,7 +1744,7 @@ function newRun(seed, startZone = 'classic', hunt = null) {
                 hearts: Math.min(huntMaxHearts(hunt.life), hunt.hearts ?? huntMaxHearts(hunt.life)), hurt: 0, kills: 0, quota: HUNT.quota(hunt.level), foes: [], shots: [], bullets: [],
                 boss: null, arena: false, won: false, time: 0, spawnT: 2.5, hazards: [], hazT: 6, packDone: false, freeCs: 600, fireT: 0, nextId: 1, events: [], rng: mulberry32(seed * 6151 + 29) }, rng: mulberry32(seed * 7907 + 101), pieces: [], added: [], removed: [], genS: 0, count: 0, last: null,
                 px: 0, py: 0, pz: hunt ? huntZoneZ(startZone) : RUN.z, hd: 0, bonus: 0, score: 0, coins: 0, time: 0, lastObsS: -1e9, lastObsJump: false, lastGiftS: 400, lastDropS: -1e9, secs: 0, zoneSeq: [], zoneI: 0, zonePieces: 0, rebuiltFor: 0, lastBefore: null, falling: [], choice: 1, events: [] };
-  run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0,
+  run.p = { piece: null, edge: null, s: 0, cs: 0, v: RUN.base, tilt: 0, jump: -1, cool: 0, lift: 0, dead: null, dist: 0, shotCd: 0, hop: null,
             powers: { puncher: 0, shooter: 0, fairy: 0 }, brakeT: 0, brakeCool: 0 };
   while (run.genS < RUN.ahead) genRunPiece(run);
   run.p.piece = run.pieces[0];
@@ -1768,7 +1791,7 @@ function runAhead(run, maxD, fn) {
     off += e.length;
     const next = run.pieces[++i];
     if (!next) return;
-    e = next.split ? next.edges[run.choice < 0 ? 0 : 1] : next.edges[0];
+    e = runPick(run, next);
   }
 }
 
@@ -1806,12 +1829,24 @@ function runStep(run, input, dt) {
   for (const k in p.powers) p.powers[k] = Math.max(0, p.powers[k] - dt);
   // fairy: Jump toggles between flying and riding the track until the fairy leaves
   let jumpPress = input.jump;
-  if (p.powers.fairy > 0 && jumpPress) { p.flying = !p.flying; jumpPress = false; }
+  const hopNow = jumpPress && input.lean && p.piece && p.piece.multi;   // on close tracks, Jump with a lean is a jump across (flying too)
+  if (p.powers.fairy > 0 && jumpPress && !hopNow) { p.flying = !p.flying; jumpPress = false; }
   if (p.powers.fairy <= 0) p.flying = false;
   p.lift = p.flying ? Math.min(RUN.flyH, p.lift + 70 * dt) : Math.max(0, p.lift - 80 * dt);
-  if (p.jump >= 0) { p.jump += dt; if (p.jump >= RUN.jumpT) { p.jump = -1; p.cool = RUN.jumpCool; } }
+  if (p.hop) {                                         // jumping across to the next close track: on it halfway
+    p.hop.t += dt;
+    if (!p.hop.mid && p.hop.t >= RUN.hopT / 2) {
+      const to = p.hop.to; p.s = p.s * to.length / p.edge.length; p.edge = to; p.hop.mid = true;
+      to.ptr = 0; while (to.ptr < to.items.length && to.items[to.ptr].s <= p.s) to.ptr++;
+    }
+    if (p.hop.t >= RUN.hopT) { p.hop = null; p.cool = RUN.hopCool; }
+  } else if (p.jump >= 0) { p.jump += dt; if (p.jump >= RUN.jumpT) { p.jump = -1; p.cool = p.piece.multi ? RUN.hopCool : RUN.jumpCool; } }
   else if (p.cool > 0) p.cool = Math.max(0, p.cool - dt);
-  if (jumpPress && p.jump < 0 && p.cool <= 0) p.jump = 0;
+  if (jumpPress && p.jump < 0 && !p.hop && (p.cool <= 0 || (hopNow && p.flying))) {
+    const pc = p.piece, k = pc.multi ? pc.edges.indexOf(p.edge) + Math.sign(input.lean) : -1, u = pc.multi ? p.s / p.edge.length * pc.len : 0;
+    if (pc.multi && input.lean && k >= 0 && k < pc.edges.length && u > 240 && u < pc.len - 260) { p.hop = { from: p.edge, to: pc.edges[k], t: 0, mid: false, dir: Math.sign(input.lean) }; run.events.push({ type: 'hop' }); }
+    else p.jump = 0;
+  }
   // shooter: picks off critters and monsters ahead on your route
   p.shotCd = Math.max(0, p.shotCd - dt);
   if (p.powers.shooter > 0 && p.shotCd <= 0) {
@@ -1828,7 +1863,7 @@ function runStep(run, input, dt) {
     b -= p.edge.length; a = -1e-9;
     const next = run.pieces[run.pieces.indexOf(p.piece) + 1];
     p.piece = next;
-    p.edge = next.split ? next.edges[run.choice < 0 ? 0 : 1] : next.edges[0];
+    p.edge = runPick(run, next); p.hop = null;
   }
   p.s = b;
   p.cs = p.piece.s0 + p.s * p.piece.len / p.edge.length;   // distance along the course
@@ -7183,6 +7218,7 @@ function syncRunWorld() {
   }
   for (const pc of run.removed.splice(0)) dropRunPiece(pc);
   for (const ev of run.events.splice(0)) {
+    if (ev.type === 'hop') { SFX.play('jump'); continue; }       // a jump across between close tracks
     const it = ev.it, pos = it.mesh ? it.mesh.getWorldPosition(new THREE.Vector3()) : null;
     if (it.mesh && ev.type !== 'fall') it.mesh.visible = false;
     if (ev.type === 'coin' && !pos) continue;
@@ -7246,6 +7282,7 @@ function syncRunScene() {
   car.g.position.set(pt.x, pt.z, pt.y);
   car.g.translateY(8); car.g.rotateX(p.tilt * 0.5); car.g.translateY(-8);
   car.g.position.addScaledVector(fr.up, jh);
+  if (p.hop) { const k = smooth01(p.hop.t / RUN.hopT); car.g.position.addScaledVector(fr.right, p.hop.dir * RUN.near * (p.hop.mid ? k - 1 : k)); }   // jumping across
   // power gear and the fairy's dust
   const gear = runWorld.gear, pw = p.powers;
   gear.puncher.visible = pw.puncher > 0; gear.shooter.visible = pw.shooter > 0; gear.fairy.visible = pw.fairy > 0;
@@ -7359,8 +7396,16 @@ function drawRunHud() {
     ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'center'; ctx.fillText(toast.text, W / 2, 89);
   }
   ctx.font = '600 15px Fredoka, system-ui, sans-serif';
+  // close tracks: a wall coming on yours: jump across
+  const rp = run.p, wallNear = rp.piece && rp.piece.multi && !rp.hop && rp.edge.items.some(it => it.kind === 'wall' && !it.gone && it.s > rp.s && (it.s - rp.s) / Math.max(rp.v, 1) < 1.3);
+  if (state === 'running' && rp.piece && rp.piece.multi) {
+    const text = wallNear ? (coarse ? 'WALL! Lean + Jump to change track' : 'WALL! ← or → with Jump to change track') : (coarse ? 'Close tracks: Lean + Jump hops across' : 'Close tracks: ← / → with Jump hops across');
+    const bw = ctx.measureText(text).width + 28, bh = 32, bx = (W - bw) / 2, by = H - bh - 14;
+    roundRect(bx, by, bw, bh, bh / 2); ctx.fillStyle = wallNear ? '#ff3b30' : '#bfe8ff'; ctx.fill();
+    ctx.fillStyle = wallNear ? '#ffffff' : '#0b3a66'; ctx.textAlign = 'center'; ctx.fillText(text, W / 2, by + 21);
+  }
   const sp = state === 'running' || state === 'countdown' ? runNextSplit() : null;
-  if (sp && sp.d < 2400) {
+  if (sp && sp.d < 2400 && !(rp.piece && rp.piece.multi)) {
     const text = run.choice < 0 ? '◀  Left branch at the split' : 'Right branch at the split  ▶';
     const bw = ctx.measureText(text).width + 28, bh = 32, bx = (W - bw) / 2, by = H - bh - 14;
     roundRect(bx, by, bw, bh, bh / 2); ctx.fillStyle = PATH_COL; ctx.fill();

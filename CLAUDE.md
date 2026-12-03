@@ -42,7 +42,13 @@ wrapper that shows that file offline.
   zig-zags, banked turns, and a heading kept within `RUN.maxTurn` (~45°) of +x so the
   course never crosses itself. Pieces: plain (coins, blocks and critters to jump, beams
   to lean away from, gift boxes), split (two branches that rejoin; one always has a
-  wall or monster), show (big vertical loops R 110-170 with coins all the way round and
+  wall or monster), **close tracks** (`multi`, branch `polish`, the user's design: 2 or 3 tracks `RUN.near` 50 apart
+  that spread out over 220, run side by side for ~7 s of riding and rejoin; never two in a row; rows every
+  `RUN.multi.rows` 1.4-1.9 s, either a **wall row** (some tracks walled, always an open track next to each wall) or a
+  **jump row** (blocks/critters on the tracks), never both; **lean + Jump hops across** to the next track
+  (`RUN.hopT` 0.55 s, `hopCool` 0.2, not within 240/260 of the stretch's ends; also while flying with the fairy, which
+  then hops instead of landing; event 'hop'); `runPick` picks your track: the middle of three, or your lean's side of
+  two; HUD hint, red 'WALL! Lean + Jump to change track' 1.3 s before a wall), show (big vertical loops R 110-170 with coins all the way round and
   sometimes a block/critter at the top, corkscrews, big camelbacks, horizontal loops).
   Big loops are R 180-250 and lean far to one side (drift 110-180, recovering over 360)
   so the whole loop and anything on it is visible from afar; coins every 40 units round it.
@@ -105,7 +111,7 @@ wrapper that shows that file offline.
   **Fairness:** obstacles are spaced along the course (`run.lastObsS`) for the speed the
   rider could reach by then (planned as `runMult(points + bonus + 1500)`) (1.6 s apart, 2.5 s between two jumps, none in the run-up to
   a split); `node tools/test-coin-run.js` must pass (a perfect bot survives 10-minute
-  runs; course joins, rejoining branches, heading limit; each power; falling hazards hit
+  runs; course joins, rejoining branches, heading limit; close tracks leave an open track by every wall and a wall ends the run unless you hop across; each power; falling hazards hit
   without braking and are dodged by braking at x1/x3/x6). Seeded and
   fixed-step like the maze.
 
@@ -556,13 +562,22 @@ wrapper that shows that file offline.
   pufferfish, turtle, manta, volcano = imp, firebird, salamander, magma golem, phoenix, mountains = trolls (troll with a
   club, eagle, troll shaman, big troll, condor), city = robots and drones (turret, big robot, gunship), space = aliens
   (alien, UFO, spitting alien, big alien, mothercraft). Monster Hunt's `HUNT_FOES` names and Blast Ride's `blastLook`
-  use them; the bosses are unchanged.
+  use them. The bosses are `MON` models too (`dinoBoss`, `queenBoss`, `krakenBoss`, `dragonBoss`, `bigfootBoss`,
+  `mechBoss`, `shipBoss`, keeping the old part layout). Coin Run's critter is the area's walker (0.65×) and its monster
+  the area's brute (1.7×), `runMonGeo(zone, kind)`.
+- **`AREAS`** (core, before `HUNT_FOES`; the user: keep every area's theme in one place so all modes follow it): per
+  area its name, walker, flyer, spitter, brute, elite, boss and music. `AREA_ORDER` = its keys; `HUNT_FOES`,
+  `HUNT_BOSS`, `MAD.zones`, `RACE.maps`, `BLAST.zones`, `RACE_NAME`, `blastLook` (`MON_BY_ZONE = AREAS`), Coin Run's
+  monsters and `musicTheme()` all read it. Change a monster or a theme there and every mode follows.
 - **Cheap graphics detail** (branch `polish`): the ground and terrain (`groundDetail`, `MAT.terrain` and the run
   ground) get soft patches and a fine grass speckle in the shader from the world position (nothing swims; the fine
   speckle fades with distance so it doesn't shimmer); every instanced tree gets its own brightness and hue from where
   it stands, a little darker near the ground (`treeDetail`, `MAT.tree`); the mountains round the horizon are three
   ridges of rolling, rounded hills (6 rows a column, smoother noise) fading into the haze, snow caps only on the
-  tallest. No textures or extra draws.
+  tallest. Water (`waterDetail`, `MAT.water` and Coin Run's sea, `WATER_TIME`): moving ripples, sparkle and foam in the
+  shader. Colour grading: saturation ×1.12 and a slight warm tint added to three's tone-mapping chunk; a soft vignette
+  drawn on the HUD canvas behind the HUD (`drawVignette`). Cars (`carGeometry`): chrome hubs and bumper, side stripes,
+  headlights, a rear fin. No textures or extra draws.
 - **Camera views:** chase (default) or seat view from the front row (V key or the
   on-screen button), remembered in localStorage.
 - **Maps** (minimap and full map) always show the plain rectangular schematic, not
