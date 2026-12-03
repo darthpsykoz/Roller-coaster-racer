@@ -537,6 +537,32 @@ wrapper that shows that file offline.
   ~1.5 s before you reach them (warning), falling whistle / rising wave, landing boom /
   crack / wave crash, splash, smash, shot, speed-up jingle, zone chime, crash. Both
   modes: countdown ticks and Go; maze crash and finish fanfare.
+- **Music** (`MUSIC`, branch `polish`; the user asked for background music matching the area, free of copyright: it's
+  **generated as it plays** with Web Audio, no files): a theme per area (plains, cave, sea, volcano, mountains, city,
+  space) plus `menu` and `maze` (`MUSIC.THEMES`: tempo, key, scale, a 4-chord loop, lead / bass / pad waves, how many
+  drums, echo); `compose(name)` makes the piece from a seed of the theme's name (a 2-bar tune whose second half
+  echoes the first, bass and chords), so an area always plays the same piece; a look-ahead scheduler (`setInterval` 60 ms,
+  0.25 s ahead) plays 16th-note steps: lead, bass, pad chords, kick / snare / hats (noise), an echo (feedback delay)
+  for the cave and space. `musicTheme()` picks it every frame: menus → `menu`, the maze → `maze`, every other mode its
+  area; intensity 1 (more drums) in Blast Ride arenas and Monster Hunt, 2 (most drums, a touch faster) in boss fights;
+  themes cross-fade. **Music On/Off** in Settings (`rollercoasterracer.music`), separate from Sound (Sound off no
+  longer suspends the shared audio context while music plays, `SFX.audio()`); everything goes quiet while the page
+  or app is in the background (`visibilitychange`).
+- **Monsters** (`MON`, `MON_BY_ZONE`, branch `polish`; the user: themed by area, the old ones looked ugly): built from
+  smooth shapes, jointed limbs (`limb` between two points), wing / fin membranes (`sheet`) and eyes with a shine, each
+  facing +z, about 20 across, built when first needed (getters on `huntGeometries()`); variants are recoloured. Per
+  area: plains = dinosaurs (raptor, pterodactyl; Blast Ride's spitter a frilled dilophosaurus, brute a triceratops,
+  elite a big purple pterodactyl), cave = spiders and bats (widow, rock golem, big bat), sea = crab, flying fish,
+  pufferfish, turtle, manta, volcano = imp, firebird, salamander, magma golem, phoenix, mountains = trolls (troll with a
+  club, eagle, troll shaman, big troll, condor), city = robots and drones (turret, big robot, gunship), space = aliens
+  (alien, UFO, spitting alien, big alien, mothercraft). Monster Hunt's `HUNT_FOES` names and Blast Ride's `blastLook`
+  use them; the bosses are unchanged.
+- **Cheap graphics detail** (branch `polish`): the ground and terrain (`groundDetail`, `MAT.terrain` and the run
+  ground) get soft patches and a fine grass speckle in the shader from the world position (nothing swims; the fine
+  speckle fades with distance so it doesn't shimmer); every instanced tree gets its own brightness and hue from where
+  it stands, a little darker near the ground (`treeDetail`, `MAT.tree`); the mountains round the horizon are three
+  ridges of rolling, rounded hills (6 rows a column, smoother noise) fading into the haze, snow caps only on the
+  tallest. No textures or extra draws.
 - **Camera views:** chase (default) or seat view from the front row (V key or the
   on-screen button), remembered in localStorage.
 - **Maps** (minimap and full map) always show the plain rectangular schematic, not
