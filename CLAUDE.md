@@ -413,13 +413,16 @@ wrapper that shows that file offline.
   across; every wall has a free line next to it) or **blocks** (jump) every `obs.gap` 1.25-2 s (`T.obs`, `b.broken`;
   none at a split or twist). A run ends with a climb and a glide (`blastFlyTo`, a curve, `p.fly`) into the next arena.
   **Arenas** (`blastArena`: a closed loop of 3 lines, radius `arena.R` 380 so all of its middle is in range): monsters
-  and elites wait there (`arena.foes`, `f.arena`), chargers come round; kill them all: +`heal` (40%) of max health,
+  and elites wait there (`arena.foes`, `f.arena`), chargers come round; kill them all: +`heal` (50%) of max health,
   and the exit updraft (a quarter of the way round, `T.exit`) lifts you on to the next run. **The boss's loop**: the
   zone's Monster Hunt boss hovers `boss.far` (900) out, beyond your gun's reach from the tracks, and **swoops into the
   middle** for `nearT` s every `farT` s; **jumping on one of the blue updraft pads** (`T.pads`; the user's idea, like
   Glide'n'dive) launches you into a **free glide** (`p.glide`: ← → steer, hold Jump to dive, sink slowly): fly out and
-  shoot it, then come down on the tracks (missing them: `glide.fallDmg` and back on the loop); while you glide it fires
-  bolts at you. It spits at two of the three tracks (one clear) and calls in elites and monsters; killing it clears
+  shoot it, then come down on the tracks; while you glide it fires bolts at you. Test 3 (the user: falling off had no
+  punishment, and a vampire build topped you up anyway): **missing the tracks costs `glide.fall` (25%) of your max
+  health**, past shield and armour, then you're back on the loop; glides are short (`sink` 42: ~7-8 s of air), so
+  manage your flight: the HUD shows air left and the time back to the loop (`blastAirLeft`, `blastBackT`) and says
+  TURN BACK NOW when they meet; heal per kill was halved; reaching the boss's loop gives back `arena.bossHeal` (30%). It spits at two of the three tracks (one clear) and calls in elites and monsters; killing it clears
   the area. Controls: ← → / ◀ Track ▶ (a tap) jump across to the next line; ↑ / Space / Jump hops (clears blocks,
   chargers and spit); hold ↓ / Brake to slow down. **Monsters** (`BLAST.foes`, Monster Hunt's models per zone,
   `blastLook`; health × `zoneHp` × (1 + `runHp` × run number); in runs `spawn.rate` + `grow` × seconds, kinds by
@@ -437,13 +440,13 @@ wrapper that shows that file offline.
   one hint (wall / spit / charger / block / split or merge / glide). Best clear time, kills and furthest stage per area
   in `rollercoasterracer.blast` (`blastSave`); clearing an area opens the next (all open in a `TEST_BUILD`).
   Balance (`node tools/test-blast.js`; the bot dodges perfectly, picks cards at random, jumps on the pads and glides
-  out to the boss): it clears the plains, cave and volcano about 3 in 4 (5-7 minutes), space rarely; doing nothing is
+  out to the boss): it clears the plains about 3 in 4, cave and volcano about 2 in 4 (5-6 minutes), space rarely; doing nothing is
   out in the first run (~25 s, walls).
   `node tools/test-blast.js` must pass (every area: 3 runs and 3 arenas apart, 2/3/4 lines, twists, never underground,
   every wall beside a free line; walls need a jump across, blocks a jump; splits and merges never jump you sideways;
   chargers and spit dodged by jump / jump across / brake; elite bolts always hit unless it's shot down, and it's shot
   first; arena: glide in, clear it, health back, the updraft takes you on; the boss out of reach from its loop, swoops
-  in, a pad glide gets hits on it, killing it clears the area; missing the tracks costs health; level up and cards;
+  in, a pad glide gets hits on it, killing it clears the area; missing the tracks costs a quarter of your health; level up and cards;
   each special; balance; determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one

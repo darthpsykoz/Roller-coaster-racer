@@ -111,7 +111,7 @@ for (let zi = 0; zi < BLAST.zones.length; zi++) {
   G.blastStage(b, 5); p.track = 5; b.foes = []; b.boss = null;
   const T = b.tracks[5]; p.glide = { x: T.cx, y: T.cy, z: T.z + 50, h: 0, vz: -30, diveOk: true };
   const ev = []; run(b, { dive: true }, 3, b => { for (const e of b.events) ev.push(e.type); b.events.length = 0; });
-  ok(ev.includes('fall') && ev.includes('back') && p.hp < 100 && !p.glide, `coming down off the tracks: you fall (health ${p.hp}), and are put back on the loop`); }
+  ok(ev.includes("fall") && ev.includes("back") && p.hp === 75 && !p.glide, `coming down off the tracks costs a quarter of your health (100 → ${p.hp}), and puts you back on the loop`); }
 // levelling up: three different cards, the game waits, and a pick applies
 { const b = G.newBlast(7, 0), p = b.p; quiet(b);
   for (let i = 0; i < 8; i++) { const f = G.blastSpawn(b, 'walker'); G.blastDamage(b, f, 1e9); }

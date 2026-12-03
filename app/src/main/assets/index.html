@@ -3493,13 +3493,13 @@ const BLAST = {
   spawn: { rate: [1.3, 1.6, 1.9], grow: 0.012, max: 60, from: { charger: [8, 0, 0], spitter: [20, 5, 0], brute: [99, 30, 15] } },
   elite: { first: [18, 10, 8], every: [22, 16, 12] },       // elites in runs: the first after this many seconds, then every
   obs: { gap: [1.25, 2.0], wallDmg: 20, blockDmg: 10, walls: 0.62 },   // rows of walls (jump across) or blocks (jump) this many seconds apart
-  arena: { R: 380, heal: 0.4, foes: [{ walker: 10, flyer: 6, brute: 1, elite: 2 }, { walker: 12, flyer: 8, brute: 2, elite: 3 }], chargerEvery: 5 },
+  arena: { R: 380, heal: 0.5, bossHeal: 0.3, foes: [{ walker: 10, flyer: 6, brute: 1, elite: 2 }, { walker: 12, flyer: 8, brute: 2, elite: 3 }], chargerEvery: 5 },
   // the boss: most of the time it hovers far out (`far`, beyond your gun's reach from the tracks), now and then it
   // swoops into the middle of its loop for `nearT` s (every `farT` s). Jump on an updraft pad on its loop (`pads`): it launches you
   // into a free glide (the user's idea, like Glide'n'dive): fly out to it and shoot it, then come back down onto the
   // tracks (hold Jump to dive); while you're up there it fires bolts at you
   boss: { hp: 120, h: 95, r: 42, every: 2.4, eliteEvery: 14, eliteMax: 2, foesEvery: 6, xp: 40, far: 900, farT: 22, nearT: 9, boltEvery: 3, boltDmg: 3 },
-  glide: { pads: 3, launch: 280, v: 300, sink: 28, dive: 220, turn: 2.3, fallDmg: 10, fallT: 1 },
+  glide: { pads: 3, launch: 280, v: 300, sink: 42, dive: 220, turn: 2.3, fall: 0.25, fallT: 1 },   // missing the tracks: a quarter of your max health (no shield or armour)
   fly: { v: 330, arc: 140 },                                // the glides into and out of an arena
 };
 // the upgrades: each card has a tier (silver / gold / diamond) that picks its value
@@ -3511,7 +3511,7 @@ const BLAST_UP = {
   splash: { name: 'Explosive shots', icon: '🧨', vals: [25, 40, 60],       text: v => `Shots explode: blast radius +${v}` },
   crit:   { name: 'Sharpshooter',    icon: '✴️', vals: [0.08, 0.15, 0.25], text: v => `+${Math.round(v * 100)}% chance of a double-damage hit` },
   maxhp:  { name: 'Tough frame',     icon: '❤️', vals: [15, 30, 50],       text: v => `Max health +${v}, and heal ${v}` },
-  leech:  { name: 'Vampire coaster', icon: '🩸', vals: [0.5, 1, 2],        text: v => `Heal ${v} per kill` },
+  leech:  { name: 'Vampire coaster', icon: '🩸', vals: [0.25, 0.5, 1],        text: v => `Heal ${v} per kill` },
   armor:  { name: 'Armour plates',   icon: '🛡', vals: [0.08, 0.14, 0.22], text: v => `Damage taken −${Math.round(v * 100)}%` },
   jump:   { name: 'Spring wheels',   icon: '🦘', vals: [0.15, 0.28, 0.45], text: v => `Jumps ${Math.round(v * 100)}% higher and longer` },
   xp:     { name: 'Fast learner',    icon: '📘', vals: [0.12, 0.22, 0.38], text: v => `Experience +${Math.round(v * 100)}%` },
@@ -3679,6 +3679,20 @@ function newBlast(seed, zi) {
            broken: new Set(), dead: false, won: false, events: [] };
 }
 const blastMaxHp = p => BLAST.hp + p.up.maxhp;
+// gliding over the boss's loop: seconds of air left before you're down at the tracks' height, and seconds it takes to
+// get back over the tracks from here (turning round, then flying straight); the HUD says TURN BACK when they meet
+function blastAirLeft(b) {
+  const g = b.p.glide, G = BLAST.glide, T = b.tracks[b.p.track]; if (!g) return 0;
+  const h = g.z - T.z, up = Math.max(0, g.vz), rise = up / 160, top = h + up * rise / 2;
+  return rise + Math.max(0, top) / G.sink;
+}
+function blastBackT(b) {
+  const g = b.p.glide, G = BLAST.glide, T = b.tracks[b.p.track]; if (!g) return 0;
+  const r = Math.hypot(g.x - T.cx, g.y - T.cy), off = Math.abs(r - T.R) - BLAST.gap * 1.2; if (off <= 0) return 0;
+  const want = r > T.R ? Math.atan2(T.cy - g.y, T.cx - g.x) : Math.atan2(g.y - T.cy, g.x - T.cx);   // towards the nearest part of the loop
+  let da = want - g.h; da = Math.abs(Math.atan2(Math.sin(da), Math.cos(da)));
+  return da / G.turn + off / G.v;
+}
 const blastRunNo = b => Math.floor(b.stage / 2);
 const blastTough = b => BLAST.zoneHp[b.zi] * (1 + BLAST.runHp * blastRunNo(b));
 // three cards to pick from: random upgrades (no two the same), each with a tier; now and then a special power (only
@@ -3830,7 +3844,8 @@ function blastStage(b, st) {
       const B = BLAST.boss, hp = B.hp * BLAST.zoneHp[b.zi];
       b.boss = { id: b.nid++, kind: 'boss', x: T.cx + B.far, y: T.cy, z: T.z + B.h, hp, max: hp, r: B.r, t: 0, next: 3, eliteT: 4, foesT: B.foesEvery, a: 0, phase: 'far', phaseT: B.farT, boltT: B.boltEvery };
       b.foes.push(b.boss);
-      b.events.push({ type: 'boss' });
+      const heal = Math.min(blastMaxHp(b.p) - b.p.hp, blastMaxHp(b.p) * BLAST.arena.bossHeal); b.p.hp += heal;   // some health back for the boss fight
+      b.events.push({ type: 'boss', heal });
     }
     b.events.push({ type: 'arena', boss: T.kind === 'boss', n: b.foes.length });
   } else { b.eliteT = BLAST.elite.first[blastRunNo(b)]; b.events.push({ type: 'run', no: blastRunNo(b) + 1 }); }
@@ -3855,7 +3870,12 @@ function blastStep(b, inp, dt) {
       p.s = T.R * (((th - T.th0) % 6.283185307 + 6.283185307) % 6.283185307) * (T.L / (2 * Math.PI * T.R));
       p.glide = null; p.cool = BLAST.jumpCool;
       if (Math.abs(r - T.R) <= BLAST.gap * 1.5 + 12) { p.lane = blastNearest(3, T.R - r); b.events.push({ type: 'land' }); }
-      else { p.lane = 1; p.fall = G.fallT; b.events.push({ type: 'fall' }); p.inv = 0; blastHurt(b, G.fallDmg, 'fall'); p.inv = G.fallT + 0.5; }
+      else {                                             // off the tracks: a quarter of your max health, whatever protects you
+        p.lane = 1; p.fall = G.fallT; const d = blastMaxHp(p) * G.fall;
+        p.hp -= d; b.events.push({ type: 'fall' }, { type: 'hurt', d, why: 'fall' });
+        if (p.hp <= 0) { p.hp = 0; b.dead = true; b.events.push({ type: 'dead', why: 'fall' }); }
+        p.inv = G.fallT + 0.5;
+      }
     }
   } else if (p.fly) {
     p.fly.t += dt;
@@ -4054,7 +4074,7 @@ function blastBot(b, skill = 1) {
   const p = b.p, T = b.tracks[p.track], out = { jump: false, hop: 0, brake: false, steer: 0, dive: false };
   if (p.glide) {                                           // out to the boss and back: steer for it, then for the tracks, and dive onto them
     const g = p.glide, B = b.boss, r = Math.hypot(g.x - T.cx, g.y - T.cy);
-    const back = !B || g.back || Math.hypot(B.x - g.x, B.y - g.y) < 200 || g.z - T.z < 85;
+    const back = !B || g.back || Math.hypot(B.x - g.x, B.y - g.y) < 200 || blastAirLeft(b) < blastBackT(b) + 1.2;
     if (back) g.back = true;
     const tx = back ? T.cx + (g.x - T.cx) / (r || 1) * T.R : B.x, ty = back ? T.cy + (g.y - T.cy) / (r || 1) * T.R : B.y;
     let da = Math.atan2(ty - g.y, tx - g.x) - g.h; da = Math.atan2(Math.sin(da), Math.cos(da));
@@ -8702,7 +8722,7 @@ function drawRaceHud() {
 }
 
 /* ----- Blast Ride (browser): the runs and arenas, monsters, shots, level-up cards and HUD ----- */
-const BLAST_VERSION = 'Blast Ride test 2 (runs and arenas: splitting tracks, twists, walls, winged elites; the boss far out over its loop: glide to it from the blue pads)';
+const BLAST_VERSION = 'Blast Ride test 3 (falling off after a boss glide costs 25% health; shorter glides with an air-time bar and TURN BACK warning; weaker vampire)';
 const BLAST_TIER = [['Silver', '#c7ced8', '#20263a'], ['Gold', '#ffcf3f', '#2a1f00'], ['Diamond', '#7fe6ff', '#062a3a']];
 const BLAST_STAGE_NAME = { run: 'Run', arena: 'Arena', boss: 'Boss' };
 let blast = null, blastW = null, blastZone = 0;
@@ -8948,7 +8968,7 @@ function blastSimStep(input, now) {
     else if (ev.type === 'clear') { SFX.play('zone'); pop(`ALL CLEAR! +${Math.round(ev.heal)} health. Ride round into the updraft`, 2600, true); }
     else if (ev.type === 'updraft' || ev.type === 'launch') SFX.play('rise');
     else if (ev.type === 'swoop') { SFX.play('monster'); pop('THE BOSS SWOOPS IN: shoot it!', 1800, true); }
-    else if (ev.type === 'fall') { SFX.play('whistle'); pop('MISSED THE TRACKS! Back on the loop…', 1600); }
+    else if (ev.type === 'fall') { SFX.play('whistle'); cam.shake = Math.max(cam.shake, 0.8); pop(`MISSED THE TRACKS! −${Math.round(BLAST.glide.fall * 100)}% health`, 1800); }
     else if (ev.type === 'back') SFX.play('land');
     else if (ev.type === 'run') pop(`RUN ${ev.no}`, 1200, true);
     else if (ev.type === 'volley' || ev.type === 'spit') SFX.play('pew');
@@ -9151,7 +9171,15 @@ function drawBlastHud() {
   if (state === 'running' && p.glide) {
     const r = Math.hypot(p.glide.x - T.cx, p.glide.y - T.cy), over = Math.abs(r - T.R) < BLAST.gap * 1.5;
     const near = B && Math.hypot(B.x - p.glide.x, B.y - p.glide.y) < BLAST.gun.range * (1 + p.up.range);
-    hint = over ? [coarse ? 'Over the tracks: hold Dive to land' : 'Over the tracks: hold ↑ to dive and land', '#2f9cf5', '#ffffff'] : near ? ['In range: shoot it! Then steer back to the loop', '#b44bff', '#ffffff'] : [coarse ? 'Glide: ◀ ▶ steer to the boss, then back' : 'Glide: ← → steer to the boss, then back to the loop', '#2f9cf5', '#ffffff'];
+    const air = blastAirLeft(b), need = blastBackT(b), late = !over && air < need + 1;
+    hint = over ? [coarse ? 'Over the tracks: hold Dive to land' : 'Over the tracks: hold ↑ to dive and land', '#2f9cf5', '#ffffff']
+      : late ? [`TURN BACK NOW! ${air.toFixed(1)} s of air, ${need.toFixed(1)} s to the loop`, '#ff3b30', '#ffffff']
+      : near ? ['In range: shoot it! Watch your air time', '#b44bff', '#ffffff'] : [coarse ? 'Glide: ◀ ▶ steer to the boss, then back' : 'Glide: ← → steer to the boss, then back to the loop', '#2f9cf5', '#ffffff'];
+    // air time left: a bar under the health panel (red once it's time to turn back)
+    const bw = Math.min(230, Wd * 0.42), by = phone ? 186 : 132, k = clamp(air / 10, 0, 1);
+    roundRect(12, by, bw, 18, 9); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+    roundRect(12, by, bw * k, 18, 9); ctx.fillStyle = late ? '#ff3b30' : '#2f9cf5'; ctx.fill();
+    ctx.font = '700 12px Fredoka, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffffff'; ctx.fillText(`✈ air ${air.toFixed(1)} s · back ${need.toFixed(1)} s`, 20, by + 13);
   } else if (state === 'running' && st === 'boss' && B && B.phase === 'far' && !p.fly && !(p.fall > 0)) hint = [coarse ? 'Boss out of reach: Jump on a blue pad to glide out to it' : 'Boss out of reach: jump on a blue pad to glide out to it', '#b44bff', '#ffffff'];
   if (state === 'running' && !p.fly && !p.glide && !hint) {
     const v2 = Math.max(p.v, 1), lat = blastLat(b);
