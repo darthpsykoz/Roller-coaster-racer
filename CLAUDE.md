@@ -565,6 +565,14 @@ wrapper that shows that file offline.
   use them. The bosses are `MON` models too (`dinoBoss`, `queenBoss`, `krakenBoss`, `dragonBoss`, `bigfootBoss`,
   `mechBoss`, `shipBoss`, keeping the old part layout). Coin Run's critter is the area's walker (0.65×) and its monster
   the area's brute (1.7×), `runMonGeo(zone, kind)`.
+  **Monsters stand out from every area** (the user: in the cave and elsewhere they blended into the background):
+  monsters, bosses and throws in Monster Hunt, Blast Ride and Coin Run use `MAT.mon` (`monDetail`): a rim of light
+  round the outline in a colour per area that contrasts with its sky, ground and fog (`MON_LOOK`: plains magenta, cave
+  amber, sea yellow, volcano cyan, mountains orange, city green, space mint), self-light in dark areas (`lift`, more
+  at night), and only 60% of the fog; eased between areas by `monLook` from `applyZoneEnv`. Colours that matched their
+  area were changed: raptor rust orange (was green on the grass), cave spider brown with an amber mark, widow dark red,
+  bat brown (were near-black/purple on the purple cave), flying fish orange and manta pink (were blue on the sea),
+  troll purple (was green), robot yellow and turret orange (were grey in the city). Blast Ride's elites still glow (`MAT.crystal`).
 - **`AREAS`** (core, before `HUNT_FOES`; the user: keep every area's theme in one place so all modes follow it): per
   area its name, walker, flyer, spitter, brute, elite, boss and music. `AREA_ORDER` = its keys; `HUNT_FOES`,
   `HUNT_BOSS`, `MAD.zones`, `RACE.maps`, `BLAST.zones`, `RACE_NAME`, `blastLook` (`MON_BY_ZONE = AREAS`), Coin Run's

@@ -4667,6 +4667,35 @@ function waterDetail(mat) {
   };
   return mat;
 }
+// Monsters: a rim of light round the outline in a colour picked per area to stand out from that area's sky, ground
+// and fog, some self-light in dark areas, and less fog on them, so they're easy to spot everywhere (MON_LOOK)
+const MON_U = { rim: { value: new THREE.Color(1, 0.6, 0.2) }, rimK: { value: 1 }, lift: { value: 0 }, fogK: { value: 0.6 } };
+function monDetail(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uRim = MON_U.rim; sh.uniforms.uRimK = MON_U.rimK; sh.uniforms.uLift = MON_U.lift; sh.uniforms.uFogK = MON_U.fogK;
+    sh.fragmentShader = 'uniform vec3 uRim;\nuniform float uRimK, uLift, uFogK;\n' + sh.fragmentShader
+      .replace('#include <tonemapping_fragment>', `{ float nv = abs(dot(normalize(normal), normalize(vViewPosition)));
+          gl_FragColor.rgb += diffuseColor.rgb * uLift + uRim * uRimK * pow(1.0 - nv, 2.2); }
+        #include <tonemapping_fragment>`)
+      .replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replace(/fogFactor\s*\)/, 'fogFactor * uFogK )'));
+  };
+  return mat;
+}
+const MON_LOOK = {   // rim colour against the area's colours; lift = self-light; night adds some of both
+  plains:    { rim: 0xff4fd8, k: 0.9, lift: 0.06 },   // magenta against green and blue
+  cave:      { rim: 0xffc24a, k: 1.6, lift: 0.6 },    // amber against the dark purple
+  sea:       { rim: 0xffd23f, k: 1.1, lift: 0.08 },   // yellow against blue
+  volcano:   { rim: 0x4ff0ff, k: 1.4, lift: 0.3 },    // cyan against orange and red
+  mountains: { rim: 0xff6a2a, k: 1.0, lift: 0.08 },   // orange against green, grey and snow
+  city:      { rim: 0x7dff6a, k: 1.1, lift: 0.12 },   // green against grey and blue
+  space:     { rim: 0x8affc0, k: 1.5, lift: 0.5 },    // mint against black
+};
+function monLook(zone, dt, snap) {
+  const L = MON_LOOK[zone] || MON_LOOK.plains, night = P === PALETTE.dark && zone !== 'cave' && zone !== 'space', k = snap ? 1 : 1 - Math.exp(-dt * 1.2);
+  MON_U.rim.value.lerp(lin(L.rim), k);
+  MON_U.rimK.value += ((L.k + (night ? 0.4 : 0)) - MON_U.rimK.value) * k;
+  MON_U.lift.value += ((L.lift + (night ? 0.3 : 0)) - MON_U.lift.value) * k;
+}
 function groundDetail(mat) {
   mat.onBeforeCompile = sh => {
     sh.vertexShader = 'varying vec3 vWPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -4704,6 +4733,7 @@ const MAT = {
   wall: new THREE.MeshLambertMaterial({ vertexColors: true }),
   roof: new THREE.MeshLambertMaterial(),
   car: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.12 }),
+  mon: monDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.05 })),   // monsters
   arrow: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.6 }),
   merge: new THREE.MeshBasicMaterial(),
   accent: new THREE.MeshBasicMaterial(),
@@ -6726,6 +6756,7 @@ function applyZoneEnv(dt, snap) {
   const want = zoneEnv(mode === 'mad' ? (mad ? mad.zone : 'plains') : mode === 'race' ? (race ? race.zone : 'plains') : mode === 'blast' ? (blast ? blast.zone : 'plains') : run.p.piece.zone), cur = runWorld.env, k = snap ? 1 : 1 - Math.exp(-dt * 1.2);
   for (const key of ['top', 'horizon', 'fog', 'ground']) cur[key].lerp(lin(want[key]), k);
   for (const key of ['near', 'far', 'sun', 'hemi', 'mtn', 'cloud', 'refl', 'water', 'head', 'stars', 'groundOn', 'city']) cur[key] += ((want[key] ?? (key === 'groundOn' ? 1 : 0)) - cur[key]) * k;
+  monLook(mode === 'mad' ? (mad ? mad.zone : 'plains') : mode === 'race' ? (race ? race.zone : 'plains') : mode === 'blast' ? (blast ? blast.zone : 'plains') : run.p.piece.zone, dt, snap);
   const u = skyMat.uniforms;
   u.top.value.copy(cur.top); u.horizon.value.copy(cur.horizon);
   u.cloud.value.copy(lin(P.cloud)).lerp(cur.horizon, 1 - cur.cloud); u.cloudShade.value.copy(lin(P.cloudShade)).lerp(cur.horizon, 1 - cur.cloud);
@@ -7062,7 +7093,7 @@ function buildRunPiece(pc) {
     for (const it of e.items) {
       const pt = pointAt(e, it.s), fr = frameAt(pt);
       const geo = it.kind === 'drop' ? G.marker : it.kind === 'gift' ? G.gift : it.kind === 'coin' ? G.coin : it.kind === 'beam' ? (it.side < 0 ? G.beamL : G.beamR) : it.kind === 'critter' || it.kind === 'monster' ? runMonGeo(pc.zone, it.kind) : G[it.kind];
-      const mesh = new THREE.Mesh(geo, it.kind === 'coin' ? MAT.coin : it.kind === 'drop' ? (it.style === 'wave' ? MAT.markerWave : MAT.marker) : MAT.car);
+      const mesh = new THREE.Mesh(geo, it.kind === 'coin' ? MAT.coin : it.kind === 'drop' ? (it.style === 'wave' ? MAT.markerWave : MAT.marker) : it.kind === 'critter' || it.kind === 'monster' ? MAT.mon : MAT.car);
       mesh.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, fr.up, fr.right));
       mesh.position.set(pt.x - ox, pt.z, pt.y - oy).addScaledVector(fr.right, it.l || 0).addScaledVector(fr.up, it.h || 0);
       mesh.castShadow = it.kind !== 'coin' && it.kind !== 'drop';
@@ -7423,7 +7454,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 // gives the upgrades a campaign player would have by that level
 const TEST_BUILD = true;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
-const HUNT_VERSION = 'Monster Hunt test 20 (campaign: levels unlock, full health each level; fewer monsters)';   // shown on the start screen, to tell which version you have
+const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
 const HUNT_ALL_OPEN = true;                 // for testing: every level can be picked (later: clear one to open the next)
 const HUNT_NAME = { slime: 'Slime', bird: 'Bird', spider: 'Spider', bat: 'Bat', crab: 'Crab', fish: 'Flying fish', imp: 'Imp', firebird: 'Firebird',
   yeti: 'Yeti', eagle: 'Eagle', robot: 'Robot', drone: 'Drone', crawler: 'Alien', ufo: 'UFO',
@@ -7475,7 +7506,7 @@ const MON = (() => {
   const teeth = (n, x0, x1, y, z, h, c = 0xfffbe8) => Array.from({ length: n }, (_, i) => Co(0.55, h, x0 + (x1 - x0) * i / Math.max(1, n - 1), y, z, c, Math.PI, 0, 0, 5));
   const g = parts => runShared(mergeParts(parts.flat()));
   // ---- the kinds of monster, with colours as parameters (variants are recoloured) ----
-  const raptor = (c = 0x5dbb4a, belly = 0xd8e8a0, stripe = 0x3d8a33, frill = 0) => g([
+  const raptor = (c = 0xd8743a, belly = 0xf6dcae, stripe = 0x8a3a22, frill = 0) => g([
     S(6.5, 0, 6, 0, c, 0.9, 0.8, 1.5), S(5.2, 0, 4.8, 0.5, belly, 0.85, 0.6, 1.3),                     // body and belly
     limb([0, 8, 7], [0, 12.5, 11], 3.2, 2.4, c),                                                        // neck
     S(3.4, 0, 13.5, 13, c, 0.9, 0.85, 1.25), S(2.6, 0, 12.3, 16.6, c, 0.85, 0.7, 1.2), S(2.2, 0, 11.3, 16.4, belly, 0.8, 0.45, 1.15),   // head, snout, jaw
@@ -7496,7 +7527,7 @@ const MON = (() => {
       ...limb([sd * 2 * big, 1.2 * big, 3 * big], [sd * 13 * big, 3.5 * big, 1.5 * big], 0.8 * big, 0.6 * big, c), ...limb([sd * 13 * big, 3.5 * big, 1.5 * big], [sd * 24 * big, 3 * big, -1 * big], 0.6 * big, 0.3 * big, c)]),
     Co(1.2 * big, 7 * big, 0, 0, -8 * big, c, -Math.PI / 2),
   ]);
-  const spider = (c = 0x2b2233, mark = 0xd8302f, eye = 0xff3b30) => g([
+  const spider = (c = 0x9a5a34, mark = 0xffc23d, eye = 0xff3b30) => g([
     S(7.5, 0, 5, -7, c, 1, 0.85, 1.2), S(3, 0, 8.5, -9, mark, 1, 0.25, 1.6, 10), S(1.5, 0, 9.4, -4.5, mark, 1, 0.4, 1, 8),   // abdomen with its marking
     S(4.6, 0, 4, 2.5, c, 1, 0.8, 1.1), S(1.6, -1.3, 2.2, 6.6, 0x161018), S(1.6, 1.3, 2.2, 6.6, 0x161018),            // head, fangs
     Co(0.6, 2.5, -1.3, 0.6, 7, 0xf2f2f2, Math.PI), Co(0.6, 2.5, 1.3, 0.6, 7, 0xf2f2f2, Math.PI),
@@ -7504,7 +7535,7 @@ const MON = (() => {
     ...[-1, 1].flatMap(sd => [-1.5, -0.5, 0.5, 1.5].flatMap(k => { const z = 2.5 + k * 2.2, kx = sd * 10, kz = z + k * 3.5;
       return [...limb([sd * 3.5, 4.5, z], [kx, 10, kz], 1, 0.75, c), ...limb([kx, 10, kz], [sd * 15, -1, kz + k * 2.5], 0.75, 0.35, c)]; })),
   ]);
-  const bat = (c = 0x5a3d7a, wing = 0x3a2550, eye = 0xffe14d, big = 1) => g([
+  const bat = (c = 0xb0744a, wing = 0x7a4030, eye = 0xffe14d, big = 1) => g([
     S(4.5 * big, 0, 0, 0, c, 1, 1.1, 0.95), S(3.6 * big, 0, 4.8 * big, 1.5 * big, c),
     Co(1.6 * big, 5 * big, -2.2 * big, 9 * big, 1 * big, c, 0, 0.3), Co(1.6 * big, 5 * big, 2.2 * big, 9 * big, 1 * big, c, 0, -0.3),
     ...eyes(5.4 * big, 4.6 * big, 1.1 * big, 1.5 * big, eye, 0x2a0a00), Co(0.4 * big, 1.4 * big, -0.8 * big, 3.2 * big, 4.8 * big, 0xffffff, Math.PI), Co(0.4 * big, 1.4 * big, 0.8 * big, 3.2 * big, 4.8 * big, 0xffffff, Math.PI),
@@ -7518,7 +7549,7 @@ const MON = (() => {
       ...limb([sd * 8, 4, 4], [sd * 12, 6, 9], 1.6, 1.4, c), S(3.4, sd * 13, 7, 12, light, 0.9, 0.75, 1.3), Co(1.2, 4.5, sd * 12.2, 8.5, 16, light, Math.PI / 2 - 0.3, 0, 0, 8), Co(1, 4, sd * 14, 5.6, 15.5, c, Math.PI / 2 + 0.3, 0, 0, 8),
       ...[-1, 0, 1].flatMap(k => [...limb([sd * 8, 3, k * 3], [sd * 14, 5, k * 4 - 1], 0.8, 0.6, c), ...limb([sd * 14, 5, k * 4 - 1], [sd * 17, -1, k * 5 - 2], 0.6, 0.3, c)])]),
   ]);
-  const flyfish = (c = 0x3f9fe8, belly = 0xdff4ff, fin = 0x7fd8ff) => g([
+  const flyfish = (c = 0xff8a3d, belly = 0xfff0d8, fin = 0xffd23f) => g([
     S(5, 0, 0, 0, c, 0.75, 0.85, 1.7), S(4.2, 0, -1.2, 0.5, belly, 0.7, 0.6, 1.55), ...eyes(1.4, 6, 1.4, 2.6),
     S(1.2, 0, -0.5, 8.4, 0x2a6fa8, 1.4, 0.6, 0.6, 8),
     ...[-1, 1].flatMap(sd => [sheet([[sd * 2.5, 0.5, 4], [sd * 17, 2, -2], [sd * 13, 0, -6], [sd * 3, 0, -1]], fin)]),
@@ -7540,7 +7571,7 @@ const MON = (() => {
       sheet([[sd * 12 * big, 2.5 * big, -3 * big], [sd * 22 * big, 3.5 * big, -5 * big], [sd * 17 * big, 1 * big, -9 * big]], tail)]),
     ...[-0.5, 0, 0.5].map(a => Co(1.6 * big, 12 * big, Math.sin(a) * 4 * big, -0.5 * big, -10 * big, a === 0 ? tail : wing, -Math.PI / 2, 0, a * 0.6)),
   ]);
-  const troll = (skin = 0x86a06a, cloth = 0x6b4a2e, club = 0x7a5532, big = 1) => g([
+  const troll = (skin = 0x9a78b8, cloth = 0x6b4a2e, club = 0x7a5532, big = 1) => g([
     S(8 * big, 0, 8 * big, -1 * big, skin, 1.1, 1.1, 0.9), S(6.5 * big, 0, 4 * big, 1 * big, cloth, 1.15, 0.6, 0.95),   // hunched body, loincloth
     S(5 * big, 0, 15 * big, 4 * big, skin, 1, 0.95, 1), S(2.2 * big, 0, 14 * big, 8.6 * big, 0x9db87d, 0.9, 1.1, 1.2),   // head, big nose
     ...eyes(16.4 * big, 7.6 * big, 0.95 * big, 1.9 * big, 0xfff6c8), Co(0.7 * big, 2.6 * big, -2 * big, 12.4 * big, 8.2 * big, 0xfffbe8, 0), Co(0.7 * big, 2.6 * big, 2 * big, 12.4 * big, 8.2 * big, 0xfffbe8, 0),
@@ -7557,7 +7588,7 @@ const MON = (() => {
       ...[0, 1, 2].map(k => Co(0.8 * big, 5 * big, sd * (22 + k * 1.2) * big, 1.6 * big, (-1 - k * 1.6) * big, 0x3a2617, 0, -sd * Math.PI / 2, 0, 4))]),
     sheet([[-2 * big, 0, -5 * big], [-4 * big, 0, -12 * big], [4 * big, 0, -12 * big], [2 * big, 0, -5 * big]], head),
   ]);
-  const robot = (c = 0xa8b1bb, dark = 0x4a525c, light = 0xff3b30, big = 1) => g([
+  const robot = (c = 0xe8b83a, dark = 0x4a525c, light = 0xff3b30, big = 1) => g([
     B(10 * big, 9 * big, 7 * big, 0, 8 * big, 0, c), B(6 * big, 3 * big, 1 * big, 0, 9 * big, 3.6 * big, dark), S(1.2 * big, 0, 9 * big, 4.2 * big, light, 1, 1, 0.5, 10),   // torso, chest light
     B(7 * big, 5.5 * big, 6 * big, 0, 15.5 * big, 0, c), B(5.6 * big, 1.6 * big, 1 * big, 0, 16 * big, 3 * big, light),                                      // head, glowing visor
     ...limb([0, 18 * big, 0], [0, 21.5 * big, 0], 0.35 * big, 0.3 * big, dark), S(0.9 * big, 0, 22 * big, 0, light, 1, 1, 1, 8),
@@ -7601,7 +7632,7 @@ const MON = (() => {
     ...limb([0, 5, 12], [0, 7, 16], 3, 2.6, skin), S(3.6, 0, 7.5, 18, skin, 1, 0.9, 1.15), ...eyes(9, 20.4, 1, 2, 0xffffff), S(0.9, 0, 6.3, 21.6, 0x2a4a2a, 2, 0.4, 0.6, 8),
     ...[-1, 1].flatMap(sd => [8, -8].map(z => sheet([[sd * 8, 2.5, z + 2], [sd * 17, 1.5, z + (z > 0 ? 4 : -3)], [sd * 15, 1.5, z - 3], [sd * 8, 2.5, z - 2]], skin, 1.6))),
   ]);
-  const manta = (c = 0x2e3f6e, belly = 0xdfe8f5, spot = 0x7fd8ff) => g([
+  const manta = (c = 0xc8506e, belly = 0xffe8ee, spot = 0xffd23f) => g([
     sheet([[0, 2, 10], [-18, 1, -1], [-21, 0, -5], [-6, 0, -8], [0, 0, -9], [6, 0, -8], [21, 0, -5], [18, 1, -1]], c, 2.2), S(5, 0, 0.5, 1, c, 1.1, 0.4, 1.5), S(4.4, 0, -0.2, 1.2, belly, 1, 0.3, 1.4),
     ...[-1, 1].flatMap(sd => [Co(1, 4, sd * 3, 1, 10.5, c, Math.PI / 2), S(0.8, sd * 3.4, 1.8, 7, 0xffffff, 1, 1, 1, 8), S(0.45, sd * 3.4, 1.9, 7.6, 0x15151f, 1, 1, 1, 6), S(1, sd * 10, 1.4, -2, spot, 1.2, 0.3, 1, 8)]),
     ...limb([0, 0, -8], [0, 0.5, -24], 0.7, 0.15, c, false),
@@ -7688,11 +7719,11 @@ const MON = (() => {
   return {
     dino: dinoBoss, spiderqueen: queenBoss, kraken: krakenBoss, dragon: dragonBoss, bigfoot: bigfootBoss, mech: mechBoss, mothership: shipBoss,
     raptor: () => raptor(), dilo: () => raptor(0xd8a23a, 0xf6e0a8, 0x8a5a22, 0xe5484d), quetzal: () => ptero(0x7a4fb8, 0xb89ae8, 0xffd23f, 1.35), ptero: () => ptero(), trike: () => trike(),
-    spider: () => spider(), widow: () => spider(0x1a1420, 0xff3b30, 0x46e0ff), bat: () => bat(), bigbat: () => bat(0x8a2a3a, 0x4a1420, 0xff3b30, 1.35), golem: () => golem(),
+    spider: () => spider(), widow: () => spider(0x6a1e2a, 0xffe14d, 0x46e0ff), bat: () => bat(), bigbat: () => bat(0x8a2a3a, 0x4a1420, 0xff3b30, 1.35), golem: () => golem(),
     crab: () => crab(), flyfish: () => flyfish(), puffer: () => puffer(), turtle: () => turtle(), manta: () => manta(),
     imp: () => imp(), salamander: () => imp(0xff7a1a, 0x5a1a08, 0xfff0a0), firebird: () => phoenix(), phoenix: () => phoenix(0xffd23f, 0xff8a1a, 0xe5484d, 1.35), magma: () => golem(0x3a2a26, 0xff7a1a),
     troll: () => troll(), shaman: () => troll(0x7a8fb0, 0x5a3d7a, 0x46e0ff, 0.85), bigtroll: () => troll(0x9aa0a8, 0x4a3a2a, 0x5a5a62, 1.35), eagle: () => eagle(), condor: () => eagle(0x2a2a30, 0xe8e8e8, 0xff8a1a, 1.35),
-    robot: () => robot(), turret: () => robot(0x5a6a7a, 0x2a2f3a, 0x46e0ff), bigbot: () => robot(0xc9a23a, 0x3a3f4a, 0xff3b30, 1.5), drone: () => drone(), gunship: () => drone(0x8a2a2a, 0x3a3f4a, 0xffd23f, 1.4),
+    robot: () => robot(), turret: () => robot(0xd8602a, 0x2a2f3a, 0x46e0ff), bigbot: () => robot(0xc9a23a, 0x3a3f4a, 0xff3b30, 1.5), drone: () => drone(), gunship: () => drone(0x8a2a2a, 0x3a3f4a, 0xffd23f, 1.4),
     alien: () => alien(), spitalien: () => alien(0xb07bff, 0x6a3fb8, 0x63d46a), bigalien: () => alien(0x3fb0a8, 0x2a6a6a, 0xff3b30, 1.5), ufo: () => ufo(), mothercraft: () => ufo(0x5a5a6a, 0xff8adf, 0xff3b30, 1.4),
   };
 })();
@@ -7942,7 +7973,8 @@ function syncHunt() {
   const place = (key, geo, q, scale = 1) => {
     let m = hw.meshes.get(key);
     if (!m) {
-      m = new THREE.Mesh(geo, HUNT_GLOW.has(key.split(':')[1]) || H.zone === 'cave' ? MAT.crystal : MAT.car);   // in the dark cave everything glows
+      const part = key.split(':')[1];
+      m = new THREE.Mesh(geo, HUNT_GLOW.has(part) ? MAT.crystal : MAT.mon);   // monsters, bosses and throws: MAT.mon stands out in every area
       m.castShadow = true;
       hw.meshes.set(key, m); runWorld.group.add(m);
     }
@@ -9241,7 +9273,7 @@ function drawRaceHud() {
 }
 
 /* ----- Blast Ride (browser): the runs and arenas, monsters, shots, level-up cards and HUD ----- */
-const BLAST_VERSION = 'Blast Ride test 4 (upgrades between runs: gun, life, ability slots (4 → 6), upgrade choices (3 → 5); much harder later areas)';
+const BLAST_VERSION = 'Blast Ride test 5 (monsters stand out from every area: outline glow, new colours; upgrades between runs)';
 const BLAST_TIER = [['Silver', '#c7ced8', '#20263a'], ['Gold', '#ffcf3f', '#2a1f00'], ['Diamond', '#7fe6ff', '#062a3a']];
 const BLAST_STAGE_NAME = { run: 'Run', arena: 'Arena', boss: 'Boss' };
 let blast = null, blastW = null, blastZone = 0;
@@ -9593,7 +9625,7 @@ function syncBlastScene() {
     let m = W.foes.get(f.id);
     if (!m) {
       const [name, sc] = blastLook(f.kind, b.zone);
-      m = new THREE.Mesh(G[name], b.zone === 'cave' || f.kind === 'elite' ? MAT.crystal : MAT.car); m.castShadow = true; m.userData.sc = sc;
+      m = new THREE.Mesh(G[name], f.kind === 'elite' ? MAT.crystal : MAT.mon); m.castShadow = true; m.userData.sc = sc;
       W.g.add(m); W.foes.set(f.id, m);
     }
     seen.add(f.id);
