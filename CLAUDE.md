@@ -355,11 +355,16 @@ wrapper that shows that file offline.
   you sink (`sink`), updrafts lift you (`drafts` per gap, `lift`, see-through blue columns), hold Jump to dive (`dive`;
   input `dive` is held, the phone button reads Dive); lean steers across (`steer`, within ±`wide`); coins in the air
   (`g.air`, over the updrafts and a high line). Gliding with no updraft falls short: drop below the far side (−20) and
-  you fall (event 'fall'), are carried across after `fallT` s and set off at `fallV` × base speed ('back'). After a gap
+  you fall (event 'fall'), lose `fallLose` half your coins (test 4, the user's call), are carried across after `fallT` s
+  and set off at `fallV` × base speed ('back'). After a gap
   two tracks continue (`pair`, lanes 0-1 share the left one and 2-3 the right one: `racePairLat`, `racePhys`), then fork
   back into four (`fork`; your lean picks the branch, otherwise back to your own side). You land on the nearest track
   when you come down to it; **diving** (faster than `stompV`) onto a coaster below (within `stompR`) smashes it: slowed
-  right down, and you take `steal` 30% of its coins (event 'stomp'). Rivals land as soon as they can (the user: so a
+  right down, and you take `steal` 30% of its coins (event 'stomp'). Test 4 (the user could never dive to catch up):
+  a dive swoops you forward (`diveBoost` 1.3×), touching down costs speed (`landSlow` 0.6, so coasters that just landed
+  are catchable), and **diving over the track locks on** to the nearest coaster below (from `lockBack` behind to
+  `lockReach` + 2 × your height ahead; event 'lock', 'LOCKED ON' pop): the dive steers to its track and times your
+  forward speed (up to `lockMax`) to arrive right on it. Rivals land as soon as they can (the user: so a
   player up above can dive on them). **Same track:** you can't drive through the coaster ahead (stuck `follow` behind it)
   unless you jump: a jump leapfrogs it. **Rivals** (`raceAI(r, c, skill)`, also the tests' perfect player at skill 1):
   jump blocks, lean away from bars, lean in for side coins, hop over a coaster they're stuck behind, ride the updrafts

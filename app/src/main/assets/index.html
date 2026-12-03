@@ -2976,7 +2976,7 @@ const RACE = {
   // you take `steal` of its coins
   glide: { gaps: [1, 1, 2, 2, 2, 3, 3], len: [1400, 2200], long: 3000, climb: 700, height: 230, v: 250, sink: 45, lift: 95, dive: 330,
            vzRate: 320, steer: 90, wide: 140, drafts: [2, 4], draftR: 38, draftLen: [260, 420], fallT: 2, fallV: 0.5, pair: 1200, fork: 320,
-           stompV: 150, stompR: 35, steal: 0.3 },
+           stompV: 150, stompR: 50, steal: 0.3, lockBack: 60, lockReach: 150, lockMax: 650, fallLose: 0.5, landSlow: 0.6, diveBoost: 1.3 },   // falling spills half your coins; landing costs speed; a dive swoops forward faster
   follow: 34,                              // on the same track you can't drive through the coaster ahead: stuck this far behind it (a jump leapfrogs it)
   you: 1,                                  // your lane (0 = the left one)
   rivals: [                                // the computer coasters: skill = how often they get each thing right
@@ -3193,7 +3193,26 @@ function raceStep(r, input, dt) {
       c.v += clamp(want - c.v, -RACE.accel * 4 * dt, RACE.accel * dt);
     }
     const sPrev = c.s;
-    c.s += (c.air ? Math.max(c.v, G.v) : c.v) * dt;
+    let fwd = c.air ? Math.max(c.v, G.v) * (inp.dive && c.air.vz < -G.stompV ? G.diveBoost : 1) : c.v;   // a dive swoops forward: catch up from above
+    if (c.air && inp.dive && raceSect(T, c.s).kind !== 'gap') {
+      // diving over the track with a coaster below and a little ahead: the dive homes onto it (lock-on): sideways to
+      // its track, and forward speed timed to arrive right on it
+      const t = Math.max(0.15, c.air.h / Math.max(G.dive * 0.8, -c.air.vz));
+      let prey = c.air.lock !== undefined ? r.racers[c.air.lock] : null;
+      if (!prey || prey.air || prey.fall > 0) {
+        prey = null;
+        for (const o of r.racers) if (o !== c && !o.air && !(o.fall > 0) && o.fin === null && o.s - c.s > -G.lockBack && o.s - c.s < G.lockReach + c.air.h * 2) {
+          if (!prey || Math.abs(o.s - c.s) < Math.abs(prey.s - c.s)) prey = o;
+        }
+        if (prey) { c.air.lock = prey.id; r.events.push({ type: 'lock', who: c.id, victim: prey.id, you }); }
+      }
+      if (prey) {
+        const want = (prey.s + prey.v * t - c.s) / t, pl = raceLaneLatAt(T, prey.lane, prey.s);
+        fwd = clamp(want, prey.v * 0.7, G.lockMax);
+        c.air.lat += clamp(pl - c.air.lat, -G.steer * 2 * dt, G.steer * 2 * dt);
+      }
+    } else if (c.air) c.air.lock = undefined;
+    c.s += fwd * dt;
     const sect = raceSect(T, c.s);
     if (!c.air) {
       if (c.jump >= 0) { c.jump += dt; if (c.jump >= RACE.jumpT) { c.jump = -1; c.cool = RACE.jumpCool; } }
@@ -3220,7 +3239,9 @@ function raceStep(r, input, dt) {
       if (sect.kind === 'gap') {
         if (a.z < T.zAt(g.s1 + 4) - 20) {                 // too low to reach the far side: fall
           c.fall = G.fallT; c.fallLat = a.lat; c.air = null; c.s = Math.min(c.s, g.s1);
-          r.events.push({ type: 'fall', who: c.id, you });
+          const lost = Math.floor(c.coins * G.fallLose);
+          c.coins -= lost; c.points = Math.max(0, c.points - lost * RACE.coin);
+          r.events.push({ type: 'fall', who: c.id, you, lost });
           continue;
         }
       } else if (a.h <= 1) {                             // over the track and down to it: land on the nearest track (a dive onto a coaster smashes it)
@@ -3228,7 +3249,7 @@ function raceStep(r, input, dt) {
         let lane = tracks[0];
         for (const l of tracks) if (Math.abs(raceLaneLatAt(T, l, c.s) - a.lat) < Math.abs(raceLaneLatAt(T, lane, c.s) - a.lat)) lane = l;
         const diving = a.vz < -G.stompV;
-        c.air = null; c.cool = RACE.jumpCool; raceSetLane(r, c, lane);
+        c.air = null; c.cool = RACE.jumpCool; raceSetLane(r, c, lane); c.v = Math.max(c.v, G.v) * G.landSlow;   // touching down costs speed: a chance for those still up there
         r.events.push({ type: 'land', who: c.id, you, lane });
         for (const o of r.racers) if (o !== c && !o.air && !(o.fall > 0) && o.fin === null && racePhys(T, o.lane, o.s) === racePhys(T, lane, c.s) && Math.abs(o.s - c.s) < G.stompR + 10) {
           if (!diving) continue;
@@ -5254,7 +5275,7 @@ const GUIDE = {
     'Coins make you faster. Jump (↑ / Jump) over blocks; lean (← → / Lean) away from bars across one side. A hit slows you and spills coins.',
     'Side coins sit between tracks 1-2 and 3-4: lean in to take them. Two side by side? The first one in holds the spot a second, then gets shoved.',
     'Cliffs: the tracks end and everyone glides across. Steer into the blue updrafts to stay up (too low = you fall and lose time), grab coins in the air.',
-    'Two tracks continue after a cliff, then fork back into four (your lean picks). Hold Jump to dive: dive onto a coaster to smash it and take 30% of its coins.',
+    'Fall and you lose half your coins. Two tracks continue after a cliff, then fork into four (lean picks). Hold Jump to dive (it swoops you forward): dive onto a coaster to smash it and take 30% of its coins.',
     'Stuck behind a coaster? Jump over it. A track\'s coins come back a second after they\'re taken. 7 maps, one per zone; your best place and time are kept.']],
   controls: ['Controls', [
     'Phone: the buttons at the bottom (Lean ◀ ▶, Brake, Jump). In Settings, Steering: Tilt phone lets you turn the phone like a wheel to lean.',
@@ -7518,7 +7539,7 @@ function adaptResolution(now) {
 }
 
 /* ----- Race (browser side): the course, the coasters, camera, HUD and screens ----- */
-const RACE_VERSION = 'Race test 3 (cliffs to glide across: updrafts, air coins, dive on coasters; quicker jumps)';
+const RACE_VERSION = 'Race test 4 (falling spills half your coins; easier dives: wider, swooping, landers slowed)';
 const RACE_NAME = { plains: 'Plains', cave: 'Cave', sea: 'Sea', volcano: 'Volcano', mountains: 'Mountains', city: 'Sky City', space: 'Space' };
 let race = null, raceWorld = null, raceMap = 1;
 let raceSave = { best: {}, place: {} };                 // best time and best place per map
@@ -7691,8 +7712,9 @@ function raceSimStep(input, now) {
     else if (ev.type === 'bump' && ev.you) { SFX.play('smash'); cam.shake = Math.max(cam.shake, 0.5); raceWorld.pops.push({ text: ev.lost ? `BUMP! −${ev.lost} coins` : 'BUMP!', until: now + 1400 }); }
     else if (ev.type === 'glide' && ev.you) SFX.play('whoosh');
     else if (ev.type === 'land' && ev.you) SFX.play('land');
-    else if (ev.type === 'fall' && ev.you) { SFX.play('whistle'); raceWorld.pops.push({ text: 'TOO LOW! Carried across…', until: now + 2000 }); }
+    else if (ev.type === 'fall' && ev.you) { SFX.play('whistle'); raceWorld.pops.push({ text: `TOO LOW! −${ev.lost} coins, carried across…`, until: now + 2000 }); }
     else if (ev.type === 'back' && ev.you) SFX.play('land');
+    else if (ev.type === 'lock' && ev.you) { SFX.play('whoosh'); raceWorld.pops.push({ text: `LOCKED ON ${race.racers[ev.victim].name}`, until: now + 900, good: true }); }
     else if (ev.type === 'stomp' && ev.you) { SFX.play('killBig'); cam.shake = Math.max(cam.shake, 0.6); raceWorld.pops.push({ text: `SMASHED ${race.racers[ev.victim].name}! +${ev.got} coins`, until: now + 1800, good: true }); }
     else if (ev.type === 'stomp' && ev.youVictim) { SFX.play('crash'); cam.shake = Math.max(cam.shake, 0.9); raceWorld.pops.push({ text: `${race.racers[ev.who].name} DIVED ON YOU! −${ev.got} coins`, until: now + 1800 }); }
     else if (ev.type === 'shove' && ev.you) { SFX.play('clang'); raceWorld.pops.push({ text: `SHOVE! The coins are yours`, until: now + 1000, good: true }); }

@@ -41,18 +41,18 @@ for (let map = 1; map <= RACE.maps.length; map++) {
 // a glide gap: holding off the updrafts you fall and are carried across slowly; riding them you get over
 { const glide = steer => {
     const r = G.newRace(4, 3), me = r.racers[RACE.you], g = r.T.gapList[0]; quiet(r);
-    me.s = g.s0 - 100; me.v = 260; me.points = 600; me.next = r.T.lanes[me.lane].items.findIndex(i => i.s > me.s);
-    const ev = [];
+    me.s = g.s0 - 100; me.v = 260; me.points = 600; me.coins = 60; me.next = r.T.lanes[me.lane].items.findIndex(i => i.s > me.s);
+    const ev = []; let fellWith = null;
     for (let k = 0; k < 120 * 25 && me.s < g.s1 + 1500 && !ev.includes('land'); k++) {
       let lean = 0;
       if (me.air) { const d = g.drafts.find(d => d.s1 > me.s + 30); const want = steer === 'drafts' ? (d ? d.lat : 0) : RACE.glide.wide; lean = Math.abs(want - me.air.lat) > 4 ? Math.sign(want - me.air.lat) : 0; }
       G.raceStep(r, { jump: false, lean, dive: !!me.air && me.s > g.s1 }, STEP);
-      for (const e of r.events) if (e.who === me.id) ev.push(e.type); r.events.length = 0;
+      for (const e of r.events) if (e.who === me.id) { ev.push(e.type); if (e.type === 'fall') fellWith = me.coins; } r.events.length = 0;
     }
-    return { ev, v: me.v };
+    return { ev, v: me.v, coins: fellWith };
   };
   const off = glide('away'), on = glide('drafts');
-  ok(off.ev.includes('fall') && off.ev.includes('back') && !off.ev.includes('land'), `away from the updrafts you fall into the gap and are carried across (${off.ev.join(' → ')})`);
+  ok(off.ev.includes('fall') && off.ev.includes('back') && !off.ev.includes('land') && off.coins === 30, `away from the updrafts you fall into the gap, lose half your coins (60 → ${off.coins}) and are carried across (${off.ev.join(' → ')})`);
   ok(on.ev.includes('land') && !on.ev.includes('fall'), `riding the updrafts you get across and land (${on.ev.join(' → ')})`); }
 // after a gap: two tracks, then a fork back to four: leaning right takes the right branch
 { const fork = lean => { const r = G.newRace(5, 2), me = r.racers[RACE.you], g = r.T.gapList[0]; quiet(r);
@@ -74,6 +74,19 @@ for (let map = 1; map <= RACE.maps.length; map++) {
     for (const e of r.events) if (e.type === 'stomp') stomp = e; r.events.length = 0;
   }
   ok(stomp && stomp.victim === 0 && stomp.got === Math.floor((ruby.coins + stomp.got) * RACE.glide.steal) && stomp.got >= 6 && ruby.bump > 0, `a dive onto Ruby on the track below smashes her and takes ${stomp && stomp.got} of her ${stomp && ruby.coins + stomp.got} coins (30%)`); }
+// catching up from above: a coaster lands ahead of you (and slows on landing); diving swoops you forward onto it
+{ const r = G.newRace(9, 2), me = r.racers[RACE.you], ruby = r.racers[0], g = r.T.gapList[0];
+  for (const c of r.racers) if (c !== me && c !== ruby) { c.ai = null; c.s = -1e6; c.fin = 0; }
+  ruby.ai = null; ruby.s = g.s1 + 450; ruby.v = 300; ruby.coins = 20; ruby.points = 200;
+  ruby.air = { h: 2, vz: -200, lat: G.racePairLat(0), z: G.raceTrackZ(r.T, ruby.s) + 2 };     // just about to land
+  me.s = ruby.s - 160; me.v = 300; me.coins = 10; me.points = 100;
+  me.air = { h: 0, vz: -60, lat: G.racePairLat(0), z: G.raceTrackZ(r.T, me.s) + 170 };
+  let stomp = null;
+  for (let k = 0; k < 120 * 3 && !stomp; k++) {
+    G.raceStep(r, { jump: false, lean: 0, dive: !!me.air }, STEP);
+    for (const e of r.events) if (e.type === 'stomp') stomp = e; r.events.length = 0;
+  }
+  ok(stomp && stomp.victim === 0, `a coaster lands 160 ahead of you: diving swoops you down onto it (${stomp ? 'smashed, +' + stomp.got + ' coins' : 'missed'})`); }
 // a bar: hits unless you lean away from its side
 { const hit = lean => { const r = G.newRace(5, 2), me = r.racers[RACE.you], it = r.T.lanes[me.lane].items.find(i => i.kind === 'beam'); quiet(r);
     me.s = it.s - 40; me.v = 200; me.next = r.T.lanes[me.lane].items.indexOf(it); me.tilt = lean * -it.side;
