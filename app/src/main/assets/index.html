@@ -255,7 +255,7 @@
   body[data-hunt] #hud { cursor: none; }
   body[data-tilt] #lean-left, body[data-tilt] #lean-right { display: none !important; }
   body[data-mad] .run-keys, body:not([data-mad]) .mad-keys { display: none !important; }
-  body[data-race] #lean-left, body[data-race] #lean-right, body[data-race] #run-brake, body[data-race] .run-keys, body:not([data-race]) .race-keys { display: none !important; }
+  body[data-race] #run-brake, body[data-race] .run-keys, body:not([data-race]) .race-keys { display: none !important; }
   .link-btn { background: none; border: none; color: var(--muted); text-decoration: underline; font: inherit; font-size: 14px; cursor: pointer; padding: 4px 0; }
   .pad button.cool { opacity: 0.45; }
   body[data-mode="run"] .pad button { width: 76px; height: 76px; }
@@ -323,7 +323,8 @@
   </div>
 
   <div class="keys race-keys" aria-hidden="true">
-    <span><kbd>↑</kbd> or <kbd>Space</kbd> jump the blocks</span>
+    <span><kbd>←</kbd> <kbd>→</kbd> lean (and steer when gliding)</span>
+    <span><kbd>↑</kbd> or <kbd>Space</kbd> jump (in a glide zone: glide)</span>
     <span><kbd>V</kbd> seat view</span>
     <span><kbd>R</kbd> restart</span>
     <span><kbd>T</kbd> main menu</span>
@@ -2960,11 +2961,22 @@ const RACE = {
   lanes: 4, gap: 55,                       // lanes side by side, this far apart
   base: 150, speedPts: 300, accel: 140,    // speed = base × log2(2 + points / speedPts); how fast it's reached
   coin: 10,                                // points per coin
-  bump: { t: 1.2, to: 0.3, lose: 0.3 },    // a block: slowed to this share of speed for t s, this share of coins spilled
-  blockEvery: [1500, 1350, 1200, 1100, 1000, 900, 850],    // about this far apart on each lane, by map
+  coinBack: 1.0,                           // a track's coins come back this long after being taken (side coins don't)
+  bump: { t: 1.2, to: 0.3, lose: 0.3 },    // a block or bar: slowed to this share of speed for t s, this share of coins spilled
+  blockEvery: [1500, 1350, 1200, 1100, 1000, 900, 850],    // obstacles (blocks and bars) about this far apart on each lane, by map
   jumpT: 1.0, jumpH: 26, jumpCool: 0.5,
+  leanLat: 9, leanRate: 8,                 // leaning: how far the rider reaches; how fast the lean follows the controls
+  // side coins: in the gaps between lanes 1-2 and 3-4 only (fair: each pair shares one); while two
+  // coasters alongside both lean in, the first one in holds the spot for `hold` s, then the other shoves it out
+  side: { hold: 1.0, alongside: 70, rows: 0.5 },
+  // glide zones on hilltops: jump there and a glider takes you over the tracks for `t` s (up to `h` high);
+  // lean steers across (`steer` units/s); land just ahead of a coaster (within `block`) to block it and
+  // take `steal` of its coins
+  glide: { zones: [2, 2, 3, 3, 3, 4, 4], t: 2.6, h: 70, steer: 75, block: 80, steal: 0.25 },
+  follow: 34,                              // on the same track you can't drive through the coaster ahead: stuck this far behind it (a jump leapfrogs it)
+  blockSafe: 3,                            // after being blocked, no more blocks for this long
   you: 1,                                  // your lane (0 = the left one)
-  rivals: [                                // the computer coasters: skill = how often they jump a block in time
+  rivals: [                                // the computer coasters: skill = how often they get each thing right
     { name: 'Ruby', color: '#e5484d', clothes: '#ffd23f', rider: 'girl', skill: 0.92 },
     { name: 'Max', color: '#3e7bfa', clothes: '#f4f1ea', rider: 'boy', skill: 0.85 },
     { name: 'Zoe', color: '#9b59d0', clothes: '#7be0a0', rider: 'girl', skill: 0.78 },
@@ -2972,9 +2984,10 @@ const RACE = {
   zoneZ: { plains: 40, cave: 40, sea: 45, volcano: 40, mountains: 220, city: 160, space: 300 },
 };
 const raceMult = pts => Math.log2(2 + pts / RACE.speedPts);
+const raceLaneLat = l => (l - (RACE.lanes - 1) / 2) * RACE.gap;           // a lane's offset from the centre line (+ = right)
 // The course for a map (fixed: the same every time): a centre line that wanders left and right (twistier
 // on later maps, never tighter than radius ~500 so the outer lane never folds) over hills, four lanes
-// beside it, and each lane's coins and blocks
+// beside it, each lane's coins, blocks and bars, the shared side coins, and glide zones on hilltops
 function raceTrack(map) {
   const rng = mulberry32(map * 104729 + 7), zone = RACE.maps[map - 1], finish = RACE.len[map - 1], L = finish + 900, n = Math.ceil(L / 3) + 1;
   const terms = [0, 1, 2].map(() => ({ P: 1600 + 2600 * rng(), A: 0.35 + 0.4 * rng(), ph: rng() * 2 * Math.PI }));
@@ -2996,79 +3009,200 @@ function raceTrack(map) {
   // the lanes: beside the centre line (lane 0 on the left as you ride: screen right is anticlockwise in map x/y)
   const lanes = [];
   for (let l = 0; l < RACE.lanes; l++) {
-    const o = (l - (RACE.lanes - 1) / 2) * RACE.gap, pts = c.map((p, k) => {
+    const o = raceLaneLat(l), pts = c.map((p, k) => {
       const a = c[Math.max(0, k - 1)], b = c[Math.min(n - 1, k + 1)], f = V.norm({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z });
       const u = V.norm(V.sub(UP, V.mul(f, f.z)));
       return { x: p.x - Math.sin(p.hd) * o, y: p.y + Math.cos(p.hd) * o, z: p.z, ux: u.x, uy: u.y, uz: u.z };
     });
     lanes.push({ edge: { pts, cum, length: cum[n - 1] }, items: [] });
   }
-  // coins and blocks: the same number on every lane, each lane's a little shifted
+  // glide zones: on the highest hilltops, spread out, not in the first or last stretch
+  const glides = [];
+  { const tops = [];
+    for (let k = 40; k < n - 40; k++) { const s = cum[k]; if (s < 1500 || s > finish - 1200) continue; if (c[k].z > c[k - 30].z && c[k].z >= c[k + 30].z && c[k].z > c[k - 1].z && c[k].z >= c[k + 1].z) tops.push({ s, z: c[k].z }); }
+    tops.sort((a, b) => b.z - a.z);
+    for (const t of tops) { if (glides.length >= RACE.glide.zones[map - 1]) break; if (!glides.some(g => Math.abs(g.s1 - t.s) < 1500)) glides.push({ s0: t.s - 220, s1: t.s + 40 }); }
+    glides.sort((a, b) => a.s0 - b.s0); }
+  const inGlide = (s, pad = 0) => glides.some(g => s > g.s0 - pad && s < g.s1 + pad + 700);   // and where gliders come down
+  // coins and obstacles: the same number on every lane, each lane's a little shifted. Obstacles are
+  // blocks (jump) or bars across one side of the track (lean away), never in a glide zone
   let id = 1;
   const every = RACE.blockEvery[map - 1];
   let nextBlock = 900 + 300 * rng();
   for (let seg = 450; seg < finish - 300; seg += 600) {
     if (rng() < 0.8) for (const ln of lanes) { const s0 = seg + 60 + 320 * rng(); for (let j = 0; j < 6; j++) ln.items.push({ id: id++, kind: 'coin', s: s0 + j * 22 }); }
     while (nextBlock < seg + 600 && nextBlock < finish - 300) {
-      for (const ln of lanes) {
-        let s = nextBlock + (rng() * 2 - 1) * 140;
-        for (const it of ln.items) if (it.kind === 'coin' && Math.abs(it.s - s) < 30) s = it.s + 40;   // not on top of coins
-        ln.items.push({ id: id++, kind: 'block', s });
+      if (!inGlide(nextBlock, 150)) {
+        const kind = rng() < 0.55 ? 'block' : 'beam';
+        for (const ln of lanes) {
+          let s = nextBlock + (rng() * 2 - 1) * 140;
+          for (const it of ln.items) if (it.kind === 'coin' && Math.abs(it.s - s) < 30) s = it.s + 40;   // not on top of coins
+          ln.items.push({ id: id++, kind, s, side: kind === 'beam' ? (rng() < 0.5 ? -1 : 1) : 0 });
+        }
       }
       nextBlock += Math.max(700, every * (0.7 + 0.6 * rng()));
     }
   }
   for (const ln of lanes) ln.items.sort((a, b) => a.s - b.s);
-  return { map, zone, finish, L: cum[n - 1], lanes, centre: { pts: c, cum, length: cum[n - 1] } };
+  // side coins: rows in the two shared gaps (lanes 0-1 and 2-3), the same rows in both, clear of obstacles
+  const gaps = [{ a: 0, b: 1, items: [] }, { a: 2, b: 3, items: [] }];
+  for (let seg = 700; seg < finish - 400; seg += 700) {
+    if (rng() > RACE.side.rows) continue;
+    const s0 = seg + 100 + 300 * rng();
+    if (inGlide(s0, 100) || lanes.some(ln => ln.items.some(it => it.kind !== 'coin' && Math.abs(it.s - s0 - 60) < 200))) continue;
+    for (const g of gaps) for (let j = 0; j < 6; j++) g.items.push({ id: id++, kind: 'coin', s: s0 + j * 24, side: true });
+  }
+  return { map, zone, finish, L: cum[n - 1], lanes, gaps, glides, centre: { pts: c, cum, length: cum[n - 1] } };
 }
 const RACE_TRACKS = {};
 const raceTrackFor = map => RACE_TRACKS[map] || (RACE_TRACKS[map] = raceTrack(map));
 const raceAt = (T, lane, s) => pointAt(T.lanes[lane].edge, clamp(s, 0, T.L));
-const raceHeight = c => c.jump >= 0 ? 4 * RACE.jumpH * (c.jump / RACE.jumpT) * (1 - c.jump / RACE.jumpT) : 0;
+const raceHeight = c => c.air ? RACE.glide.h * Math.sin(Math.PI * clamp(c.air.t / RACE.glide.t, 0, 1)) : c.jump >= 0 ? 4 * RACE.jumpH * (c.jump / RACE.jumpT) * (1 - c.jump / RACE.jumpT) : 0;
+const raceLat = c => c.air ? c.air.lat : raceLaneLat(c.lane) + c.tilt * RACE.leanLat;   // sideways from the centre line
+// Is this coin gone (taken, and not back yet: track coins come back after coinBack s, side coins never)?
+const raceGone = (r, it) => r.taken.has(it.id) && (it.side || r.time - r.taken.get(it.id) < RACE.coinBack);
+const raceGlideAt = (T, s) => T.glides.find(g => s >= g.s0 && s <= g.s1);
 function newRace(seed, map) {
-  const T = raceTrackFor(map), r = { seed, map, T, zone: T.zone, rng: mulberry32(seed * 7717 + 3), time: 0, racers: [], taken: new Set(), order: [], events: [] };
+  const T = raceTrackFor(map), r = { seed, map, T, zone: T.zone, rng: mulberry32(seed * 7717 + 3), time: 0, racers: [], taken: new Map(), order: [], events: [],
+    gaps: T.gaps.map(() => ({ owner: null, since: 0 })) };
   let k = 0;
   for (let l = 0; l < RACE.lanes; l++) {
     const ai = l === RACE.you ? null : RACE.rivals[k++];
-    r.racers.push({ id: l, lane: l, ai, name: ai ? ai.name : 'You', s: 0, v: 0, points: 0, coins: 0, jump: -1, cool: 0, bump: 0, fin: null, next: 0, plan: null });
+    r.racers.push({ id: l, lane: l, ai, name: ai ? ai.name : 'You', s: 0, v: 0, points: 0, coins: 0, jump: -1, cool: 0, bump: 0, fin: null, next: 0,
+                    tilt: 0, lean: 0, leanSince: 0, air: null, plans: {} });
   }
   return r;
 }
-// A computer coaster's move: jump each block in time, or (now and then, by its skill) too late
-function raceAI(r, c) {
-  const items = r.T.lanes[c.lane].items;
-  let blk = null;
-  for (let i = c.next; i < items.length; i++) if (items[i].kind === 'block') { blk = items[i]; break; }
-  if (!blk) return { jump: false };
-  if (!c.plan || c.plan.id !== blk.id) c.plan = { id: blk.id, ok: r.rng() < c.ai.skill, at: RACE.jumpT * 0.42 + (r.rng() - 0.5) * 0.12 };
-  const t = (blk.s - c.s) / Math.max(c.v, 1);
-  return { jump: c.plan.ok ? t <= c.plan.at : t <= 0.02 };
+// Which side coins a racer could reach now: the gap beside its lane that it leans into (0 = none)
+const raceGapOf = (r, c) => { if (c.air) return -1; return r.T.gaps.findIndex(g => (c.lane === g.a && c.tilt > 0.45) || (c.lane === g.b && c.tilt < -0.45)); };
+// A computer coaster's move (skill decides how often it gets each thing right): jump blocks, lean away from
+// bars, lean in for side coins, and glide in glide zones, aiming to land just ahead of a rival to block it
+function raceAI(r, c, skill = c.ai.skill) {
+  const T = r.T, v = Math.max(c.v, 1), out = { jump: false, lean: 0 };
+  const plan = (key, f) => (c.plans[key] ??= f());
+  if (c.air) {                                         // gliding: steer for the lane it picked when it took off
+    const want = raceLaneLat(c.air.target);
+    out.lean = Math.abs(want - c.air.lat) > 4 ? Math.sign(want - c.air.lat) : 0;
+    return out;
+  }
+  const items = T.lanes[c.lane].items;
+  for (let i = c.next; i < items.length; i++) {
+    const it = items[i], t = (it.s - c.s) / v;
+    if (t > 1.3) break;
+    if (it.kind === 'block' && plan(it.id, () => ({ ok: r.rng() < skill, at: RACE.jumpT * 0.42 + (r.rng() - 0.5) * 0.12 })).ok && t <= c.plans[it.id].at) out.jump = true;
+    if (it.kind === 'beam' && t < 0.7 && plan(it.id, () => ({ ok: r.rng() < skill })).ok) out.lean = -it.side;
+  }
+  if (!out.lean) {                                     // side coins coming: lean in
+    const gi = T.gaps.findIndex(g => g.a === c.lane || g.b === c.lane);
+    if (gi >= 0) {
+      const g = T.gaps[gi], row = g.items.find(it => !raceGone(r, it) && it.s > c.s - 10 && (it.s - c.s) / v < 0.8);
+      if (row && plan('row' + Math.floor(row.s / 300), () => ({ ok: r.rng() < skill })).ok) out.lean = c.lane === g.a ? 1 : -1;
+    }
+  }
+  const ahead = r.racers.find(o => o !== c && o.lane === c.lane && !o.air && o.s > c.s && o.s - c.s < RACE.follow + 25);
+  if (ahead && c.cool <= 0 && plan('hop' + Math.floor(r.time), () => ({ ok: r.rng() < skill })).ok) out.jump = true;   // stuck behind one: hop over it
+  const gz = raceGlideAt(T, c.s);                      // a glide zone: take off (now and then), aiming to block a rival
+  if (gz && c.s > gz.s1 - 90) {
+    // where to land: just ahead of a rival (block it), else a track with nobody just ahead (being stuck behind
+    // someone means they take every coin), nearer tracks first
+    const land = c.s + v * RACE.glide.t, score = [];
+    for (let l = 0; l < RACE.lanes; l++) {
+      let sc = 10 - 2 * Math.abs(l - c.lane) + (l === c.lane ? 3 : 0);
+      for (const o of r.racers) if (o !== c && o.lane === l && !o.air && o.fin === null) {
+        const d = land - (o.s + o.v * RACE.glide.t);
+        if (d > 5 && d < RACE.glide.block - 10) sc = Math.max(sc, 100 - d);
+        else if (d <= 5 && d > -500) sc -= 60;
+      }
+      score.push(sc);
+    }
+    const target = score.indexOf(Math.max(...score));
+    const stuck = r.racers.some(o => o !== c && o.lane === c.lane && !o.air && o.s > c.s && o.s - c.s < 500);
+    if ((target !== c.lane || stuck) && plan('glide' + gz.s0, () => ({ ok: r.rng() < 0.4 + 0.5 * skill })).ok) { c.aiTarget = target; out.jump = true; }
+  }
+  return out;
 }
 // Who's where: the finished in finishing order, then the rest by how far they've got
 const raceOrder = r => r.racers.slice().sort((a, b) => (a.fin ?? 1e9) - (b.fin ?? 1e9) || b.s - a.s);
+function raceBump(r, c, extra) {
+  const lost = Math.floor(c.coins * RACE.bump.lose);
+  c.coins -= lost; c.points = Math.max(0, c.points - lost * RACE.coin); c.bump = RACE.bump.t;
+  r.events.push({ type: 'bump', who: c.id, lost, you: !c.ai, ...extra });
+}
 function raceStep(r, input, dt) {
   r.time += dt;
+  const T = r.T, G = RACE.glide;
   for (const c of r.racers) {
     const inp = c.ai ? raceAI(r, c) : input, you = !c.ai;
-    c.cool = Math.max(0, c.cool - dt); c.bump = Math.max(0, c.bump - dt);
-    if (c.jump >= 0) { c.jump += dt; if (c.jump >= RACE.jumpT) { c.jump = -1; c.cool = RACE.jumpCool; } }
-    else if (inp.jump && c.cool <= 0 && c.fin === null) { c.jump = 0; if (you) r.events.push({ type: 'jump' }); }
+    c.cool = Math.max(0, c.cool - dt); c.bump = Math.max(0, c.bump - dt); c.safe = Math.max(0, (c.safe || 0) - dt);
+    const lean = clamp(inp.lean || 0, -1, 1);
+    if (Math.sign(lean) !== Math.sign(c.lean)) c.leanSince = r.time;
+    c.lean = lean;
+    c.tilt += clamp(lean - c.tilt, -RACE.leanRate * dt, RACE.leanRate * dt);
+    // jumping: in a glide zone a jump takes off on the glider; elsewhere a hop
+    if (c.air) {
+      c.air.t += dt;
+      c.air.lat = clamp(c.air.lat + lean * G.steer * dt, raceLaneLat(0) - 12, raceLaneLat(RACE.lanes - 1) + 12);
+    } else if (c.jump >= 0) { c.jump += dt; if (c.jump >= RACE.jumpT) { c.jump = -1; c.cool = RACE.jumpCool; } }
+    else if (inp.jump && c.cool <= 0 && c.fin === null) {
+      if (raceGlideAt(T, c.s)) { c.air = { t: 0, lat: raceLaneLat(c.lane), target: c.aiTarget ?? c.lane }; r.events.push({ type: 'glide', who: c.id, you }); }
+      else { c.jump = 0; if (you) r.events.push({ type: 'jump' }); }
+    }
     const want = RACE.base * raceMult(c.points) * (c.bump > 0 ? RACE.bump.to : 1);
     c.v += clamp(want - c.v, -RACE.accel * 4 * dt, RACE.accel * dt);
     c.s += c.v * dt;
-    const items = r.T.lanes[c.lane].items, h = raceHeight(c);
-    while (c.next < items.length && items[c.next].s <= c.s) {
-      const it = items[c.next++];
-      if (r.taken.has(it.id) || c.fin !== null) continue;
-      if (it.kind === 'coin' && h < 24) { r.taken.add(it.id); c.coins++; c.points += RACE.coin; if (you) r.events.push({ type: 'coin' }); }
-      else if (it.kind === 'block' && h < 12) {
-        const lost = Math.floor(c.coins * RACE.bump.lose);
-        c.coins -= lost; c.points = Math.max(0, c.points - lost * RACE.coin); c.bump = RACE.bump.t;
-        r.events.push({ type: 'bump', who: c.id, lost, you });
+    if (c.air && c.air.t >= G.t) {                        // landing: on the nearest track; just ahead of a coaster = it's blocked
+      let lane = 0;
+      for (let l = 1; l < RACE.lanes; l++) if (Math.abs(raceLaneLat(l) - c.air.lat) < Math.abs(raceLaneLat(lane) - c.air.lat)) lane = l;
+      c.air = null; c.lane = lane; c.cool = RACE.jumpCool;
+      const items = T.lanes[lane].items; c.next = 0; while (c.next < items.length && items[c.next].s <= c.s) c.next++;
+      r.events.push({ type: 'land', who: c.id, you, lane });
+      for (const o of r.racers) if (o !== c && !o.air && o.lane === lane && o.fin === null && c.s - o.s > -20 && c.s - o.s < G.block && !(o.safe > 0)) {
+        const got = Math.floor(o.coins * G.steal);
+        o.coins -= got; o.points = Math.max(0, o.points - got * RACE.coin); c.coins += got; c.points += got * RACE.coin;
+        o.bump = RACE.bump.t; o.s = Math.min(o.s, c.s - RACE.follow); o.safe = RACE.blockSafe;
+        r.events.push({ type: 'block', who: c.id, victim: o.id, got, you, youVictim: !o.ai });
       }
     }
-    if (c.fin === null && c.s >= r.T.finish) { c.fin = r.time; r.order.push(c.id); r.events.push({ type: 'finish', who: c.id, place: r.order.length, you }); }
+    // the track's own coins and obstacles (not while gliding)
+    const items = T.lanes[c.lane].items, h = raceHeight(c), lat = c.tilt * RACE.leanLat;
+    while (c.next < items.length && items[c.next].s <= c.s) {
+      const it = items[c.next++];
+      if (c.fin !== null || c.air || (it.kind === 'coin' && raceGone(r, it))) continue;
+      if (it.kind === 'coin' && h < 24) { r.taken.set(it.id, r.time); c.coins++; c.points += RACE.coin; if (you) r.events.push({ type: 'coin' }); }
+      else if (it.kind === 'block' && h < 12) raceBump(r, c, { kind: 'block' });
+      else if (it.kind === 'beam' && lat * it.side > -3.5 && h < 30) raceBump(r, c, { kind: 'beam' });
+    }
+    if (c.fin === null && c.s >= T.finish) { c.fin = r.time; r.order.push(c.id); r.events.push({ type: 'finish', who: c.id, place: r.order.length, you }); }
   }
+  // the same track: you can't drive through the coaster ahead
+  for (const c of r.racers) for (const o of r.racers) {
+    if (o === c || c.air || o.air || o.lane !== c.lane || c.fin !== null || raceHeight(c) > 12) continue;   // jumping: you leapfrog it
+    const d = o.s - c.s;
+    if (d > 0 && d < RACE.follow) { c.s = o.s - RACE.follow; c.v = Math.min(c.v, o.v); }
+  }
+  // side coins: whoever leans into a gap takes its coins; two alongside leaning in = the first one in holds the
+  // spot for `hold` s, then the other shoves it out (and so on)
+  T.gaps.forEach((g, gi) => {
+    const st = r.gaps[gi], inn = r.racers.filter(c => raceGapOf(r, c) === gi && c.fin === null);
+    if (st.owner !== null && !inn.some(c => c.id === st.owner)) st.owner = null;
+    if (st.owner === null && inn.length) { const first = inn.slice().sort((a, b) => a.leanSince - b.leanSince || a.id - b.id)[0]; st.owner = first.id; st.since = r.time; }
+    const own = r.racers[st.owner];
+    for (const c of inn) {
+      if (c.id === st.owner || Math.abs(c.s - own.s) > RACE.side.alongside) continue;
+      if (r.time - st.since >= RACE.side.hold) {             // shoved out
+        r.events.push({ type: 'shove', who: c.id, victim: own.id, you: !c.ai, youVictim: !own.ai });
+        own.tilt = 0; own.leanSince = r.time; st.owner = c.id; st.since = r.time;
+      }
+      break;
+    }
+    for (const c of inn) {
+      const rival = inn.find(o => o !== c && Math.abs(o.s - c.s) <= RACE.side.alongside);
+      if (rival && c.id !== st.owner) continue;              // the other one holds the spot
+      for (const it of g.items) if (!raceGone(r, it) && it.s <= c.s && it.s > c.s - c.v * dt - 1 && raceHeight(c) < 24) {
+        r.taken.set(it.id, r.time); c.coins++; c.points += RACE.coin; if (!c.ai) r.events.push({ type: 'coin' });
+      }
+    }
+  });
 }
 
 /* ======================= DOM, RENDERING, GAME ======================= */
@@ -3325,7 +3459,7 @@ function syncPad() {
   const l = mode !== 'maze' ? touch.leanL : lean === -1, r = mode !== 'maze' ? touch.leanR : lean === 1;
   leanL.classList.toggle('on', l); leanL.setAttribute('aria-pressed', String(l));
   leanR.classList.toggle('on', r); leanR.setAttribute('aria-pressed', String(r));
-  const label = mode === 'mad' ? (mad && !mad.p.on ? 'Dive' : 'Jump') : mode === 'race' ? 'Jump' : mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : 'Brake';
+  const label = mode === 'mad' ? (mad && !mad.p.on ? 'Dive' : 'Jump') : mode === 'race' ? (race && !race.racers[RACE.you].air && raceGlideAt(race.T, race.racers[RACE.you].s) ? 'Glide' : 'Jump') : mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : 'Brake';
   if (brakeBtn.textContent !== label) brakeBtn.textContent = label;
   if (mode !== 'maze' && !runPress.jump && (mode === 'mad' ? !touch.jump : !touch.brake)) brakeBtn.classList.remove('on');
   if (mode === 'mad') {
@@ -5034,8 +5168,10 @@ const GUIDE = {
     'Hold Brake to stop and turn round. Campaign: 7 areas, smash them all to clear one. Free ride: they keep coming.']],
   race: ['Race', [
     'You and 3 rival coasters, each on your own track side by side. First past the finish line wins.',
-    'Coins make you faster. Jump (↑ / Space / Jump button) over the blocks: bumping one slows you right down and spills some of your coins.',
-    'Every track has the same number of coins and blocks. 7 maps, one per zone; your best place and time are kept for each.']],
+    'Coins make you faster. Jump (↑ / Jump) over blocks; lean (← → / Lean) away from bars across one side. A hit slows you and spills coins.',
+    'Side coins sit between tracks 1-2 and 3-4: lean in to take them. Two side by side? The first one in holds the spot a second, then gets shoved.',
+    'Blue GLIDE arches: jump there to glide, steer onto another track. Land just ahead of a coaster to block it and take a quarter of its coins.',
+    'Stuck behind a coaster? Jump over it. A track\'s coins come back a second after they\'re taken. 7 maps, one per zone; your best place and time are kept.']],
   controls: ['Controls', [
     'Phone: the buttons at the bottom (Lean ◀ ▶, Brake, Jump). In Settings, Steering: Tilt phone lets you turn the phone like a wheel to lean.',
     'Keyboard: ← → lean, ↑ / Space jump, ↓ brake, V seat view, R restart, T main menu, M full map (maze), Enter starts.',
@@ -7298,7 +7434,7 @@ function adaptResolution(now) {
 }
 
 /* ----- Race (browser side): the course, the coasters, camera, HUD and screens ----- */
-const RACE_VERSION = 'Race test 1 (4 coasters, coins speed you up, jump the blocks; 7 maps)';
+const RACE_VERSION = 'Race test 2 (lean: bars and shared side coins; glide zones: switch tracks, block and steal)';
 const RACE_NAME = { plains: 'Plains', cave: 'Cave', sea: 'Sea', volcano: 'Volcano', mountains: 'Mountains', city: 'Sky City', space: 'Space' };
 let race = null, raceWorld = null, raceMap = 1;
 let raceSave = { best: {}, place: {} };                 // best time and best place per map
@@ -7325,25 +7461,31 @@ function buildRaceWorld() {
   // coins (one instanced mesh, taken ones hidden) and blocks, in each lane's own frame
   const coins = [], blocks = [];
   T.lanes.forEach(ln => { for (const it of ln.items) (it.kind === 'coin' ? coins : blocks).push({ it, p: pointAt(ln.edge, it.s) }); });
+  for (const gp of T.gaps) {                                    // side coins, halfway between the two tracks
+    const lat = (raceLaneLat(gp.a) + raceLaneLat(gp.b)) / 2;
+    for (const it of gp.items) { const q = pointAt(T.centre, it.s); coins.push({ it, p: { ...q, x: q.x - q.ty * lat, y: q.y + q.tx * lat } }); }
+  }
   const coinM = new THREE.InstancedMesh(G.coin, MAT.coin, coins.length);
   coinM.frustumCulled = false; g.add(coinM);
   for (const b of blocks) {
-    const fr = frameAt(b.p), mesh = new THREE.Mesh(G.block, MAT.car);
+    const fr = frameAt(b.p), mesh = new THREE.Mesh(b.it.kind === 'beam' ? (b.it.side < 0 ? G.beamL : G.beamR) : G.block, MAT.car);
     mesh.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, fr.up, fr.right)); mesh.position.set(b.p.x, b.p.z, b.p.y); mesh.castShadow = true; g.add(mesh);
   }
   // start and finish: arches over all four lanes (the finish chequered)
-  const arch = (s, chequer) => {
+  const arch = (s, chequer, glide) => {
     const a = pointAt(T.centre, s), fr = frameAt(a), w = RACE.gap * RACE.lanes + 30, ag = new THREE.Group();
     const c = document.createElement('canvas'); c.width = 256; c.height = 32; const x = c.getContext('2d');
-    for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) % 2 ? '#111' : '#fff'; if (!chequer) x.fillStyle = j % 2 ? '#ffd23f' : '#e5484d'; x.fillRect(i * 8, j * 8, 8, 8); }
+    for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) % 2 ? '#111' : '#fff'; if (!chequer) x.fillStyle = j % 2 ? '#ffd23f' : '#e5484d'; if (glide) x.fillStyle = (i + j) % 2 ? '#2f9cf5' : '#bfe8ff'; x.fillRect(i * 8, j * 8, 8, 8); }
+    if (glide) { x.font = 'bold 24px sans-serif'; x.textAlign = 'center'; x.fillStyle = '#ffffff'; x.strokeStyle = '#0b4f8a'; x.lineWidth = 4; for (const cx of [64, 192]) { x.strokeText('GLIDE', cx, 25); x.fillText('GLIDE', cx, 25); } }
     const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(4, 14, w), [MAT.pillar, MAT.pillar, MAT.pillar, MAT.pillar, new THREE.MeshBasicMaterial({ map: tex }), new THREE.MeshBasicMaterial({ map: tex })]);
+    const face = new THREE.MeshBasicMaterial({ map: tex }), banner = new THREE.Mesh(new THREE.BoxGeometry(4, 14, w), [face, face, MAT.pillar, MAT.pillar, MAT.pillar, MAT.pillar]);   // the pattern on the faces you ride towards
     banner.position.y = 62; ag.add(banner);
     for (const sd of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(5, 70, 5), MAT.pillar); post.position.set(0, 35, sd * w / 2); ag.add(post); }
     ag.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, new THREE.Vector3(0, 1, 0), new THREE.Vector3().crossVectors(fr.f, new THREE.Vector3(0, 1, 0)).normalize()));
     ag.position.set(a.x, a.z - 6, a.y); g.add(ag);
   };
   arch(2, false); arch(T.finish, true);
+  for (const gz of T.glides) arch(gz.s0, false, true);         // a blue GLIDE arch where each glide zone starts
   // trees beside the course
   const near = new Set(), key = (x, y) => `${Math.floor(x / 60)},${Math.floor(y / 60)}`;
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -7364,9 +7506,23 @@ function buildRaceWorld() {
   for (const c of race.racers) if (c.ai) {
     const prof = { color: c.ai.color, clothes: c.ai.clothes, rider: c.ai.rider, size: 'medium' };
     const m = new THREE.Mesh(carGeometry(c.ai.color, darker(c.ai.color), prof), MAT.car); m.castShadow = true; g.add(m); cars.set(c.id, m);
+    m.userData.wing = raceWing(c.ai.color); m.add(m.userData.wing);
   }
+  const myWing = raceWing(profile.color); runWorld.player.g.add(myWing);
   runWorld.group.add(g);
-  raceWorld = { g, map: race.map, coins, coinM, cars, trees, pops: [] };
+  raceWorld = { g, map: race.map, coins, coinM, cars, trees, pops: [], myWing };
+}
+// A glider wing over a coaster (shown while it glides): a delta in its colour and yellow
+function raceWing(color) {
+  const gp = [], gc = [], col = hex => new THREE.Color(hex).convertSRGBToLinear();
+  const tri = (a, b, c, hex) => { gp.push(...a, ...b, ...c); const k = col(hex); for (let i = 0; i < 3; i++) gc.push(k.r, k.g, k.b); };
+  const nose = [26, 37, 0], tail = [-9, 35, 0], L = [-16, 30, -46], R = [-16, 30, 46], mid = (a, b) => a.map((v, i) => (v + b[i]) / 2);
+  tri(nose, mid(nose, L), tail, color); tri(mid(nose, L), L, tail, '#ffd23f'); tri(nose, tail, mid(nose, R), color); tri(mid(nose, R), tail, R, '#ffd23f');
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(gc, 3)); geo.computeVertexNormals();
+  const w = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.6 }));
+  w.visible = false;
+  return w;
 }
 function showRaceReady() {
   closeGarage();
@@ -7377,7 +7533,7 @@ function showRaceReady() {
   resetRace();
   state = 'ready';
   trackNameEl.textContent = 'Race';
-  showOverlay('Race', 'First to the finish wins. Coins make you faster; jump the blocks (bumping one slows you right down and spills coins). More in the Guide.',
+  showOverlay('Race', 'First to the finish wins. Coins make you faster; jump blocks, lean away from bars, lean in for side coins, glide at the blue arches to switch tracks and block rivals. More in the Guide.',
     [{ label: 'Start', run: startRace }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
       const row = document.createElement('div');
       row.className = 'seg-row';
@@ -7397,7 +7553,7 @@ function showRaceReady() {
 function resetRace() {
   race = newRace(randomSeed(), raceMap);
   if (raceWorld && (raceWorld.map !== race.map || !runWorld.group.children.includes(raceWorld.g))) {
-    runWorld.group.remove(raceWorld.g);
+    runWorld.group.remove(raceWorld.g); runWorld.player.g.remove(raceWorld.myWing);
     raceWorld.g.traverse(o => { if (o.geometry && !Object.values(GEO).includes(o.geometry) && !RUN_SHARED.has(o.geometry)) o.geometry.dispose(); });
     raceWorld = null;
   }
@@ -7416,7 +7572,10 @@ function startRace() {
   state = 'countdown'; countSteps = 0;
   document.activeElement?.blur();
 }
-function readRaceInput() { return { jump: runPress.jump }; }
+function readRaceInput() {
+  const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR, tl = tiltSteer();
+  return { jump: runPress.jump, lean: (l ? -1 : 0) + (r ? 1 : 0) || (tl !== null ? tl : 0) };
+}
 function raceSimStep(input, now) {
   if (state === 'countdown') {
     countSteps++;
@@ -7426,12 +7585,18 @@ function raceSimStep(input, now) {
   }
   if (state !== 'running' && state !== 'won') { runPress.jump = false; return; }
   if (state === 'running') elapsed += STEP;
-  raceStep(race, state === 'running' ? input : { jump: false }, STEP);
+  raceStep(race, state === 'running' ? input : { jump: false, lean: 0 }, STEP);
   runPress.jump = false;
   for (const ev of race.events.splice(0)) {
     if (ev.type === 'coin') SFX.play('coin');
     else if (ev.type === 'jump') SFX.play('jump');
     else if (ev.type === 'bump' && ev.you) { SFX.play('smash'); cam.shake = Math.max(cam.shake, 0.5); raceWorld.pops.push({ text: ev.lost ? `BUMP! −${ev.lost} coins` : 'BUMP!', until: now + 1400 }); }
+    else if (ev.type === 'glide' && ev.you) SFX.play('whoosh');
+    else if (ev.type === 'land' && ev.you) SFX.play('land');
+    else if (ev.type === 'block' && ev.you) { SFX.play('kill'); raceWorld.pops.push({ text: `BLOCKED ${race.racers[ev.victim].name}! +${ev.got} coins`, until: now + 1800, good: true }); }
+    else if (ev.type === 'block' && ev.youVictim) { SFX.play('crash'); cam.shake = Math.max(cam.shake, 0.8); raceWorld.pops.push({ text: `${race.racers[ev.who].name} BLOCKED YOU! −${ev.got} coins`, until: now + 1800 }); }
+    else if (ev.type === 'shove' && ev.you) { SFX.play('clang'); raceWorld.pops.push({ text: `SHOVE! The coins are yours`, until: now + 1000, good: true }); }
+    else if (ev.type === 'shove' && ev.youVictim) { SFX.play('clang'); cam.shake = Math.max(cam.shake, 0.3); raceWorld.pops.push({ text: `${race.racers[ev.who].name} SHOVED YOU`, until: now + 1000 }); }
     else if (ev.type === 'finish' && ev.you) { state = 'won'; crashTime = now; countEl.textContent = ''; SFX.play('finish'); race.place = ev.place; }
   }
 }
@@ -7445,8 +7610,9 @@ function showRaceWin() {
 }
 // Where a racer is and how it's turned (on its lane, up in the air when jumping)
 function racePose(c) {
-  const q = raceAt(race.T, c.lane, c.s), fr = frameAt(q);
-  return { pos: new THREE.Vector3(q.x, q.z, q.y).addScaledVector(fr.up, raceHeight(c)), f: fr.f, up: fr.up, right: fr.right };
+  const q = pointAt(race.T.centre, clamp(c.s, 0, race.T.L)), fr = frameAt(q), lat = raceLat(c);
+  const pos = new THREE.Vector3(q.x - q.ty * lat, q.z, q.y + q.tx * lat).addScaledVector(fr.up, raceHeight(c));
+  return { pos, f: fr.f, up: fr.up, right: fr.right, roll: c.air ? (c.lean || 0) * 0.45 : c.tilt * 0.22 };
 }
 function raceCamera(dt, snap) {
   const me = race.racers[RACE.you], pose = racePose(me), speedF = Math.min(1, me.v / (RACE.base * 3));
@@ -7458,8 +7624,9 @@ function raceCamera(dt, snap) {
     camera3.lookAt(eye.clone().addScaledVector(camF, 100).addScaledVector(pose.up, -14));
     return;
   }
-  const target = pose.pos.clone().addScaledVector(pose.up, 8);
-  const desired = target.clone().addScaledVector(camF, -(80 + 45 * speedF)).addScaledVector(camUp, 44);
+  const target = pose.pos.clone().addScaledVector(pose.up, 8), air = me.air ? 1 : 0;
+  raceWorld.airCam = (raceWorld.airCam || 0) + (air - (raceWorld.airCam || 0)) * (snap ? 1 : 1 - Math.exp(-dt * 2));
+  const desired = target.clone().addScaledVector(camF, -(80 + 45 * speedF + 30 * raceWorld.airCam)).addScaledVector(camUp, 44 + 40 * raceWorld.airCam);
   cam.pos.lerp(desired, snap ? 1 : 1 - Math.exp(-dt * 7)); cam.pos.y = Math.max(cam.pos.y, 6);
   cam.look.lerp(target.clone().addScaledVector(camF, 80).addScaledVector(camUp, 2), snap ? 1 : 1 - Math.exp(-dt * 8));
   camera3.up.copy(camUp); camera3.position.copy(cam.pos);
@@ -7480,13 +7647,15 @@ function syncRaceScene() {
     const m = raceWorld.cars.get(c.id); if (!m) continue;
     const ps = racePose(c);
     m.quaternion.setFromRotationMatrix(tmpM.makeBasis(ps.f, ps.up, ps.right)); m.position.copy(ps.pos);
-    if (c.bump > 0) m.rotateX(Math.sin(t * 30) * 0.12);                    // wobbles after a bump
+    m.translateY(8); m.rotateX(ps.roll + (c.bump > 0 ? Math.sin(t * 30) * 0.12 : 0)); m.translateY(-8);   // leans; wobbles after a bump
+    m.userData.wing.visible = !!c.air;
   }
-  if (me.bump > 0) car.g.rotateX(Math.sin(t * 30) * 0.12);
+  car.g.translateY(8); car.g.rotateX(pose.roll + (me.bump > 0 ? Math.sin(t * 30) * 0.12 : 0)); car.g.translateY(-8);
+  raceWorld.myWing.visible = !!me.air;
   // coins spin; taken ones vanish
   const o = new THREE.Object3D();
   raceWorld.coins.forEach((cn, i) => {
-    if (race.taken.has(cn.it.id)) o.scale.setScalar(0);
+    if (raceGone(race, cn.it)) o.scale.setScalar(0);
     else { const fr = frameAt(cn.p); o.position.set(cn.p.x, cn.p.z, cn.p.y).addScaledVector(fr.up, 10); o.rotation.set(0, t * 3 + i * 0.3, 0); o.scale.setScalar(1); }
     o.updateMatrix(); raceWorld.coinM.setMatrixAt(i, o.matrix);
   });
@@ -7517,14 +7686,24 @@ function drawRaceHud() {
   // BUMP! and similar
   raceWorld.pops = raceWorld.pops.filter(pp => pp.until > now);
   for (const pp of raceWorld.pops) {
-    ctx.font = '700 26px Bungee, Fredoka, system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.strokeText(pp.text, W / 2, H_px() * 0.32); ctx.fillStyle = '#ff5a4f'; ctx.fillText(pp.text, W / 2, H_px() * 0.32);
+    ctx.font = `700 ${W < 600 ? 18 : 26}px Bungee, Fredoka, system-ui, sans-serif`; ctx.textAlign = 'center';
+    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.strokeText(pp.text, W / 2, H_px() * 0.32); ctx.fillStyle = pp.good ? '#5be36b' : '#ff5a4f'; ctx.fillText(pp.text, W / 2, H_px() * 0.32);
   }
-  // a block coming: JUMP
-  const blk = race.T.lanes[me.lane].items.slice(me.next).find(i => i.kind === 'block');
-  if (blk && state === 'running' && (blk.s - me.s) / Math.max(me.v, 1) < 1.2) {
-    ctx.font = '700 17px Fredoka, system-ui, sans-serif'; const text = 'JUMP ▲  block ahead', tw = ctx.measureText(text).width + 34, bh = 36, bx2 = (W - tw) / 2, by2 = H_px() - bh - 18;
-    roundRect(bx2, by2, tw, bh, bh / 2); ctx.fillStyle = '#ffd23f'; ctx.fill(); ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'center'; ctx.fillText(text, W / 2, by2 + 24);
+  // what to do next: JUMP a block, LEAN away from a bar, glide zone, lean in for side coins, steer the glider
+  let hint = null;
+  if (state === 'running') {
+    const v = Math.max(me.v, 1), next = race.T.lanes[me.lane].items.slice(me.next).find(i => i.kind !== 'coin'), gz = raceGlideAt(race.T, me.s);
+    const gzNext = race.T.glides.find(g => g.s0 > me.s && (g.s0 - me.s) / v < 1.5);
+    const gi = race.T.gaps.findIndex(g => g.a === me.lane || g.b === me.lane), row = gi >= 0 && race.T.gaps[gi].items.find(it => !raceGone(race, it) && it.s > me.s && (it.s - me.s) / v < 1.2);
+    if (me.air) hint = [coarse ? '◀ ▶ Lean to pick a track' : '← → steer to pick a track', '#2f9cf5', '#ffffff'];
+    else if (next && (next.s - me.s) / v < 1.2) hint = next.kind === 'block' ? ['JUMP ▲  block ahead', '#ffd23f', '#2a1f00'] : [next.side > 0 ? '◀ LEAN away from the bar' : 'LEAN away from the bar ▶', '#ff8a3d', '#2a1000'];
+    else if (gz) hint = ['GLIDE ZONE: jump now to glide!', '#2f9cf5', '#ffffff'];
+    else if (gzNext) hint = ['Glide zone ahead', '#bfe8ff', '#0b3a66'];
+    else if (row) { const g = race.T.gaps[gi]; hint = [me.lane === g.a ? 'Side coins: LEAN ▶' : '◀ LEAN: side coins', '#ffe08a', '#3a2a00']; }
+  }
+  if (hint) {
+    ctx.font = '700 17px Fredoka, system-ui, sans-serif'; const tw = ctx.measureText(hint[0]).width + 34, bh = 36, bx2 = (W - tw) / 2, by2 = H_px() - bh - 18;
+    roundRect(bx2, by2, tw, bh, bh / 2); ctx.fillStyle = hint[1]; ctx.fill(); ctx.fillStyle = hint[2]; ctx.textAlign = 'center'; ctx.fillText(hint[0], W / 2, by2 + 24);
   }
 }
 
