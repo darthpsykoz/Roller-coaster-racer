@@ -12,11 +12,16 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newBlast, blastStep, blastBot, blastPick, blastCourseFor, blastPt, blastLaneLat, blastN, blastLatN, blastLat, blastPos, blastSpawn, blastDamage, blastKill, blastStage, blastFlyTo, BLAST, BLAST_UP };')();
+const G = new Function(src + 'return { newBlast, blastStep, blastBot, blastPick, blastCourseFor, blastPt, blastLaneLat, blastN, blastLatN, blastLat, blastPos, blastSpawn, blastDamage, blastKill, blastStage, blastFlyTo, blastCards, blastAbilities, blastMaxHp, BLAST, BLAST_UP };')();
 const { BLAST } = G, STEP = 1 / 120;
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) { fails++; process.exitCode = 1; } };
-const run = (b, inp, secs, each) => { for (let k = 0; k < secs * 120 && !b.dead && !b.won; k++) { if (b.choice) G.blastPick(b, 0); G.blastStep(b, typeof inp === 'function' ? inp(k) : inp, STEP); if (each) each(b); } };
+// a sensible card picker (the player's luck is in what's offered): the gun first, then a special power, then the rest
+const RANK = ['rate', 'dmg', 'multi', 'sp:nova', 'sp:chain', 'sp:orbit', 'sp:drone', 'sp:shield', 'splash', 'maxhp', 'armor', 'crit', 'range', 'leech', 'xp', 'jump'];
+const smart = b => { let best = 0, bs = -1e9; b.choice.forEach((c, i) => { const r = RANK.indexOf(c.id.startsWith('sp:') && b.p.special ? 'sp:' + b.p.special.id : c.id); const sc = (r < 0 ? 0 : 20 - r) + c.tier * 6; if (sc > bs) { bs = sc; best = i; } }); return best; };
+const ORDER = ['dmg', 'picks', 'slots', 'dmg', 'life', 'dmg', 'picks', 'slots', 'life', 'dmg', 'life'];
+const metaFor = pts => { const m = { dmg: 0, life: 0, slots: 0, picks: 0 }; for (let i = 0; i < pts; i++) m[ORDER[i]]++; return m; };   // one point per area cleared before
+const run = (b, inp, secs, each) => { for (let k = 0; k < secs * 120 && !b.dead && !b.won; k++) { if (b.choice) G.blastPick(b, smart(b)); G.blastStep(b, typeof inp === 'function' ? inp(k) : inp, STEP); if (each) each(b); } };
 const quiet = b => { b.spawnAcc = -1e9; b.eliteT = 1e9; b.chargeT = 1e9; b.tracks.forEach((T, i) => T.obs.forEach(o => b.broken.add(i + ':' + o.id))); };   // no monsters come, no walls or blocks
 const charger = (b, s, lane) => { const f = { id: b.nid++, kind: 'charger', track: b.p.track, s, lane, hp: 1e9, max: 1e9, r: BLAST.foes.charger.r, t: 0 }; b.foes.push(f); return f; };
 const tough = b => { b.p.hp = 1e6; b.p.up.maxhp = 1e6; };
@@ -133,11 +138,25 @@ for (let zi = 0; zi < BLAST.zones.length; zi++) {
   ok(dr.b.kills >= 1, `the attack drone shoots too (${dr.b.kills} kills with your gun off)`);
   const ch = sp('chain', 3, 0.6, b => near(b, 4, 0.6));
   ok(ch.ev.includes('zap') && ch.b.kills >= 3, `chain lightning jumps on to other monsters (${ch.b.kills} kills)`); }
-// balance: a bot that dodges (and picks cards at random) clears the plains; doing nothing loses in the first run
+// upgrades between runs: gun damage, life, ability slots, upgrade choices
+{ const a = G.newBlast(9, 0), b = G.newBlast(9, 0, { dmg: 4, life: 3, slots: 2, picks: 2 });
+  ok(b.p.gunMul === 2 && G.blastMaxHp(b.p) === 190 && b.p.hp === 190 && b.p.slots === 6 && b.p.picks === 5 && a.p.slots === 4 && a.p.picks === 3,
+     'upgrades: gun damage +100%, life +90, 6 ability slots and 5 cards a level up (from 4 and 3)');
+  const c = G.newBlast(9, 0, { dmg: 9, slots: 9 }); ok(c.p.gunMul === 2 && c.p.slots === 6, 'and never beyond their limits');
+  // ability slots: with 4 different abilities, the cards only offer those
+  b.p.slots = 4; Object.assign(b.p.up, { rate: 0.1, dmg: 0.1, splash: 20 }); b.p.special = { id: 'nova', lvl: 1 }; b.level = 5;
+  let only = true, n = 0; for (let i = 0; i < 40; i++) { const cards = G.blastCards(b); n = Math.max(n, cards.length); if (cards.some(x => x.id.startsWith('sp:') ? x.id !== 'sp:nova' : !b.p.up[x.id])) only = false; }
+  ok(G.blastAbilities(b.p) === 4 && only, `4 abilities in 4 slots: the cards only offer those (up to ${n} cards)`);
+  const d = G.newBlast(9, 0, { picks: 2 }); d.level = 3; ok(G.blastCards(d).length === 5, 'with 2 extra choices a level up offers 5 cards'); }
+// balance: a bot that dodges perfectly and picks sensibly clears the plains most times; space, even with 6 upgrade
+// points, only now and then (it needs luck with the cards too); doing nothing loses in the first run
 { const res = [];
   for (let seed = 1; seed <= 4; seed++) { const b = G.newBlast(seed, 0); run(b, () => G.blastBot(b, 1), 900); res.push(b); }
+  const space = []; for (let seed = 1; seed <= 6; seed++) { const b = G.newBlast(seed, 6, metaFor(6)); run(b, () => G.blastBot(b, 1), 900); space.push(b); }
   const idle = [1, 2].map(seed => { const b = G.newBlast(seed, 0); run(b, {}, 300); return b; });
   ok(res.filter(b => b.won).length >= 3, `a dodging bot clears the plains ${res.filter(b => b.won).length} of 4 times (in ${res.map(b => Math.round(b.time) + ' s').join(', ')}; levels ${res.map(b => b.level).join(', ')})`);
+  const sw = space.filter(b => b.won).length;
+  ok(sw >= 1 && sw <= 3, `space, with 6 upgrade points: cleared ${sw} of 6 (stages reached ${space.map(b => b.won ? 'won' : b.stage).join(', ')})`);
   ok(idle.every(b => b.dead && b.stage === 0), `doing nothing: knocked out in the first run (${idle.map(b => Math.round(b.time) + ' s').join(', ')})`); }
 // determinism
 { const go = () => { const b = G.newBlast(11, 3); run(b, () => G.blastBot(b, 0.9), 200); return JSON.stringify([b.time, b.p.hp, b.kills, b.level, b.p.s, b.stage, b.foes.length]); };

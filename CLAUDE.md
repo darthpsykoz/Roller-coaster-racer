@@ -439,14 +439,24 @@ wrapper that shows that file offline.
   (run / arena / boss) with seconds to the arena or monsters left, damage numbers, a BOSS arrow when it's off screen,
   one hint (wall / spit / charger / block / split or merge / glide). Best clear time, kills and furthest stage per area
   in `rollercoasterracer.blast` (`blastSave`); clearing an area opens the next (all open in a `TEST_BUILD`).
-  Balance (`node tools/test-blast.js`; the bot dodges perfectly, picks cards at random, jumps on the pads and glides
-  out to the boss): it clears the plains about 3 in 4, cave and volcano about 2 in 4 (5-6 minutes), space rarely; doing nothing is
-  out in the first run (~25 s, walls).
+  **Upgrades between runs** (test 4, the user's design, like Monster Hunt's campaign; `BLAST.meta`, `blastSave.meta`,
+  `newBlast(seed, zi, meta)`): every area cleared for the first time gives a point (`blastPoints` = areas cleared −
+  points spent), spent on the Blast Ride screen or straight after the clear (`blastMetaRow`): **gun damage** +25% a
+  level (up to +100%, `p.gunMul`), **life** +30 a level (up to +90; the user said +3, read as +30 since this mode uses
+  100 health), **ability slots** 4 → 6 (`p.slots`) and **upgrade choices** 3 → 5 cards a level up (`p.picks`). In a
+  run you hold at most `slots` different abilities (`blastAbilities`: each upgrade kind taken, plus the special power);
+  once full, the cards only offer what you have. A `TEST_BUILD` sets them freely (− / +). **Difficulty by area** got
+  much steeper (`zoneHp` 1 → 3.8, `zoneMore` 1 → 1.7: more monsters and elites), so the later areas need upgrades and
+  good cards: with a sensible card picker (gun first, then a special) and the points it would have by then, the
+  dodging bot clears the plains ~3 in 4, the middle areas about half, space ~1-2 in 6; picking cards at random it
+  clears the plains ~1 in 6 and space never.
+  Balance (`node tools/test-blast.js`; the bot dodges perfectly, picks cards sensibly, jumps on the pads and glides
+  out to the boss): see the upgrades above; doing nothing is out in the first run (~25 s, walls).
   `node tools/test-blast.js` must pass (every area: 3 runs and 3 arenas apart, 2/3/4 lines, twists, never underground,
   every wall beside a free line; walls need a jump across, blocks a jump; splits and merges never jump you sideways;
   chargers and spit dodged by jump / jump across / brake; elite bolts always hit unless it's shot down, and it's shot
   first; arena: glide in, clear it, health back, the updraft takes you on; the boss out of reach from its loop, swoops
-  in, a pad glide gets hits on it, killing it clears the area; missing the tracks costs a quarter of your health; level up and cards;
+  in, a pad glide gets hits on it, killing it clears the area; missing the tracks costs a quarter of your health; level up and cards; upgrades between runs and their limits, full ability slots offer only what you have, 5 cards with 2 extra choices; space with 6 points cleared only now and then;
   each special; balance; determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
