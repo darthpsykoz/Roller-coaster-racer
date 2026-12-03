@@ -4592,10 +4592,33 @@ const PATH_COL = '#19d3ff';           // the next-switch path, hoop and lean bad
 
 // Cheap detail in the shaders (no textures, worked out from the world position so nothing swims as things move):
 // the ground gets soft patches and a fine grass speckle that fades with distance; every tree its own shade
+THREE.ShaderChunk.tonemapping_fragment = THREE.ShaderChunk.tonemapping_fragment + `
+  #if defined( TONE_MAPPING )
+    { float gl = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+      gl_FragColor.rgb = max(mix(vec3(gl), gl_FragColor.rgb, 1.12) * vec3(1.025, 1.0, 0.97), 0.0); }   // colour grading: richer, a little warmer
+  #endif`;
 const GLSL_NOISE = `
   float dh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float dn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(dh(i), dh(i + vec2(1.0, 0.0)), f.x), mix(dh(i + vec2(0.0, 1.0)), dh(i + vec2(1.0, 1.0)), f.x), f.y); }`;
+// water: ripples moving across it (tilting the normal, so the sky's reflection glints) and deep / shallow patches
+const WATER_TIME = { value: 0 };
+function waterDetail(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uTime = WATER_TIME;
+    sh.vertexShader = 'varying vec3 vWPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'varying vec3 vWPos;\nuniform float uTime;\n' + GLSL_NOISE + '\n' + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec2 q = vWPos.xz; float deep = dn(q * 0.0035 + uTime * 0.01);
+          diffuseColor.rgb *= mix(vec3(0.75, 0.9, 1.0), vec3(1.15, 1.12, 1.0), deep); }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { vec2 q = vWPos.xz; float d = length(vWPos - cameraPosition), k = 1.0 - smoothstep(300.0, 1800.0, d);
+          vec2 w = vec2(dn(q * 0.05 + vec2(uTime * 0.35, 0.0)) - dn(q * 0.05 + vec2(0.0, uTime * 0.3) + 17.0),
+                        dn(q * 0.11 + vec2(-uTime * 0.5, uTime * 0.2)) - dn(q * 0.11 + vec2(uTime * 0.3, 9.0))) * 0.35 * k;
+          normal = normalize(normal + vec3(w.x, 0.0, w.y)); }`);
+  };
+  return mat;
+}
 function groundDetail(mat) {
   mat.onBeforeCompile = sh => {
     sh.vertexShader = 'varying vec3 vWPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -4624,7 +4647,7 @@ function treeDetail(mat) {
 }
 const MAT = {
   terrain: groundDetail(new THREE.MeshLambertMaterial({ vertexColors: true })),
-  water: new THREE.MeshStandardMaterial({ roughness: 0.07, metalness: 0 }),
+  water: waterDetail(new THREE.MeshStandardMaterial({ roughness: 0.07, metalness: 0 })),
   rail: new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.1 }),       // painted steel
   tie: new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.15 }),
   pillar: new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.15 }),
@@ -4961,7 +4984,12 @@ function carGeometry(body, seat, riders) {
     paint(new THREE.CylinderGeometry(0.55, 0.55, 12, 8).rotateX(Math.PI / 2).translate(6.2, 15, 0), 0xd5d9e0),   // lap bars
     paint(new THREE.CylinderGeometry(0.55, 0.55, 12, 8).rotateX(Math.PI / 2).translate(-3.8, 15, 0), 0xd5d9e0),
   ];
-  for (const x of [-7, 7]) for (const z of [-6.4, 6.4]) parts.push(paint(new THREE.CylinderGeometry(1.7, 1.7, 2, 12).rotateX(Math.PI / 2).translate(x, 4.4, z), P.chassis));
+  for (const x of [-7, 7]) for (const z of [-6.4, 6.4]) parts.push(paint(new THREE.CylinderGeometry(1.7, 1.7, 2, 12).rotateX(Math.PI / 2).translate(x, 4.4, z), P.chassis),
+    paint(new THREE.CylinderGeometry(0.9, 0.9, 2.3, 10).rotateX(Math.PI / 2).translate(x, 4.4, z), 0xd5d9e0));                       // chrome hubs
+  for (const z of [-6.45, 6.45]) parts.push(paint(roundBox(17, 1.1, 0.4, 0.3, 0.5, 10.4, z), 0xfff4d6));                            // a stripe down each side
+  parts.push(paint(new THREE.CylinderGeometry(1, 1, 12.6, 12).rotateX(Math.PI / 2).translate(12.9, 8.2, 0), 0xd5d9e0));             // chrome nose bumper
+  for (const z of [-3.6, 3.6]) parts.push(paint(new THREE.SphereGeometry(1.15, 12, 8).scale(0.6, 1, 1).translate(13.3, 11, z), 0xfff3b0));   // headlights
+  parts.push(paint(new THREE.ConeGeometry(2.4, 5, 3).scale(1, 1, 0.25).rotateZ(Math.PI / 2 + 0.35).translate(-11, 15.5, 0), seat));  // a little fin at the back
   if (riders && riders !== true) parts.push(...riderParts(4.3, 0, riders));   // you, in the front row
   else if (riders) {
     let k = 0;
@@ -6858,7 +6886,7 @@ function buildRunWorld() {
   hoop.visible = false;
   group.add(hoop);
   // the sea: a big glassy plane at sea level that follows the camera
-  const waterMat = new THREE.MeshStandardMaterial({ color: 0x1d6f9c, roughness: 0.06, metalness: 0, transparent: true, opacity: 0, depthWrite: false });
+  const waterMat = waterDetail(new THREE.MeshStandardMaterial({ color: 0x1d6f9c, roughness: 0.06, metalness: 0, transparent: true, opacity: 0, depthWrite: false }));
   const water = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000).rotateX(-Math.PI / 2), waterMat);
   water.renderOrder = 1; water.visible = false;
   group.add(water);
@@ -6933,6 +6961,16 @@ function disposeRunWorld() {
   runWorld = null;
 }
 
+// Coin Run's critters (jump them) and monsters: the area's own (its walker small, its brute big), turned to face you
+const RUN_MON = {};
+function runMonGeo(zone, kind) {
+  const key = zone + kind;
+  if (!RUN_MON[key]) {
+    const z = MON_BY_ZONE[zone] || MON_BY_ZONE.plains, src = huntGeometries()[kind === 'critter' ? z.walker : z.brute];
+    RUN_MON[key] = runShared(src.clone().rotateY(-Math.PI / 2).scale(...(kind === 'critter' ? [0.65, 0.65, 0.65] : [1.7, 1.7, 1.7])));
+  }
+  return RUN_MON[key];
+}
 function buildRunPiece(pc) {
   const G = runGeometries(), g = new THREE.Group(), ox = pc.edges[0].pts[0].x, oy = pc.edges[0].pts[0].y;
   g.position.set(ox, 0, oy);
@@ -6975,7 +7013,7 @@ function buildRunPiece(pc) {
   pc.edges.forEach(e => {
     for (const it of e.items) {
       const pt = pointAt(e, it.s), fr = frameAt(pt);
-      const geo = it.kind === 'drop' ? G.marker : it.kind === 'gift' ? G.gift : it.kind === 'coin' ? G.coin : it.kind === 'beam' ? (it.side < 0 ? G.beamL : G.beamR) : G[it.kind];
+      const geo = it.kind === 'drop' ? G.marker : it.kind === 'gift' ? G.gift : it.kind === 'coin' ? G.coin : it.kind === 'beam' ? (it.side < 0 ? G.beamL : G.beamR) : it.kind === 'critter' || it.kind === 'monster' ? runMonGeo(pc.zone, it.kind) : G[it.kind];
       const mesh = new THREE.Mesh(geo, it.kind === 'coin' ? MAT.coin : it.kind === 'drop' ? (it.style === 'wave' ? MAT.markerWave : MAT.marker) : MAT.car);
       mesh.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, fr.up, fr.right));
       mesh.position.set(pt.x - ox, pt.z, pt.y - oy).addScaledVector(fr.right, it.l || 0).addScaledVector(fr.up, it.h || 0);
@@ -7516,7 +7554,81 @@ const MON = (() => {
       const gg = new THREE.ConeGeometry(0.7, 3, 5); gg.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d))); gg.translate(d.x * 7.6, 4 + d.y * 7.6, d.z * 7.6); return paint(gg, spike); }),
     sheet([[0, 4, -6], [0, 9, -11], [0, -1, -11]], 0xffb84a),
   ]);
+
+  // ---- the bosses: same layout as before (where the eyes, mouth and body are matters for their weak points) ----
+  const B24 = (r, x, y, z, c, sx = 1, sy = 1, sz = 1) => S(r, x, y, z, c, sx, sy, sz, 26);
+  const dinoBoss = () => g([
+    B24(24, 0, 0, -4, 0x4f9a3a, 0.9, 1, 1.3), B24(20, 0, -5, 0, 0xb8d88a, 0.78, 0.75, 1.15),                      // body, belly
+    ...limb([0, 10, 8], [0, 22, 20], 11, 9, 0x4f9a3a),                                                          // neck
+    B24(11, 0, 27, 27, 0x5aab43, 0.95, 0.82, 1.35), B24(8, 0, 24.5, 37, 0x5aab43, 0.9, 0.55, 0.95),              // skull, snout
+    B24(8, 0, 17, 31, 0xb8d88a, 0.85, 0.42, 1.25),                                                               // lower jaw
+    ...teeth(6, -5, 5, 20.6, 38, 2.6), ...teeth(5, -4.5, 4.5, 20.6, 32.5, 2.4), ...[-1, 1].flatMap(sd => teeth(3, sd * 6.5, sd * 6.5, 20.6, 34, 2.2)),
+    ...eyes(30, 33, 3, 8, 0xffe14d, 0x1a1a00, true), ...[-1, 1].map(sd => S(3.2, sd * 7.6, 33.5, 31.5, 0x3f7f2f, 1.3, 0.5, 1.1, 10)),
+    S(1, -3, 26.5, 43.6, 0x2a4a1a, 1, 1, 1, 8), S(1, 3, 26.5, 43.6, 0x2a4a1a, 1, 1, 1, 8),
+    ...[-14, -6, 2, 10].map((z, i) => Co(3.4 - i * 0.3, 9, 0, 22 - i * 1.5, z - 6, 0x2f6f22, -0.35)),             // back plates
+    ...[-1, 1].flatMap(sd => [B24(10, sd * 12, -8, -4, 0x4f9a3a, 0.8, 1.3, 1.1), ...limb([sd * 13, -18, -2], [sd * 13, -34, -8], 6, 4.5, 0x4f9a3a),
+      S(6, sd * 13, -42, 0, 0x3f7f2f, 1, 0.5, 1.6, 12), ...[-2, 0, 2].map(x => Co(1.2, 4, sd * 13 + x, -42, 8.5, 0xfffbe8, Math.PI / 2, 0, 0, 6)),
+      ...limb([sd * 10, 4, 18], [sd * 13, -2, 25], 2.6, 1.8, 0x4f9a3a), Co(0.8, 3, sd * 13, -3.5, 27, 0xfffbe8, Math.PI / 2 + 0.6, 0, 0, 6)]),
+    ...limb([0, 2, -30], [0, 7, -52], 14, 8, 0x4f9a3a), ...limb([0, 7, -52], [0, 13, -74], 8, 2, 0x4f9a3a),       // tail
+    ...[-20, -34, -48].map(z => S(4, 0, 13 - z * 0.05, z, 0x3f7f2f, 1.6, 0.35, 1.1, 10)),
+  ]);
+  const queenBoss = () => g([
+    B24(30, 0, 6, -30, 0x2a1f35, 1, 0.9, 1.1), B24(9, 0, 26, -30, 0xd8302f, 0.6, 0.35, 1.3), B24(6, 0, 25, -12, 0xd8302f, 0.8, 0.35, 0.6),   // abdomen, hourglass
+    B24(22, 0, 0, 8, 0x3a2348), ...[-2, -1, 0, 1, 2].map(k => Co(2.4, 10 - Math.abs(k) * 2, k * 6, 22 - Math.abs(k), 8 - Math.abs(k), 0xffd23f, -0.2 * 0, -k * 0.25)),   // head, crown
+    ...[[-6, 10], [6, 10], [-12, 6], [12, 6], [-4, 15], [4, 15], [-9, 13], [9, 13]].map(([x, y]) => S(2.6, x, y, 27, 0xff3b30, 1, 1, 1, 12)),
+    ...limb([-5, -6, 26], [-5, -16, 30], 3, 1, 0xf2f2f2), ...limb([5, -6, 26], [5, -16, 30], 3, 1, 0xf2f2f2),
+    ...[-1, 1].flatMap(sd => [-1.5, -0.5, 0.5, 1.5].flatMap(k => { const z = 8 + k * 8;
+      return [...limb([sd * 16, 4, z], [sd * 40, 34, z + k * 10], 3.2, 2.5, 0x2a1f35), ...limb([sd * 40, 34, z + k * 10], [sd * 62, -30, z + k * 20], 2.5, 1, 0x2a1f35), S(2.8, sd * 40, 34, z + k * 10, 0xd8302f, 1, 1, 1, 10)]; })),
+  ]);
+  const krakenBoss = () => g([
+    B24(30, 0, 22, -4, 0x8a4fd6, 1, 1.35, 1), B24(24, 0, 6, 6, 0xb07bff, 0.95, 0.7, 0.85),
+    ...Array.from({ length: 14 }, (_, i) => S(2.2 + (i % 3), Math.cos(i * 2.1) * 24, 28 + (i % 5) * 7, Math.sin(i * 2.1) * 20 - 6, 0x6a2fb8, 1, 1, 0.4, 10)),
+    ...eyes(16, 26, 6, 12, 0xffe14d, 0x1a0030, true), ...[-1, 1].map(sd => S(6.5, sd * 12, 20, 23, 0x6a2fb8, 1.15, 0.45, 0.9, 14)),
+    Co(4, 8, 0, 6, 30, 0x2a1a18, Math.PI / 2, 0, 0, 8),
+    ...Array.from({ length: 8 }, (_, i) => { const a = i / 8 * 6.283, x = Math.cos(a), z = Math.sin(a), curl = i % 2 ? 1 : -1;
+      const p0 = [x * 22, -10, z * 22 + 6], p1 = [x * 36, -32, z * 36 + 6], p2 = [x * 44 + curl * z * 8, -52, z * 44 + 6 - curl * x * 8], p3 = [x * 40 + curl * z * 16, -62, z * 40 + 6 - curl * x * 16];
+      return [...limb(p0, p1, 7, 5.5, 0x7a3fc6), ...limb(p1, p2, 5.5, 3.5, 0x7a3fc6), ...limb(p2, p3, 3.5, 1.2, 0x7a3fc6),
+        ...[0.3, 0.6, 0.9].map(t => S(1.6, p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t - 4, p0[2] + (p1[2] - p0[2]) * t, 0xf0d8ff, 1, 0.6, 1, 8))]; }),
+  ]);
+  const dragonBoss = () => g([
+    B24(24, 0, 0, -6, 0xc0392b, 1, 0.9, 1.3), B24(16, 0, -6, 4, 0xf0a04a, 0.9, 0.7, 1.1),
+    ...limb([0, 10, 8], [0, 20, 22], 10, 8, 0xc0392b), B24(9, 0, 24, 31, 0xc0392b, 0.9, 0.8, 1.35), B24(7, 0, 22, 40, 0xc0392b, 0.85, 0.6, 1),   // neck, head, snout
+    B24(6, 0, 14.5, 36, 0xf0a04a, 0.85, 0.38, 1.25), ...teeth(5, -4, 4, 18, 41, 2.2), S(1, -2.6, 24, 46.5, 0x2a1a18, 1, 1, 1, 8), S(1, 2.6, 24, 46.5, 0x2a1a18, 1, 1, 1, 8),
+    ...eyes(26, 39, 2.6, 6, 0xffe14d, 0x3a0a00, true),
+    ...[-1, 1].flatMap(sd => [...limb([sd * 5, 30, 28], [sd * 8, 37, 20], 2.4, 1.6, 0x2a1a18), ...limb([sd * 8, 37, 20], [sd * 9, 39, 12], 1.6, 0.4, 0x2a1a18),
+      ...limb([sd * 14, 12, -2], [sd * 44, 34, -8], 3.4, 2.4, 0x8a2a1f), ...limb([sd * 44, 34, -8], [sd * 78, 22, -18], 2.4, 1, 0x8a2a1f),
+      sheet([[sd * 14, 12, -2], [sd * 44, 34, -8], [sd * 78, 22, -18], [sd * 66, 8, -26], [sd * 50, 0, -24], [sd * 34, 2, -26], [sd * 16, 4, -18]], 0x8a2a1f, 1.2),
+      ...limb([sd * 12, -14, 8], [sd * 14, -30, 10], 5, 3.6, 0xc0392b), ...limb([sd * 12, -12, -20], [sd * 14, -30, -24], 5.5, 4, 0xc0392b)]),
+    ...[-14, -4, 6, 16].map((z, i) => Co(2.6, 8, 0, 20 - i, z - 10, 0xffb52e, -0.3)),
+    ...limb([0, -2, -34], [0, -6, -56], 11, 6, 0xc0392b), ...limb([0, -6, -56], [0, -2, -80], 6, 2, 0xc0392b), Co(5, 9, 0, -1, -84, 0xffb52e, -Math.PI / 2, 0, 0, 3),
+  ]);
+  const bigfootBoss = () => g([
+    B24(30, 0, 0, 0, 0xeef2f5, 1, 1.15, 0.9), ...Array.from({ length: 16 }, (_, i) => { const a = i * 2.4, y = 1 - (i + 0.5) / 16 * 2, r = Math.sqrt(1 - y * y);
+      return S(9, Math.cos(a) * r * 28, y * 32, Math.sin(a) * r * 24 - 2, i % 2 ? 0xe2e8ee : 0xf6f8fa, 1, 1.2, 1, 12); }),   // shaggy fur
+    B24(15, 0, 10, 20, 0x7d8a9a, 1, 1, 0.45), S(4, -6, 19, 25, 0x5a6576, 1.4, 0.5, 0.6, 12), S(4, 6, 19, 25, 0x5a6576, 1.4, 0.5, 0.6, 12),
+    ...eyes(15, 25, 3.6, 6), B24(5, 0, 3, 26, 0x2a2f3a, 1.6, 0.6, 0.5), ...teeth(4, -4.5, 4.5, 5.5, 27.8, 2.5),
+    ...[-1, 1].flatMap(sd => [...limb([sd * 12, 30, 2], [sd * 17, 38, 0], 3.6, 2.4, 0xb8c0c8), ...limb([sd * 17, 38, 0], [sd * 16, 44, -6], 2.4, 0.6, 0xb8c0c8),
+      ...limb([sd * 26, 16, 4], [sd * 38, -4, 10], 9, 7, 0xe2e8ee), ...limb([sd * 38, -4, 10], [sd * 36, -24, 16], 7, 6.5, 0xe2e8ee), B24(8, sd * 36, -28, 18, 0x7d8a9a),
+      ...limb([sd * 12, -30, 0], [sd * 13, -46, 2], 10, 9, 0xe2e8ee), B24(9, sd * 13, -50, 8, 0x7d8a9a, 1, 0.5, 1.5)]),
+  ]);
+  const mechBoss = () => g([
+    B(40, 36, 26, 0, 0, 0, 0x8a939d), B(30, 14, 4, 0, 6, 13.5, 0x6d7680), B(30, 4, 2, 0, 4, 15.5, 0xffd23f),
+    ...[-9, 0, 9].map(x => B(5, 2, 1, x, -8, 13.6, 0xff6a2a)),                                                  // vents glowing
+    B(18, 14, 16, 0, 26, 2, 0xb8c0c8), B(15, 3.5, 1, 0, 27, 10.2, 0xff3b30), ...limb([6, 33, 0], [8, 42, -2], 0.6, 0.4, 0x4a525c), S(1.4, 8, 42.5, -2, 0xff3b30, 1, 1, 1, 8),
+    ...[-1, 1].flatMap(sd => [B24(10, sd * 24, 16, 0, 0xc9a23a, 1, 0.75, 1), B(10, 8, 30, sd * 27, 10, 8, 0x4a525c), ...limb([sd * 27, 12, 20], [sd * 27, 12, 30], 3.4, 3.4, 0x2a2f3a, false),
+      paint(new THREE.TorusGeometry(3.6, 1, 8, 16).translate(sd * 27, 12, 30), 0x6d7680),
+      ...limb([sd * 12, -18, 0], [sd * 14, -32, 6], 5, 4, 0x6d7680), ...limb([sd * 14, -32, 6], [sd * 12, -44, -2], 4, 3.5, 0x4a525c), B(14, 5, 20, sd * 12, -47, 2, 0x8a939d)]),
+  ]);
+  const shipBoss = () => g([
+    B24(60, 0, 0, 0, 0x7d8592, 1, 0.22, 1), B24(48, 0, 2, 0, 0x9aa3ad, 1, 0.24, 1), B24(36, 0, -6, 0, 0x5a606b, 1, 0.25, 1),
+    ...Array.from({ length: 12 }, (_, i) => { const a = i / 12 * 6.283; return B(10, 1.4, 4, Math.cos(a) * 42, 6, Math.sin(a) * 42, 0x6d7680); }),
+    B24(26, 0, 9, 0, 0x7fe0ff, 1, 0.75, 1), B24(6, 0, 12, 4, 0x63d46a), S(1.6, -2, 13.5, 9.5, 0x15151f, 1, 1, 1, 8), S(1.6, 2, 13.5, 9.5, 0x15151f, 1, 1, 1, 8),
+    ...Array.from({ length: 16 }, (_, i) => S(3, Math.cos(i / 16 * 6.283) * 52, 0, Math.sin(i / 16 * 6.283) * 52, i % 2 ? 0xffe14d : 0xff6adf, 1, 1, 1, 10)),
+    ...limb([0, -12, 0], [0, -18, 0], 14, 10, 0x5a606b, false), B24(8, 0, -18, 0, 0x7dff8a),
+    ...[0, 1, 2].map(i => { const a = i / 3 * 6.283 + 0.5; return sheet([[Math.cos(a) * 30, -6, Math.sin(a) * 30], [Math.cos(a) * 50, -20, Math.sin(a) * 50], [Math.cos(a + 0.2) * 34, -6, Math.sin(a + 0.2) * 34]], 0x5a606b, 1.6); }),
+  ]);
   return {
+    dino: dinoBoss, spiderqueen: queenBoss, kraken: krakenBoss, dragon: dragonBoss, bigfoot: bigfootBoss, mech: mechBoss, mothership: shipBoss,
     raptor: () => raptor(), dilo: () => raptor(0xd8a23a, 0xf6e0a8, 0x8a5a22, 0xe5484d), quetzal: () => ptero(0x7a4fb8, 0xb89ae8, 0xffd23f, 1.35), ptero: () => ptero(), trike: () => trike(),
     spider: () => spider(), widow: () => spider(0x1a1420, 0xff3b30, 0x46e0ff), bat: () => bat(), bigbat: () => bat(0x8a2a3a, 0x4a1420, 0xff3b30, 1.35), golem: () => golem(),
     crab: () => crab(), flyfish: () => flyfish(), puffer: () => puffer(), turtle: () => turtle(), manta: () => manta(),
@@ -9589,8 +9701,20 @@ function musicTheme() {
   if (mode === 'run' && run) return [run.p.piece.zone, run.hunt ? (run.hunt.boss ? 2 : 1) : 0];
   return ['maze', 0];
 }
+// a soft darkening round the edges of the 3D view (drawn behind the HUD, so it never dims it)
+let vignette = null;
+function drawVignette() {
+  if (!vignette || vignette.w !== W || vignette.h !== H) {
+    const gr = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.hypot(W, H) * 0.62);
+    gr.addColorStop(0, 'rgba(10,16,30,0)'); gr.addColorStop(1, 'rgba(10,16,30,0.28)');
+    vignette = { w: W, h: H, gr };
+  }
+  ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalCompositeOperation = 'destination-over';
+  ctx.fillStyle = vignette.gr; ctx.fillRect(0, 0, W, H); ctx.restore();
+}
 function loop(now) {
   MUSIC.want(...musicTheme());
+  WATER_TIME.value = now / 1000;
   const frame = Math.min(0.1, (now - last) / 1000);
   last = now;
   acc += frame;
@@ -9667,6 +9791,7 @@ function loop(now) {
     drawMinimap();
     drawLeanBadge();
   }
+  if (cam.mode !== 'map' && state !== 'title') drawVignette();
   updateHUD();
   requestAnimationFrame(loop);
 }
