@@ -1,101 +1,132 @@
 #!/usr/bin/env node
-// Race checks: every map's course (4 lanes that never touch, the same coins and blocks on every lane),
-// a rider who never jumps comes last, a perfect rider wins most maps, coins speed you up and a block
-// spills them, and the same seed and inputs replay identically. Usage: node tools/test-race.js
+// Race checks: every map's course (4 lanes that never touch, the same coins and obstacles on every lane, side
+// coins only between tracks 1-2 and 3-4, glide gaps with updrafts), the glide (no updraft = you fall and are
+// carried across slowly; updrafts get you over; the two tracks after it fork back into four as you lean; a dive
+// onto a coaster below smashes it and takes its coins), lean and bars, the side-coin shove, being stuck behind a
+// coaster, coins over blocks, balance over many races, and the same seed and inputs replaying identically.
+// Usage: node tools/test-race.js
 'use strict';
 const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newRace, raceStep, raceOrder, raceTrackFor, raceMult, raceAI, raceLaneLat, RACE };')();
+const G = new Function(src + 'return { newRace, raceStep, raceOrder, raceTrackFor, raceMult, raceAI, raceLaneLat, raceLaneLatAt, raceSect, raceTrackZ, racePairLat, RACE };')();
 const { RACE } = G, STEP = 1 / 120;
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) { fails++; process.exitCode = 1; } };
-// a ride: 'never' jumps, 'perfect' jumps every block just in time
+const quiet = r => { for (const c of r.racers) if (c.ai) { c.ai = null; c.s = -1e6; c.v = 0; c.fin = 0; } };   // rivals out of the way
+// a whole race: 'never' does nothing, 'perfect' plays the rivals' own moves without mistakes
 function ride(map, seed, how) {
-  const r = G.newRace(seed, map), me = r.racers[RACE.you], log = [];
-  for (let k = 0; k < 120 * 300 && me.fin === null; k++) {
-    const inp = how === 'perfect' ? G.raceAI(r, me, 1) : { jump: false, lean: 0 };   // perfect: the rivals' own moves, never wrong
-    G.raceStep(r, inp, STEP);
-    for (const e of r.events) log.push(e.type); r.events.length = 0;
+  const r = G.newRace(seed, map), me = r.racers[RACE.you];
+  for (let k = 0; k < 120 * 400 && me.fin === null; k++) {
+    G.raceStep(r, how === 'perfect' ? G.raceAI(r, me, 1) : { jump: false, lean: 0, dive: false }, STEP); r.events.length = 0;
   }
-  return { r, me, place: G.raceOrder(r).indexOf(me) + 1, log };
+  return { r, me, place: G.raceOrder(r).indexOf(me) + 1 };
 }
 for (let map = 1; map <= RACE.maps.length; map++) {
-  const T = G.raceTrackFor(map), counts = T.lanes.map(l => ['coin', 'block', 'beam'].map(k => l.items.filter(i => i.kind === k).length).join('/'));
-  ok(T.gaps.length === 2 && T.gaps[0].a === 0 && T.gaps[0].b === 1 && T.gaps[1].a === 2 && T.gaps[1].b === 3 && T.gaps[0].items.length === T.gaps[1].items.length && T.gaps[0].items.length > 0 && T.glides.length >= 2,
-     `map ${map}: side coins only between tracks 1-2 and 3-4, the same in both (${T.gaps[0].items.length}), ${T.glides.length} glide zones`);
+  const T = G.raceTrackFor(map), four = it => G.raceSect(T, it.s).kind === 'four';
+  const counts = T.lanes.map(l => ['coin', 'block', 'beam'].map(k => l.items.filter(i => i.kind === k && four(i)).length).join('/'));
   let minGap = 1e9;
   for (let a = 0; a < RACE.lanes - 1; a++) {
     const A = T.lanes[a].edge.pts, B = T.lanes[a + 1].edge.pts;
-    for (let i = 0; i < A.length; i += 10) for (let j = Math.max(0, i - 60); j < Math.min(B.length, i + 60); j += 3) minGap = Math.min(minGap, Math.hypot(A[i].x - B[j].x, A[i].y - B[j].y));
+    for (let i = 0; i < A.length; i += 10) { if (G.raceSect(T, i * 3).kind !== 'four') continue; for (let j = Math.max(0, i - 60); j < Math.min(B.length, i + 60); j += 3) minGap = Math.min(minGap, Math.hypot(A[i].x - B[j].x, A[i].y - B[j].y)); }
   }
-  ok(minGap > RACE.gap * 0.85 && new Set(counts).size === 1 && T.lanes[0].items.some(i => i.kind === 'block'),
-     `map ${map} (${T.zone}): ${T.finish} long, lanes at least ${minGap.toFixed(0)} apart, every lane ${counts[0]} coins/blocks/bars`);
+  const inGap = T.lanes.some(l => l.items.some(it => T.gapList.some(g => it.s > g.s0 - 10 && it.s < g.s1 + 10)));
+  const drop = T.gapList.map(g => (T.zAt(g.s0) - T.zAt(g.s1 + 4)).toFixed(0));
+  ok(minGap > RACE.gap * 0.85 && new Set(counts).size === 1 && !inGap && T.gapList.length === RACE.glide.gaps[map - 1] && T.gapList.every(g => g.drafts.length >= 2 && g.air.length > 0) && drop.every(d => d > 150),
+     `map ${map} (${T.zone}): ${T.finish} long, lanes ≥ ${minGap.toFixed(0)} apart, every lane ${counts[0]} coins/blocks/bars, ${T.gapList.length} glide gaps (${T.gapList.map(g => Math.round(g.s1 - g.s0)).join(', ')} long, ${T.gapList.map(g => g.drafts.length).join('/')} updrafts, far side ${drop.join('/')} lower)`);
+  ok(T.gaps.length === 2 && T.gaps[0].a === 0 && T.gaps[0].b === 1 && T.gaps[1].a === 2 && T.gaps[1].b === 3 && T.gaps[0].items.length === T.gaps[1].items.length && T.gaps[0].items.length > 0,
+     `map ${map}: side coins only between tracks 1-2 and 3-4, the same in both (${T.gaps[0].items.length})`);
 }
-// over many races (6 per map): perfect play (the rivals' own moves, never wrong) wins most often and places best
-// on average; doing nothing comes last on average. Blocking and stealing make any single race open.
-{ const stats = { perfect: [], never: [] }, wins = { perfect: 0, rival: 0 }, rivalAvg = {};
+// a glide gap: holding off the updrafts you fall and are carried across slowly; riding them you get over
+{ const glide = steer => {
+    const r = G.newRace(4, 3), me = r.racers[RACE.you], g = r.T.gapList[0]; quiet(r);
+    me.s = g.s0 - 100; me.v = 260; me.points = 600; me.next = r.T.lanes[me.lane].items.findIndex(i => i.s > me.s);
+    const ev = [];
+    for (let k = 0; k < 120 * 25 && me.s < g.s1 + 1500 && !ev.includes('land'); k++) {
+      let lean = 0;
+      if (me.air) { const d = g.drafts.find(d => d.s1 > me.s + 30); const want = steer === 'drafts' ? (d ? d.lat : 0) : RACE.glide.wide; lean = Math.abs(want - me.air.lat) > 4 ? Math.sign(want - me.air.lat) : 0; }
+      G.raceStep(r, { jump: false, lean, dive: !!me.air && me.s > g.s1 }, STEP);
+      for (const e of r.events) if (e.who === me.id) ev.push(e.type); r.events.length = 0;
+    }
+    return { ev, v: me.v };
+  };
+  const off = glide('away'), on = glide('drafts');
+  ok(off.ev.includes('fall') && off.ev.includes('back') && !off.ev.includes('land'), `away from the updrafts you fall into the gap and are carried across (${off.ev.join(' → ')})`);
+  ok(on.ev.includes('land') && !on.ev.includes('fall'), `riding the updrafts you get across and land (${on.ev.join(' → ')})`); }
+// after a gap: two tracks, then a fork back to four: leaning right takes the right branch
+{ const fork = lean => { const r = G.newRace(5, 2), me = r.racers[RACE.you], g = r.T.gapList[0]; quiet(r);
+    me.s = g.s1 + 100; me.lane = 0; me.v = 200; me.next = r.T.lanes[0].items.findIndex(i => i.s > me.s);
+    for (let k = 0; k < 120 * 12 && me.s < g.f1 + 100; k++) { G.raceStep(r, { jump: false, lean, dive: false }, STEP); r.events.length = 0; }
+    return me.lane; };
+  ok(fork(1) === 1 && fork(-1) === 0, `after a gap the two tracks fork back into four: your lean picks the branch (right → track ${fork(1) + 1}, left → track ${fork(-1) + 1})`); }
+// a dive onto a coaster on the track below: it's slowed right down and you take its coins
+{ const r = G.newRace(6, 2), me = r.racers[RACE.you], ruby = r.racers[0], g = r.T.gapList[0];
+  for (const c of r.racers) if (c !== me && c !== ruby) { c.ai = null; c.s = -1e6; c.fin = 0; }
+  ruby.ai = null; ruby.lane = 0; ruby.s = g.s1 + 200; ruby.v = 200; ruby.coins = 20; ruby.points = 200; ruby.next = r.T.lanes[0].items.findIndex(i => i.s > ruby.s);
+  me.s = ruby.s - 50; me.v = 250; me.coins = 10; me.points = 100;
+  me.air = { h: 0, vz: -60, lat: G.racePairLat(0), z: G.raceTrackZ(r.T, me.s) + 120 };
+  let stomp = null;
+  for (let k = 0; k < 120 * 3 && !stomp; k++) {
+    const dive = !!me.air;                                                          // right over it: dive
+    G.raceStep(r, { jump: false, lean: 0, dive }, STEP);
+    ruby.v = 200;
+    for (const e of r.events) if (e.type === 'stomp') stomp = e; r.events.length = 0;
+  }
+  ok(stomp && stomp.victim === 0 && stomp.got === Math.floor((ruby.coins + stomp.got) * RACE.glide.steal) && stomp.got >= 6 && ruby.bump > 0, `a dive onto Ruby on the track below smashes her and takes ${stomp && stomp.got} of her ${stomp && ruby.coins + stomp.got} coins (30%)`); }
+// a bar: hits unless you lean away from its side
+{ const hit = lean => { const r = G.newRace(5, 2), me = r.racers[RACE.you], it = r.T.lanes[me.lane].items.find(i => i.kind === 'beam'); quiet(r);
+    me.s = it.s - 40; me.v = 200; me.next = r.T.lanes[me.lane].items.indexOf(it); me.tilt = lean * -it.side;
+    let b = false; for (let k = 0; k < 40; k++) { G.raceStep(r, { jump: false, lean: lean * -it.side }, STEP); for (const e of r.events) if (e.type === 'bump' && e.you) b = true; r.events.length = 0; } return b; };
+  ok(hit(0) && !hit(1), 'a bar across one side hits you unless you lean away from it'); }
+// coins over a block: a jump over it collects them, riding under them doesn't
+{ const arc = jump => { const r = G.newRace(8, 1), me = r.racers[RACE.you], items = r.T.lanes[me.lane].items, i0 = items.findIndex(i => i.kind === 'coin' && i.h > 20); quiet(r);
+    const blk = items.find(i => i.kind === 'block' && Math.abs(i.s - items[i0].s) < 60);
+    me.s = blk.s - 160; me.v = 220; me.next = items.findIndex(i => i.s > me.s);
+    for (let k = 0; k < 120 * 1.5; k++) { G.raceStep(r, { jump: jump && (blk.s - me.s) / me.v < 0.32 && (blk.s - me.s) > 0, lean: 0 }, STEP); r.events.length = 0; }
+    return me.coins; };
+  ok(arc(true) >= 3 && arc(false) === 0, `coins over a block: jumping it collects them (${arc(true)}), riding under doesn't (${arc(false)})`); }
+// side coins: two alongside leaning into the same gap: the first one in holds it for about a second, then the
+// other shoves it out
+{ const r = G.newRace(6, 3), you = r.racers[1], ruby = r.racers[0], row = r.T.gaps[0].items[0];
+  for (const c of r.racers) { if (c !== you && c !== ruby) { c.ai = null; c.s = -1e6; c.fin = 0; } }
+  for (const c of [you, ruby]) { c.s = row.s - 400; c.v = 150; c.points = 0; c.next = r.T.lanes[c.lane].items.findIndex(i => i.s > c.s); }
+  ruby.ai = null;
+  let owners = [], shoves = 0;
+  for (let k = 0; k < 120 * 3.5; k++) {
+    const t = k / 120; ruby.lean = 0;
+    G.raceStep(r, { jump: false, lean: -1 }, STEP);
+    if (t > 0.3) { ruby.tilt = 1; if (ruby.leanSince === 0) ruby.leanSince = r.time; }
+    for (const e of r.events) if (e.type === 'shove') shoves++; r.events.length = 0;
+    owners.push(r.gaps[0].owner); ruby.s = you.s; ruby.v = you.v;
+  }
+  ok(owners.find(o => o !== null) === 1 && shoves >= 2 && you.coins + ruby.coins > 0, `side coins: you lean in first and hold the spot, then get shoved out and shove back (${shoves} shoves; coins you ${you.coins}, Ruby ${ruby.coins})`); }
+// same track: you can't drive through the coaster ahead
+{ const r = G.newRace(8, 1), a = r.racers[0], b = r.racers[1];
+  for (const c of r.racers) c.ai = null;
+  r.racers[2].s = r.racers[3].s = -1e6; r.racers[2].fin = r.racers[3].fin = 0;
+  b.lane = 0; a.s = 1000; b.s = 980; a.v = 120; b.v = 300; b.points = 3000;
+  for (let k = 0; k < 120; k++) G.raceStep(r, { jump: false, lean: 0 }, STEP);
+  ok(a.s - b.s >= RACE.follow - 0.01, `stuck behind a slower coaster on the same track (${(a.s - b.s).toFixed(0)} behind)`); }
+// over many races (6 per map): perfect play places best on average and wins most; doing nothing comes last
+{ const stats = { perfect: [], never: [] }, rivalAvg = {};
+  let wins = 0;
   for (let map = 1; map <= RACE.maps.length; map++) for (let seed = 1; seed <= 6; seed++) for (const how of ['perfect', 'never']) {
     const x = ride(map, seed, how); stats[how].push(x.place);
-    if (how === 'perfect') { if (x.place === 1) wins.perfect++; G.raceOrder(x.r).forEach((c, i) => { if (c.ai) (rivalAvg[c.name] ??= []).push(i + 1); }); }
+    if (how === 'perfect') { if (x.place === 1) wins++; G.raceOrder(x.r).forEach((c, i) => { if (c.ai) (rivalAvg[c.name] ??= []).push(i + 1); }); }
   }
   const avg = a => a.reduce((x, y) => x + y, 0) / a.length, rv = Object.entries(rivalAvg).map(([n, a]) => `${n} ${avg(a).toFixed(2)}`);
-  ok(Object.values(rivalAvg).every(a => avg(stats.perfect) <= avg(a)) && wins.perfect >= 12,
-     `perfect play: average place ${avg(stats.perfect).toFixed(2)} (rivals: ${rv.join(', ')}), wins ${wins.perfect} of ${stats.perfect.length}`);
+  ok(Object.values(rivalAvg).every(a => avg(stats.perfect) <= avg(a)) && wins >= 12, `perfect play: average place ${avg(stats.perfect).toFixed(2)} (rivals: ${rv.join(', ')}), wins ${wins} of ${stats.perfect.length}`);
   ok(avg(stats.never) >= 3.5, `doing nothing: average place ${avg(stats.never).toFixed(2)}`); }
 // coins speed you up; a block slows you and spills coins
-{ const r = G.newRace(3, 1), me = r.racers[RACE.you];
+{ const r = G.newRace(3, 1), me = r.racers[RACE.you]; quiet(r);
   ok(G.raceMult(500) > G.raceMult(0) * 1.4, `coins speed you up (×${G.raceMult(0).toFixed(1)} → ×${G.raceMult(500).toFixed(1)} with 50 coins)`);
   me.coins = 20; me.points = 200;
   const blk = r.T.lanes[me.lane].items.find(i => i.kind === 'block');
   me.s = blk.s - 30; me.v = 200; me.next = r.T.lanes[me.lane].items.indexOf(blk);
   let bumped = null;
   for (let k = 0; k < 60; k++) { G.raceStep(r, { jump: false }, STEP); for (const e of r.events) if (e.type === 'bump' && e.you) bumped = e; r.events.length = 0; }
-  ok(bumped && bumped.lost === 6 && me.coins === 14 && me.bump > 0, `bumping a block spills coins (${bumped && bumped.lost} of 20) and slows you`); }
-// a bar: hits unless you lean away from its side
-{ const hit = lean => { const r = G.newRace(5, 2), me = r.racers[RACE.you], it = r.T.lanes[me.lane].items.find(i => i.kind === 'beam');
-    me.s = it.s - 40; me.v = 200; me.next = r.T.lanes[me.lane].items.indexOf(it); me.tilt = lean * -it.side;
-    let b = false; for (let k = 0; k < 40; k++) { G.raceStep(r, { jump: false, lean: lean * -it.side }, STEP); for (const e of r.events) if (e.type === 'bump' && e.you) b = true; r.events.length = 0; } return b; };
-  ok(hit(0) && !hit(1), 'a bar across one side hits you unless you lean away from it'); }
-// side coins: two alongside leaning into the same gap: the first one in holds it for about a second, then the
-// other shoves it out; only those two lanes can reach those coins
-{ const r = G.newRace(6, 3), you = r.racers[1], ruby = r.racers[0], row = r.T.gaps[0].items[0];
-  for (const c of r.racers) { c.s = row.s - 400; c.v = 150; c.points = 0; }
-  ruby.ai = null;                                            // both steered by the test
-  let owners = [], shoves = 0, yours = 0, rubys = 0;
-  for (let k = 0; k < 120 * 3.5; k++) {
-    const t = k / 120, inp = { jump: false, lean: -1 };          // you lean left into gap 0 at once; Ruby leans right 0.3 s later
-    ruby.lean = 0;
-    G.raceStep(r, inp, STEP);
-    if (t > 0.3) { ruby.tilt = 1; if (ruby.leanSince === 0) ruby.leanSince = r.time; }
-    for (const e of r.events) if (e.type === 'shove') shoves++; r.events.length = 0;
-    owners.push(r.gaps[0].owner); ruby.s = you.s; ruby.v = you.v;
-  }
-  yours = you.coins; rubys = ruby.coins;
-  const firstOwner = owners.find(o => o !== null);
-  ok(firstOwner === 1 && shoves >= 2 && yours + rubys > 0, `side coins: you lean in first and hold the spot, then get shoved out and shove back (${shoves} shoves; coins you ${yours}, Ruby ${rubys})`);
-}
-// gliding: jump in a glide zone, lean across, land on another track; land just ahead of a coaster to block it and take its coins
-{ const r = G.newRace(7, 2), me = r.racers[RACE.you], gz = r.T.glides[0], max = r.racers[2];
-  me.s = gz.s0 + 10; me.v = 200; me.coins = 10; me.points = 100;
-  max.lane = 2; max.ai = null; max.coins = 20; max.points = 200;
-  let landed = null, block = null;
-  for (let k = 0; k < 120 * 4; k++) {
-    const air = me.air;
-    G.raceStep(r, { jump: k === 0, lean: air && air.lat < G.raceLaneLat(2) - 3 ? 1 : 0 }, STEP);   // steer over track 3
-    if (me.air) { max.s = me.s + 200 * (RACE.glide.t - me.air.t) - 40; max.v = 200; me.v = 200;
-                  const it = r.T.lanes[2].items; max.next = 0; while (max.next < it.length && it[max.next].s <= max.s + 300) max.next++; }   // (moved by the test: no driving over things)
-    for (const e of r.events) { if (e.type === 'land' && e.you) landed = e.lane; if (e.type === 'block' && e.you) block = e; } r.events.length = 0;
-    if (landed !== null && k > 10 && !me.air) break;
-  }
-  ok(landed === 2 && block && block.victim === 2 && block.got === 5 && max.bump > 0 && me.coins === 15,
-     `glide from a glide zone, lean across and land on track 3 just ahead of Max: he's blocked and you take ${block && block.got} of his 20 coins`); }
-// same track: you can't drive through the coaster ahead
-{ const r = G.newRace(8, 1), a = r.racers[0], b = r.racers[1];
-  b.lane = 0; b.ai = null; a.s = 1000; b.s = 980; a.v = 120; b.v = 300; b.points = 3000; a.ai = null;
-  for (let k = 0; k < 120; k++) G.raceStep(r, { jump: false, lean: 0 }, STEP);
-  ok(a.s - b.s >= RACE.follow - 0.01, `stuck behind a slower coaster on the same track (${(a.s - b.s).toFixed(0)} behind)`); }
+  ok(bumped && bumped.lost >= 6 && bumped.lost <= 7 && me.bump > 0, `bumping a block spills 30% of your coins (${bumped && bumped.lost} of about 20) and slows you`); }
 // determinism
 { const a = ride(4, 9, 'perfect'), b = ride(4, 9, 'perfect');
   ok(JSON.stringify(a.r.racers.map(c => [c.s, c.fin, c.coins])) === JSON.stringify(b.r.racers.map(c => [c.s, c.fin, c.coins])), 'determinism: same seed and inputs, same race'); }

@@ -337,32 +337,48 @@ wrapper that shows that file offline.
   folds, and never more than ~65° off course) over hills (bigger on later maps), straight and flat at the start and the
   end; the lanes beside it share the centre line's distance (`raceAt`: every lane's edge uses the centre's `cum`), so
   everyone's progress and every item are on one ruler; sideways positions are `raceLaneLat(lane)` (+ = right).
+  Distance along the course is measured along the ground (`cum` = 3 per point), so gaps, items and the finish agree.
   **On the tracks:** coins make you faster (`raceMult` = log2(2 + points / `speedPts`), like Coin Run) and come back
-  `coinBack` 1 s after being taken (`raceGone`; otherwise whoever leads on a track starves everyone behind); blocks to
-  jump (`jumpT`, `jumpH`, `jumpCool`) and bars across one side to lean away from (`beam`, Coin Run's rule: hit unless
-  `tilt × leanLat × side ≤ −3.5`; a jump doesn't clear it); a hit slows you to `bump.to` for `bump.t` s and spills
-  `bump.lose` of your coins. **Lean** (hold ← → / Lean buttons / tilt steering; `c.tilt` follows at `leanRate`).
-  **Shared side coins** (test 2, the user's design): rows only in the gaps between tracks 1-2 and 3-4 (`T.gaps`, the
-  same rows in both, never coming back); lean into the gap to take them (`raceGapOf`); two alongside (`side.alongside`)
-  both leaning in: the first one in holds the spot for `side.hold` 1 s, then the other shoves it out (event 'shove')
-  and so on. **Glide zones** (`T.glides`, `glide.zones` per map, on the highest hilltops, blue GLIDE arches): jump there
-  and a glider takes you up (`glide.h`) for `glide.t` s; lean steers across the tracks (`glide.steer`); you land on the
-  nearest track, and landing just ahead (within `glide.block`) of a coaster blocks it: it's slowed and you take
-  `glide.steal` of its coins (event 'block'; then `blockSafe` s before it can be blocked again). **Same track:** you
-  can't drive through the coaster ahead (stuck `follow` behind it) unless you jump: a jump leapfrogs it. **Rivals**
-  (`raceAI(r, c, skill)`, also the tests' perfect player at skill 1): jump blocks, lean away from bars, lean in for side
-  coins, hop over a coaster they're stuck behind, and at glide zones pick where to land (just ahead of a rival to block
-  it, else a track with nobody just ahead, nearer first). **Fair lanes:** every lane gets the same coins, blocks and
-  bars, each a little shifted; obstacles never in a glide zone or where gliders land. HUD: your place, coins and speed
-  multiplier, a start → finish bar with every coaster's dot, pops (BUMP!, BLOCKED…, SHOVE…), one hint at a time at the
-  bottom (JUMP / LEAN away from the bar / GLIDE ZONE / side coins / steer the glider); start and finish arches
-  (chequered) and GLIDE arches; gliders show a wing. Best place and time per map in `rollercoasterracer.race`
-  (`raceSave`). **Planned next** (the user's design): tracks merging into two and splitting again, giant obstacles that
-  force a switch, broken track after climbs that everyone must glide across, Mario Kart-style powers.
-  `node tools/test-race.js` must pass (every map: lanes never touch, the same coins/blocks/bars on every lane, side
-  coins only between tracks 1-2 and 3-4, glide zones; over 42 races perfect play places best on average and wins most,
-  doing nothing comes last; coins speed you up, a block spills them, a bar hits unless you lean away, the side-coin
-  shove, glide → land ahead of a coaster → block and steal, stuck behind a coaster, determinism).
+  `coinBack` 1 s after being taken (`raceGone`; otherwise whoever leads on a track starves everyone behind; side and air
+  coins never come back); many coins, some in arcs over blocks (`h`: jump to grab them; a coin right at an obstacle
+  floats up); blocks to jump and bars across one side to lean away from (`beam`, Coin Run's rule: hit unless
+  `tilt × leanLat × side ≤ −3.5`; a jump doesn't clear it), about `obsEvery` apart (never under `obsMin`): test 3, the
+  user's call: **quick, Mario-like jumps** (`jumpT` 0.7, `jumpCool` 0.08: timing, not waiting); a hit slows you to
+  `bump.to` for `bump.t` s and spills `bump.lose` of your coins. **Lean** (hold ← → / Lean buttons / tilt steering;
+  `c.tilt` follows at `leanRate`). **Shared side coins:** rows only in the gaps between tracks 1-2 and 3-4 (`T.gaps`,
+  the same rows in both, only where there are four tracks); lean into the gap to take them (`raceGapOf`); two alongside
+  (`side.alongside`) both leaning in: the first one in holds the spot for `side.hold` 1 s, then the other shoves it out
+  (event 'shove') and so on. **Glide gaps** (test 3, the user's design, replacing test 2's hilltop glide zones;
+  `RACE.glide`, `T.gapList`, `raceSect`): a climb (`climb`, `height` 230) to a cliff where all four tracks end, then
+  empty air (`len` 1400-2200, the last one `long` 3000 on maps 4+; `gaps` per map 1 → 3; no hills around a gap, so the
+  far side is always `height` lower). Off the edge everyone glides (`c.air` { z, vz, lat, h }) at least at `glide.v`:
+  you sink (`sink`), updrafts lift you (`drafts` per gap, `lift`, see-through blue columns), hold Jump to dive (`dive`;
+  input `dive` is held, the phone button reads Dive); lean steers across (`steer`, within ±`wide`); coins in the air
+  (`g.air`, over the updrafts and a high line). Gliding with no updraft falls short: drop below the far side (−20) and
+  you fall (event 'fall'), are carried across after `fallT` s and set off at `fallV` × base speed ('back'). After a gap
+  two tracks continue (`pair`, lanes 0-1 share the left one and 2-3 the right one: `racePairLat`, `racePhys`), then fork
+  back into four (`fork`; your lean picks the branch, otherwise back to your own side). You land on the nearest track
+  when you come down to it; **diving** (faster than `stompV`) onto a coaster below (within `stompR`) smashes it: slowed
+  right down, and you take `steal` 30% of its coins (event 'stomp'). Rivals land as soon as they can (the user: so a
+  player up above can dive on them). **Same track:** you can't drive through the coaster ahead (stuck `follow` behind it)
+  unless you jump: a jump leapfrogs it. **Rivals** (`raceAI(r, c, skill)`, also the tests' perfect player at skill 1):
+  jump blocks, lean away from bars, lean in for side coins, hop over a coaster they're stuck behind, ride the updrafts
+  (by skill), come down after a gap (now and then diving onto a coaster below) and take their own branch at a fork.
+  **Fair lanes:** every lane gets the same coins, blocks and bars in the four-track stretches (each a little shifted),
+  the two tracks after a gap get the same; nothing in a gap, its climb or near a fork. HUD: your place, coins and speed
+  multiplier, a start → finish bar with every coaster's dot, pops (BUMP!, SMASHED…, DIVED ON YOU, TOO LOW, SHOVE…), one
+  hint at a time at the bottom (JUMP / LEAN away from the bar / CLIFF AHEAD / steer into the updrafts / hold to dive /
+  fork / side coins); start, finish (chequered) and GLIDE arches at each cliff edge; no track drawn across a gap or for
+  the second track of a pair; gliders show a wing; a faller drops out of sight. Best place and time per map in
+  `rollercoasterracer.race` (`raceSave`). Balance (`tools/test-race.js`, 42 races): perfect play averages ~1.8th and
+  wins about half; the rivals 2.3-3.1. **Planned next** (the user's design): giant obstacles that force a switch,
+  Mario Kart-style powers.
+  `node tools/test-race.js` must pass (every map: lanes never touch, the same coins/blocks/bars on every lane, nothing
+  in a gap, glide gaps with updrafts and air coins and the far side lower, side coins only between tracks 1-2 and 3-4;
+  away from the updrafts you fall and are carried across, riding them you land; the fork follows your lean; a dive
+  onto a coaster smashes it and takes 30%; a bar hits unless you lean away; coins over a block need a jump; the
+  side-coin shove; stuck behind a coaster; over 42 races perfect play places best and wins most, doing nothing comes
+  last; a block spills coins; determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
