@@ -54,6 +54,12 @@ for (let map = 1; map <= RACE.maps.length; map++) {
   const off = glide('away'), on = glide('drafts');
   ok(off.ev.includes('fall') && off.ev.includes('back') && !off.ev.includes('land') && off.coins === 30, `away from the updrafts you fall into the gap, lose half your coins (60 → ${off.coins}) and are carried across (${off.ev.join(' → ')})`);
   ok(on.ev.includes('land') && !on.ev.includes('fall'), `riding the updrafts you get across and land (${on.ev.join(' → ')})`); }
+// holding Jump off the cliff edge (and the whole way across) doesn't dive you into the gap
+{ const r = G.newRace(4, 3), me = r.racers[RACE.you], g = r.T.gapList[0]; quiet(r);
+  me.s = g.s0 - 60; me.v = 260; me.points = 600; me.next = r.T.lanes[me.lane].items.findIndex(i => i.s > me.s);
+  let fell = false, minVz = 0;
+  for (let k = 0; k < 120 * 3; k++) { G.raceStep(r, { jump: true, lean: 0, dive: true }, STEP); if (me.air) minVz = Math.min(minVz, me.air.vz); for (const e of r.events) if (e.type === 'fall' && e.you) fell = true; r.events.length = 0; }
+  ok(minVz > -RACE.glide.sink - 1 && !fell, `holding Jump off the cliff doesn't dive you into the gap (sinking at most ${(-minVz).toFixed(0)}/s)`); }
 // after a gap: two tracks, then a fork back to four: leaning right takes the right branch
 { const fork = lean => { const r = G.newRace(5, 2), me = r.racers[RACE.you], g = r.T.gapList[0]; quiet(r);
     me.s = g.s1 + 100; me.lane = 0; me.v = 200; me.next = r.T.lanes[0].items.findIndex(i => i.s > me.s);
@@ -65,7 +71,7 @@ for (let map = 1; map <= RACE.maps.length; map++) {
   for (const c of r.racers) if (c !== me && c !== ruby) { c.ai = null; c.s = -1e6; c.fin = 0; }
   ruby.ai = null; ruby.lane = 0; ruby.s = g.s1 + 200; ruby.v = 200; ruby.coins = 20; ruby.points = 200; ruby.next = r.T.lanes[0].items.findIndex(i => i.s > ruby.s);
   me.s = ruby.s - 50; me.v = 250; me.coins = 10; me.points = 100;
-  me.air = { h: 0, vz: -60, lat: G.racePairLat(0), z: G.raceTrackZ(r.T, me.s) + 120 };
+  me.air = { h: 0, vz: -60, lat: G.racePairLat(0), z: G.raceTrackZ(r.T, me.s) + 120, diveOk: true };
   let stomp = null;
   for (let k = 0; k < 120 * 3 && !stomp; k++) {
     const dive = !!me.air;                                                          // right over it: dive
@@ -80,7 +86,7 @@ for (let map = 1; map <= RACE.maps.length; map++) {
   ruby.ai = null; ruby.s = g.s1 + 450; ruby.v = 300; ruby.coins = 20; ruby.points = 200;
   ruby.air = { h: 2, vz: -200, lat: G.racePairLat(0), z: G.raceTrackZ(r.T, ruby.s) + 2 };     // just about to land
   me.s = ruby.s - 160; me.v = 300; me.coins = 10; me.points = 100;
-  me.air = { h: 0, vz: -60, lat: G.racePairLat(0), z: G.raceTrackZ(r.T, me.s) + 170 };
+  me.air = { h: 0, vz: -60, lat: G.racePairLat(0), z: G.raceTrackZ(r.T, me.s) + 170, diveOk: true };
   let stomp = null;
   for (let k = 0; k < 120 * 3 && !stomp; k++) {
     G.raceStep(r, { jump: false, lean: 0, dive: !!me.air }, STEP);

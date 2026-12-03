@@ -353,7 +353,8 @@ wrapper that shows that file offline.
   empty air (`len` 1400-2200, the last one `long` 3000 on maps 4+; `gaps` per map 1 → 3; no hills around a gap, so the
   far side is always `height` lower). Off the edge everyone glides (`c.air` { z, vz, lat, h }) at least at `glide.v`:
   you sink (`sink`), updrafts lift you (`drafts` per gap, `lift`, see-through blue columns), hold Jump to dive (`dive`;
-  input `dive` is held, the phone button reads Dive); lean steers across (`steer`, within ±`wide`); coins in the air
+  input `dive` is held, the phone button reads Dive; test 5, after the user kept plunging into gaps: no diving over a gap,
+  and a dive only starts once Jump has been let go since take-off, `air.diveOk`, like Glide'n'dive); lean steers across (`steer`, within ±`wide`); coins in the air
   (`g.air`, over the updrafts and a high line). Gliding with no updraft falls short: drop below the far side (−20) and
   you fall (event 'fall'), lose `fallLose` half your coins (test 4, the user's call), are carried across after `fallT` s
   and set off at `fallV` × base speed ('back'). After a gap
@@ -372,7 +373,7 @@ wrapper that shows that file offline.
   **Fair lanes:** every lane gets the same coins, blocks and bars in the four-track stretches (each a little shifted),
   the two tracks after a gap get the same; nothing in a gap, its climb or near a fork. HUD: your place, coins and speed
   multiplier, a start → finish bar with every coaster's dot, pops (BUMP!, SMASHED…, DIVED ON YOU, TOO LOW, SHOVE…), one
-  hint at a time at the bottom (JUMP / LEAN away from the bar / CLIFF AHEAD / steer into the updrafts / hold to dive /
+  hint at a time at the bottom (JUMP / LEAN away from the bar / CLIFF AHEAD / which way the next updraft is / hold to dive /
   fork / side coins); start, finish (chequered) and GLIDE arches at each cliff edge; no track drawn across a gap or for
   the second track of a pair; gliders show a wing; a faller drops out of sight. Best place and time per map in
   `rollercoasterracer.race` (`raceSave`). Balance (`tools/test-race.js`, 42 races): perfect play averages ~1.8th and

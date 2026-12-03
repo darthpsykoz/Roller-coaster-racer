@@ -3193,8 +3193,12 @@ function raceStep(r, input, dt) {
       c.v += clamp(want - c.v, -RACE.accel * 4 * dt, RACE.accel * dt);
     }
     const sPrev = c.s;
-    let fwd = c.air ? Math.max(c.v, G.v) * (inp.dive && c.air.vz < -G.stompV ? G.diveBoost : 1) : c.v;   // a dive swoops forward: catch up from above
-    if (c.air && inp.dive && raceSect(T, c.s).kind !== 'gap') {
+    // diving: only over the track (over a gap it would just drop you in), and only once Jump has been let go
+    // since take-off (holding Jump off the cliff edge used to send you straight down)
+    if (c.air && !inp.dive) c.air.diveOk = true;
+    const dive = !!(c.air && inp.dive && c.air.diveOk && raceSect(T, c.s).kind !== 'gap');
+    let fwd = c.air ? Math.max(c.v, G.v) * (dive && c.air.vz < -G.stompV ? G.diveBoost : 1) : c.v;   // a dive swoops forward: catch up from above
+    if (dive) {
       // diving over the track with a coaster below and a little ahead: the dive homes onto it (lock-on): sideways to
       // its track, and forward speed timed to arrive right on it
       const t = Math.max(0.15, c.air.h / Math.max(G.dive * 0.8, -c.air.vz));
@@ -3230,7 +3234,7 @@ function raceStep(r, input, dt) {
       const a = c.air, g = sect.g || T.gapList.find(g => c.s >= g.s0 && c.s < g.m1);
       a.lat = clamp(a.lat + lean * G.steer * dt, -G.wide, G.wide);
       const lift = g && c.s < g.s1 && g.drafts.some(d => c.s >= d.s0 && c.s <= d.s1 && Math.abs(a.lat - d.lat) < G.draftR);
-      const want = inp.dive ? -G.dive : lift ? G.lift : -G.sink;
+      const want = dive ? -G.dive : lift ? G.lift : -G.sink;
       a.vz += clamp(want - a.vz, -G.vzRate * dt, G.vzRate * dt);
       a.z += a.vz * dt;
       const tz = raceTrackZ(T, c.s);
@@ -7539,7 +7543,7 @@ function adaptResolution(now) {
 }
 
 /* ----- Race (browser side): the course, the coasters, camera, HUD and screens ----- */
-const RACE_VERSION = 'Race test 4 (falling spills half your coins; easier dives: wider, swooping, landers slowed)';
+const RACE_VERSION = 'Race test 5 (no diving over a gap or while still holding Jump from the cliff; updraft pointer)';
 const RACE_NAME = { plains: 'Plains', cave: 'Cave', sea: 'Sea', volcano: 'Volcano', mountains: 'Mountains', city: 'Sky City', space: 'Space' };
 let race = null, raceWorld = null, raceMap = 1;
 let raceSave = { best: {}, place: {} };                 // best time and best place per map
@@ -7820,7 +7824,10 @@ function drawRaceHud() {
     const cliff = race.T.gapList.find(g => g.s0 > me.s && (g.s0 - me.s) / v < 2.5);
     const gi = race.T.gaps.findIndex(g => g.a === me.lane || g.b === me.lane), row = gi >= 0 && race.T.gaps[gi].items.find(it => !raceGone(race, it) && it.s > me.s && (it.s - me.s) / v < 1.2);
     if (me.fall > 0) hint = ['Fell! Carried across the gap…', '#ff5a4f', '#ffffff'];
-    else if (me.air && sect.kind === 'gap') hint = [coarse ? 'Steer (◀ ▶) into the blue updrafts to stay up' : 'Steer (← →) into the blue updrafts to stay up', '#2f9cf5', '#ffffff'];
+    else if (me.air && sect.kind === 'gap') {                // point the way to the next updraft
+      const d = sect.g.drafts.find(d => d.s1 > me.s + 20), dl = d ? d.lat - me.air.lat : 0;
+      hint = [!d ? 'Glide on: keep your height' : Math.abs(dl) < RACE.glide.draftR * 0.7 ? 'Updraft ahead: stay on this line ▲' : dl < 0 ? '◀◀ Updraft this way (lean left)' : 'Updraft this way (lean right) ▶▶', '#2f9cf5', '#ffffff'];
+    }
     else if (me.air) hint = [coarse ? 'Hold Dive to come down (dive on a coaster!)' : 'Hold ↑ to dive (dive on a coaster!)', '#2f9cf5', '#ffffff'];
     else if (next && (next.s - me.s) / v < 1.0) hint = next.kind === 'block' ? ['JUMP ▲  block ahead', '#ffd23f', '#2a1f00'] : [next.side > 0 ? '◀ LEAN away from the bar' : 'LEAN away from the bar ▶', '#ff8a3d', '#2a1000'];
     else if (cliff) hint = ['CLIFF AHEAD: glide across!', '#2f9cf5', '#ffffff'];
