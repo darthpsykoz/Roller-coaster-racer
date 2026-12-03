@@ -4268,15 +4268,15 @@ const MUSIC = (() => {
               lydian: [0, 2, 4, 6, 7, 9, 11], penta: [0, 2, 4, 7, 9], mixo: [0, 2, 4, 5, 7, 9, 10] };
   // bpm, key (midi root), scale, chords (scale degrees), lead / bass / pad waves, drums (0 none … 3 driving), echo, lead octave
   const THEMES = {
-    menu:      { bpm: 92,  root: 60, scale: 'major',    prog: [0, 5, 3, 4], lead: 'triangle', bass: 'sine',     pad: 'sine',     drums: 1, echo: 0.25, oct: 1 },
-    maze:      { bpm: 100, root: 62, scale: 'dorian',   prog: [0, 3, 0, 4], lead: 'triangle', bass: 'triangle', pad: 'sine',     drums: 1, echo: 0.2,  oct: 1 },
-    plains:    { bpm: 124, root: 67, scale: 'major',    prog: [0, 4, 5, 3], lead: 'square',   bass: 'triangle', pad: 'triangle', drums: 2, echo: 0.15, oct: 1 },
-    cave:      { bpm: 92,  root: 57, scale: 'minor',    prog: [0, 5, 3, 4], lead: 'triangle', bass: 'sine',     pad: 'sawtooth', drums: 1, echo: 0.5,  oct: 1 },
-    sea:       { bpm: 108, root: 65, scale: 'dorian',   prog: [0, 3, 6, 4], lead: 'sine',     bass: 'triangle', pad: 'triangle', drums: 1, echo: 0.35, oct: 1 },
-    volcano:   { bpm: 138, root: 52, scale: 'phrygian', prog: [0, 1, 0, 6], lead: 'sawtooth', bass: 'sawtooth', pad: 'sawtooth', drums: 3, echo: 0.15, oct: 1 },
-    mountains: { bpm: 112, root: 62, scale: 'lydian',   prog: [0, 1, 4, 0], lead: 'triangle', bass: 'triangle', pad: 'sine',     drums: 2, echo: 0.3,  oct: 1 },
-    city:      { bpm: 120, root: 57, scale: 'minor',    prog: [0, 5, 2, 6], lead: 'sawtooth', bass: 'square',   pad: 'sawtooth', drums: 3, echo: 0.25, oct: 1 },
-    space:     { bpm: 84,  root: 55, scale: 'lydian',   prog: [0, 4, 1, 5], lead: 'sine',     bass: 'sine',     pad: 'sine',     drums: 1, echo: 0.55, oct: 2 },
+    menu:      { bpm: 92, vol: 0.5,  root: 60, scale: 'major',    prog: [0, 5, 3, 4], lead: 'triangle', bass: 'sine',     pad: 'sine',     drums: 1, echo: 0.25, oct: 1 },
+    maze:      { bpm: 100, vol: 0.9, root: 62, scale: 'dorian',   prog: [0, 3, 0, 4], lead: 'triangle', bass: 'triangle', pad: 'sine',     drums: 1, echo: 0.2,  oct: 1 },
+    plains:    { bpm: 124, vol: 0.95, root: 67, scale: 'major',    prog: [0, 4, 5, 3], lead: 'square',   bass: 'triangle', pad: 'triangle', drums: 2, echo: 0.15, oct: 1 },
+    cave:      { bpm: 92, vol: 2.2,  root: 57, scale: 'minor',    prog: [0, 5, 3, 4], lead: 'triangle', bass: 'sine',     pad: 'sawtooth', drums: 1, echo: 0.5,  oct: 1 },
+    sea:       { bpm: 108, vol: 1.1, root: 65, scale: 'dorian',   prog: [0, 3, 6, 4], lead: 'sine',     bass: 'triangle', pad: 'triangle', drums: 1, echo: 0.35, oct: 1 },
+    volcano:   { bpm: 138, vol: 2.6, root: 52, scale: 'phrygian', prog: [0, 1, 0, 6], lead: 'sawtooth', bass: 'sawtooth', pad: 'sawtooth', drums: 3, echo: 0.15, oct: 1 },
+    mountains: { bpm: 112, vol: 0.95, root: 62, scale: 'lydian',   prog: [0, 1, 4, 0], lead: 'triangle', bass: 'triangle', pad: 'sine',     drums: 2, echo: 0.3,  oct: 1 },
+    city:      { bpm: 120, vol: 2.0, root: 57, scale: 'minor',    prog: [0, 5, 2, 6], lead: 'sawtooth', bass: 'square',   pad: 'sawtooth', drums: 3, echo: 0.25, oct: 1 },
+    space:     { bpm: 84, vol: 0.8,  root: 55, scale: 'lydian',   prog: [0, 4, 1, 5], lead: 'sine',     bass: 'sine',     pad: 'sine',     drums: 1, echo: 0.55, oct: 2 },
   };
   const hz = m => 440 * Math.pow(2, (m - 69) / 12);
   // the piece for a theme: 4 bars of 16 steps; a 2-bar tune (the second half a variation), bass and chord notes
@@ -4332,7 +4332,7 @@ const MUSIC = (() => {
     if (next !== null && (cur === null || next !== cur.name)) { fade = Math.max(0, fade - 0.05); if (fade <= 0 || cur === null) { cur = next ? Object.assign(compose(next), { name: next }) : null; if (cur) { t0 = now + 0.1; step = 0; } } }
     else fade = Math.min(1, fade + 0.04);
     level = wantLevel;
-    gain.gain.setTargetAtTime((on ? 0.75 : 0) * fade, now, 0.1);
+    gain.gain.setTargetAtTime((on ? 0.75 : 0) * fade * (cur ? cur.th.vol || 1 : 1), now, 0.1);   // (vol: themes evened out to about the same loudness)
     if (!cur) return;
     const sp = 60 / cur.th.bpm / 4 * (level >= 2 ? 0.94 : 1);
     if (t0 + step * sp < now) { t0 = now + 0.05; step = 0; }
