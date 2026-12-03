@@ -191,7 +191,7 @@
     .card { max-width: 820px; padding: 10px 14px; }
     .card h2 { font-size: 17px; margin-bottom: 4px; }
     .card p { margin-bottom: 6px; }
-    .modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .modes { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; }   /* every mode card on one row */
     .levels { grid-template-columns: repeat(8, minmax(0, 1fr)); }
     .tracks { grid-template-columns: 1fr 1fr; column-gap: 14px; }
     .tracks > .guide, .tracks > .seg.wrap[role="tablist"], .tracks > .modes, .tracks > .menu-links, .tracks > .studio, .tracks > .levels, .tracks > .random-row, .tracks > .run-best { grid-column: 1 / -1; }
@@ -255,6 +255,7 @@
   body[data-hunt] #hud { cursor: none; }
   body[data-tilt] #lean-left, body[data-tilt] #lean-right { display: none !important; }
   body[data-mad] .run-keys, body:not([data-mad]) .mad-keys { display: none !important; }
+  body[data-race] #lean-left, body[data-race] #lean-right, body[data-race] #run-brake, body[data-race] .run-keys, body:not([data-race]) .race-keys { display: none !important; }
   .link-btn { background: none; border: none; color: var(--muted); text-decoration: underline; font: inherit; font-size: 14px; cursor: pointer; padding: 4px 0; }
   .pad button.cool { opacity: 0.45; }
   body[data-mode="run"] .pad button { width: 76px; height: 76px; }
@@ -316,6 +317,13 @@
     <span><kbd>↓</kbd> hold: brake, stop, turn round</span>
     <span><kbd>←</kbd><kbd>→</kbd> turn the glider</span>
     <span>hold <kbd>↑</kbd> in the air: dive</span>
+    <span><kbd>V</kbd> seat view</span>
+    <span><kbd>R</kbd> restart</span>
+    <span><kbd>T</kbd> main menu</span>
+  </div>
+
+  <div class="keys race-keys" aria-hidden="true">
+    <span><kbd>↑</kbd> or <kbd>Space</kbd> jump the blocks</span>
     <span><kbd>V</kbd> seat view</span>
     <span><kbd>R</kbd> restart</span>
     <span><kbd>T</kbd> main menu</span>
@@ -2939,6 +2947,130 @@ function madFoes(m, dt) {
   const sec = Math.floor(m.time); if (sec > (m.secs || 0)) { m.secs = sec; m.score++; }
 }
 
+/* =====================================================================
+   RACE (core): you and three computer coasters, each on its own track side by side (4 lanes), on a
+   fixed course per map (the zones: plains … space); first past the finish line wins. Coins make you
+   faster (like Coin Run); jump the blocks: bumping one slows you right down and spills some of your
+   coins. Every lane gets the same number of coins and blocks, so lanes are fair. Everything along the
+   course is measured on the centre line (s), so every lane shares one ruler. Seeded and fixed-step.
+   ===================================================================== */
+const RACE = {
+  maps: ['plains', 'cave', 'sea', 'volcano', 'mountains', 'city', 'space'],
+  len: [9000, 10000, 11000, 12000, 13000, 14000, 15000],   // the finish line, by map
+  lanes: 4, gap: 55,                       // lanes side by side, this far apart
+  base: 150, speedPts: 300, accel: 140,    // speed = base × log2(2 + points / speedPts); how fast it's reached
+  coin: 10,                                // points per coin
+  bump: { t: 1.2, to: 0.3, lose: 0.3 },    // a block: slowed to this share of speed for t s, this share of coins spilled
+  blockEvery: [1500, 1350, 1200, 1100, 1000, 900, 850],    // about this far apart on each lane, by map
+  jumpT: 1.0, jumpH: 26, jumpCool: 0.5,
+  you: 1,                                  // your lane (0 = the left one)
+  rivals: [                                // the computer coasters: skill = how often they jump a block in time
+    { name: 'Ruby', color: '#e5484d', clothes: '#ffd23f', rider: 'girl', skill: 0.92 },
+    { name: 'Max', color: '#3e7bfa', clothes: '#f4f1ea', rider: 'boy', skill: 0.85 },
+    { name: 'Zoe', color: '#9b59d0', clothes: '#7be0a0', rider: 'girl', skill: 0.78 },
+  ],
+  zoneZ: { plains: 40, cave: 40, sea: 45, volcano: 40, mountains: 220, city: 160, space: 300 },
+};
+const raceMult = pts => Math.log2(2 + pts / RACE.speedPts);
+// The course for a map (fixed: the same every time): a centre line that wanders left and right (twistier
+// on later maps, never tighter than radius ~500 so the outer lane never folds) over hills, four lanes
+// beside it, and each lane's coins and blocks
+function raceTrack(map) {
+  const rng = mulberry32(map * 104729 + 7), zone = RACE.maps[map - 1], finish = RACE.len[map - 1], L = finish + 900, n = Math.ceil(L / 3) + 1;
+  const terms = [0, 1, 2].map(() => ({ P: 1600 + 2600 * rng(), A: 0.35 + 0.4 * rng(), ph: rng() * 2 * Math.PI }));
+  let kmax = 0, amax = 0; for (const t of terms) { kmax += t.A * 2 * Math.PI / t.P; amax += t.A; }
+  const ks = Math.min((0.4 + 0.08 * map) / 500 / kmax, 1.15 / amax);       // curvature bound, and never more than ~65° off course
+  const hills = [0, 1].map(() => ({ P: 900 + 900 * rng(), H: (20 + 14 * map) * (0.6 + 0.4 * rng()), ph: rng() * 2 * Math.PI }));
+  const ease = s => smooth01(s / 600) * smooth01((L - s) / 400);           // straight and flat at the start and the end
+  const c = [];
+  let x = 0, y = 0;
+  for (let k = 0; k < n; k++) {
+    const s = k * 3, e = ease(s);
+    const hd = e * ks * terms.reduce((a, t) => a + t.A * Math.sin(2 * Math.PI * s / t.P + t.ph), 0);
+    const z = RACE.zoneZ[zone] + e * hills.reduce((a, h) => a + h.H * (0.5 - 0.5 * Math.cos(2 * Math.PI * s / h.P + h.ph)), 0);
+    c.push({ x, y, z, hd });
+    x += Math.cos(hd) * 3; y += Math.sin(hd) * 3;
+  }
+  const cum = [0];
+  for (let k = 1; k < n; k++) cum.push(cum[k - 1] + Math.hypot(c[k].x - c[k - 1].x, c[k].y - c[k - 1].y, c[k].z - c[k - 1].z));
+  // the lanes: beside the centre line (lane 0 on the left as you ride: screen right is anticlockwise in map x/y)
+  const lanes = [];
+  for (let l = 0; l < RACE.lanes; l++) {
+    const o = (l - (RACE.lanes - 1) / 2) * RACE.gap, pts = c.map((p, k) => {
+      const a = c[Math.max(0, k - 1)], b = c[Math.min(n - 1, k + 1)], f = V.norm({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z });
+      const u = V.norm(V.sub(UP, V.mul(f, f.z)));
+      return { x: p.x - Math.sin(p.hd) * o, y: p.y + Math.cos(p.hd) * o, z: p.z, ux: u.x, uy: u.y, uz: u.z };
+    });
+    lanes.push({ edge: { pts, cum, length: cum[n - 1] }, items: [] });
+  }
+  // coins and blocks: the same number on every lane, each lane's a little shifted
+  let id = 1;
+  const every = RACE.blockEvery[map - 1];
+  let nextBlock = 900 + 300 * rng();
+  for (let seg = 450; seg < finish - 300; seg += 600) {
+    if (rng() < 0.8) for (const ln of lanes) { const s0 = seg + 60 + 320 * rng(); for (let j = 0; j < 6; j++) ln.items.push({ id: id++, kind: 'coin', s: s0 + j * 22 }); }
+    while (nextBlock < seg + 600 && nextBlock < finish - 300) {
+      for (const ln of lanes) {
+        let s = nextBlock + (rng() * 2 - 1) * 140;
+        for (const it of ln.items) if (it.kind === 'coin' && Math.abs(it.s - s) < 30) s = it.s + 40;   // not on top of coins
+        ln.items.push({ id: id++, kind: 'block', s });
+      }
+      nextBlock += Math.max(700, every * (0.7 + 0.6 * rng()));
+    }
+  }
+  for (const ln of lanes) ln.items.sort((a, b) => a.s - b.s);
+  return { map, zone, finish, L: cum[n - 1], lanes, centre: { pts: c, cum, length: cum[n - 1] } };
+}
+const RACE_TRACKS = {};
+const raceTrackFor = map => RACE_TRACKS[map] || (RACE_TRACKS[map] = raceTrack(map));
+const raceAt = (T, lane, s) => pointAt(T.lanes[lane].edge, clamp(s, 0, T.L));
+const raceHeight = c => c.jump >= 0 ? 4 * RACE.jumpH * (c.jump / RACE.jumpT) * (1 - c.jump / RACE.jumpT) : 0;
+function newRace(seed, map) {
+  const T = raceTrackFor(map), r = { seed, map, T, zone: T.zone, rng: mulberry32(seed * 7717 + 3), time: 0, racers: [], taken: new Set(), order: [], events: [] };
+  let k = 0;
+  for (let l = 0; l < RACE.lanes; l++) {
+    const ai = l === RACE.you ? null : RACE.rivals[k++];
+    r.racers.push({ id: l, lane: l, ai, name: ai ? ai.name : 'You', s: 0, v: 0, points: 0, coins: 0, jump: -1, cool: 0, bump: 0, fin: null, next: 0, plan: null });
+  }
+  return r;
+}
+// A computer coaster's move: jump each block in time, or (now and then, by its skill) too late
+function raceAI(r, c) {
+  const items = r.T.lanes[c.lane].items;
+  let blk = null;
+  for (let i = c.next; i < items.length; i++) if (items[i].kind === 'block') { blk = items[i]; break; }
+  if (!blk) return { jump: false };
+  if (!c.plan || c.plan.id !== blk.id) c.plan = { id: blk.id, ok: r.rng() < c.ai.skill, at: RACE.jumpT * 0.42 + (r.rng() - 0.5) * 0.12 };
+  const t = (blk.s - c.s) / Math.max(c.v, 1);
+  return { jump: c.plan.ok ? t <= c.plan.at : t <= 0.02 };
+}
+// Who's where: the finished in finishing order, then the rest by how far they've got
+const raceOrder = r => r.racers.slice().sort((a, b) => (a.fin ?? 1e9) - (b.fin ?? 1e9) || b.s - a.s);
+function raceStep(r, input, dt) {
+  r.time += dt;
+  for (const c of r.racers) {
+    const inp = c.ai ? raceAI(r, c) : input, you = !c.ai;
+    c.cool = Math.max(0, c.cool - dt); c.bump = Math.max(0, c.bump - dt);
+    if (c.jump >= 0) { c.jump += dt; if (c.jump >= RACE.jumpT) { c.jump = -1; c.cool = RACE.jumpCool; } }
+    else if (inp.jump && c.cool <= 0 && c.fin === null) { c.jump = 0; if (you) r.events.push({ type: 'jump' }); }
+    const want = RACE.base * raceMult(c.points) * (c.bump > 0 ? RACE.bump.to : 1);
+    c.v += clamp(want - c.v, -RACE.accel * 4 * dt, RACE.accel * dt);
+    c.s += c.v * dt;
+    const items = r.T.lanes[c.lane].items, h = raceHeight(c);
+    while (c.next < items.length && items[c.next].s <= c.s) {
+      const it = items[c.next++];
+      if (r.taken.has(it.id) || c.fin !== null) continue;
+      if (it.kind === 'coin' && h < 24) { r.taken.add(it.id); c.coins++; c.points += RACE.coin; if (you) r.events.push({ type: 'coin' }); }
+      else if (it.kind === 'block' && h < 12) {
+        const lost = Math.floor(c.coins * RACE.bump.lose);
+        c.coins -= lost; c.points = Math.max(0, c.points - lost * RACE.coin); c.bump = RACE.bump.t;
+        r.events.push({ type: 'bump', who: c.id, lost, you });
+      }
+    }
+    if (c.fin === null && c.s >= r.T.finish) { c.fin = r.time; r.order.push(c.id); r.events.push({ type: 'finish', who: c.id, place: r.order.length, you }); }
+  }
+}
+
 /* ======================= DOM, RENDERING, GAME ======================= */
 const $ = id => document.getElementById(id);
 const LOGO_SRC = document.querySelector('#splash img').src;   // Vin or Lose Games logo (embedded)
@@ -3119,6 +3251,7 @@ syncSteer();
 function readInput() {
   if (mode === 'run') return readRunInput();
   if (mode === 'mad') return readMadInput();
+  if (mode === 'race') return readRaceInput();
   const tl = tiltSteer();                                              // maze: tilt sets the lean (left / straight / right)
   if (tl !== null) { if (tl > 0.5) setLean(1); else if (tl < -0.5) setLean(-1); else if (Math.abs(tl) < 0.2) setLean(0); }
   const brake = keys.has('arrowdown') || keys.has('s') || touch.brake;
@@ -3130,11 +3263,11 @@ window.addEventListener('keydown', e => {
   keys.add(key);
   if (e.repeat) return;
   if (state === 'menu' || state === 'building' || state === 'title' || state === 'garage' || state === 'settings') return;
-  if (mode === 'run' || mode === 'mad') {        // Coin Run, Hunt, Madness: hold ← → to lean, ↑ / Space jumps
+  if (mode === 'run' || mode === 'mad' || mode === 'race') {        // Coin Run, Hunt, Madness, Race: hold ← → to lean, ↑ / Space jumps
     if ((key === ' ' || key === 'enter') && !overlay.hidden) { if (e.target.tagName !== 'BUTTON') ovActions.firstChild?.click(); }
     else if (key === 'arrowup' || key === 'w' || key === ' ') runPress.jump = true;
     else if (key === 'arrowdown' || key === 's') runPress.brake = true;
-    else if (key === 'r') { if (mode === 'mad') startMad(); else startRun(); }
+    else if (key === 'r') { if (mode === 'mad') startMad(); else if (mode === 'race') startRace(); else startRun(); }
     else if (key === 't' || key === 'escape') showTitle();
     else if (key === 'v') toggleView();
     return;
@@ -3192,7 +3325,7 @@ function syncPad() {
   const l = mode !== 'maze' ? touch.leanL : lean === -1, r = mode !== 'maze' ? touch.leanR : lean === 1;
   leanL.classList.toggle('on', l); leanL.setAttribute('aria-pressed', String(l));
   leanR.classList.toggle('on', r); leanR.setAttribute('aria-pressed', String(r));
-  const label = mode === 'mad' ? (mad && !mad.p.on ? 'Dive' : 'Jump') : mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : 'Brake';
+  const label = mode === 'mad' ? (mad && !mad.p.on ? 'Dive' : 'Jump') : mode === 'race' ? 'Jump' : mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : 'Brake';
   if (brakeBtn.textContent !== label) brakeBtn.textContent = label;
   if (mode !== 'maze' && !runPress.jump && (mode === 'mad' ? !touch.jump : !touch.brake)) brakeBtn.classList.remove('on');
   if (mode === 'mad') {
@@ -4108,6 +4241,7 @@ function syncSparks(points) {
 function syncScene() {
   if (mode === 'run') { syncRunScene(); return; }
   if (mode === 'mad') { if (mad) syncMadScene(); return; }
+  if (mode === 'race') { if (race) syncRaceScene(); return; }
   syncSky();
   // tiles of trees and houses beyond the fog are skipped
   const cp = camera3.position, lim = scene.fog.far;
@@ -4225,6 +4359,7 @@ function riderPose() {
 }
 function updateCamera(dt, snap) {
   if (mode === 'mad') { if (mad) madCamera(dt, snap); return; }
+  if (mode === 'race') { if (race) raceCamera(dt, snap); return; }
   if (mode === 'run' && run && run.hunt) { huntCamera(dt, snap); return; }
   const pose = riderPose(), pt = pointAt(pose.e, pose.s), fr = frameAt(pt);
   camF.lerp(fr.f, snap ? 1 : 1 - Math.exp(-dt * 6)).normalize();
@@ -4706,6 +4841,14 @@ function crash(q, now, reason) {
 }
 
 function updateHUD() {
+  if (mode === 'race') {
+    const me = race && race.racers[RACE.you], b = raceSave.best[raceMap];
+    labTime.textContent = 'Time'; labBest.textContent = 'Best';
+    timeEl.textContent = race ? `${(me.fin ?? race.time).toFixed(1)} s` : '0.0 s';
+    speedEl.textContent = `${Math.round(me ? me.v * KMH : 0)} km/h`;
+    bestEl.textContent = b ? `${b.toFixed(1)} s` : '–';
+    return;
+  }
   if (mode === 'mad' && mad && mad.mode === 'camp') {
     const b = madRec().best[mad.level];
     labTime.textContent = 'Smashed'; labBest.textContent = 'Best';
@@ -4745,6 +4888,7 @@ function updateHUD() {
 function simStep(input, now) {
   if (mode === 'run') { runSimStep(input, now); return; }
   if (mode === 'mad') { madSimStep(input, now); return; }
+  if (mode === 'race') { if (race) raceSimStep(input, now); return; }
   if (state === 'countdown') {
     countSteps++;
     if (countSteps % 120 === 0 && countSteps < COUNTDOWN_STEPS) SFX.play('tick');
@@ -4818,9 +4962,10 @@ function riderParts(x, z, prof) {
 
 /* ----- Main menu ----- */
 function leaveRun() {
+  delete document.body.dataset.race;
   if (!runWorld) return;
   disposeRunWorld();
-  run = null; mad = null; madWorld = null;
+  run = null; mad = null; madWorld = null; race = null; raceWorld = null;
   if (world3) world3.group.visible = true;
   mountains.material.color.setScalar(1); mountains.visible = true;
   readColors(); applyFog();               // back to the normal sky, fog, light and reflections
@@ -4849,7 +4994,8 @@ function showTitle() {
       card('Maze', 'Find your way through one-way loops to the finish. 15 levels + random mazes.', () => { mode = 'maze'; showMenu(); }),
       card('Coin Run', `Endless ride through 7 zones: grab coins, dodge and jump.${loadRecord(RUN_BEST_KEY) ? ` Best ${loadRecord(RUN_BEST_KEY)}` : ''}`, showRunReady),
       card('Monster Hunt', `Ride and shoot the monsters, then beat each zone’s boss.${huntSave.cleared ? ` Cleared ${huntSave.cleared}/${HUNT.levels.length}` : ''}`, () => showHuntReady()),
-      card('Glide\'n\'dive', `Jump off cliffs, glide, dive and smash monster cars.${madSave.cleared ? ` Cleared ${madSave.cleared}/${MAD.zones.length}` : ''}`, showMadReady));
+      card('Glide\'n\'dive', `Jump off cliffs, glide, dive and smash monster cars.${madSave.cleared ? ` Cleared ${madSave.cleared}/${MAD.zones.length}` : ''}`, showMadReady),
+      card('Race', `Race 3 rival coasters to the finish: grab coins to go faster, jump the blocks.${Object.values(raceSave.place).includes(1) ? ` Wins: ${Object.values(raceSave.place).filter(v => v === 1).length}/${RACE.maps.length}` : ''}`, showRaceReady));
     const links = document.createElement('div');
     links.className = 'menu-links';
     for (const [label, run] of [['Settings', showSettings], ['Guide', () => showGuide()], ['About', showAbout]]) {
@@ -4886,6 +5032,10 @@ const GUIDE = {
     'When DIVE NOW shows, hold Jump to dive: you lock on and smash the monster car below. You must be flying along with it.',
     'On the track, hop the small cars; trucks are too tall. Hit the ground, a truck or an obstacle and you lose.',
     'Hold Brake to stop and turn round. Campaign: 7 areas, smash them all to clear one. Free ride: they keep coming.']],
+  race: ['Race', [
+    'You and 3 rival coasters, each on your own track side by side. First past the finish line wins.',
+    'Coins make you faster. Jump (↑ / Space / Jump button) over the blocks: bumping one slows you right down and spills some of your coins.',
+    'Every track has the same number of coins and blocks. 7 maps, one per zone; your best place and time are kept for each.']],
   controls: ['Controls', [
     'Phone: the buttons at the bottom (Lean ◀ ▶, Brake, Jump). In Settings, Steering: Tilt phone lets you turn the phone like a wheel to lean.',
     'Keyboard: ← → lean, ↑ / Space jump, ↓ brake, V seat view, R restart, T main menu, M full map (maze), Enter starts.',
@@ -5262,7 +5412,7 @@ function zoneEnv(zone) {
 }
 // The atmosphere eases towards the zone you're in (about 2 s)
 function applyZoneEnv(dt, snap) {
-  const want = zoneEnv(mode === 'mad' ? (mad ? mad.zone : 'plains') : run.p.piece.zone), cur = runWorld.env, k = snap ? 1 : 1 - Math.exp(-dt * 1.2);
+  const want = zoneEnv(mode === 'mad' ? (mad ? mad.zone : 'plains') : mode === 'race' ? (race ? race.zone : 'plains') : run.p.piece.zone), cur = runWorld.env, k = snap ? 1 : 1 - Math.exp(-dt * 1.2);
   for (const key of ['top', 'horizon', 'fog', 'ground']) cur[key].lerp(lin(want[key]), k);
   for (const key of ['near', 'far', 'sun', 'hemi', 'mtn', 'cloud', 'refl', 'water', 'head', 'stars', 'groundOn', 'city']) cur[key] += ((want[key] ?? (key === 'groundOn' ? 1 : 0)) - cur[key]) * k;
   const u = skyMat.uniforms;
@@ -7147,6 +7297,237 @@ function adaptResolution(now) {
   if (next !== renderScale) { renderScale = next; renderer.setPixelRatio(dpr * renderScale); renderer.setSize(Math.max(1, W), Math.max(1, H), false); }
 }
 
+/* ----- Race (browser side): the course, the coasters, camera, HUD and screens ----- */
+const RACE_VERSION = 'Race test 1 (4 coasters, coins speed you up, jump the blocks; 7 maps)';
+const RACE_NAME = { plains: 'Plains', cave: 'Cave', sea: 'Sea', volcano: 'Volcano', mountains: 'Mountains', city: 'Sky City', space: 'Space' };
+let race = null, raceWorld = null, raceMap = 1;
+let raceSave = { best: {}, place: {} };                 // best time and best place per map
+try { Object.assign(raceSave, JSON.parse(localStorage.getItem('rollercoasterracer.race')) || {}); } catch (_) {}
+const saveRace = () => { try { localStorage.setItem('rollercoasterracer.race', JSON.stringify(raceSave)); } catch (_) {} };
+const placeName = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th');
+function buildRaceWorld() {
+  const T = race.T, g = new THREE.Group(), o = new THREE.Object3D(), m4 = new THREE.Matrix4(), G = runGeometries();
+  for (const ln of T.lanes) {                                  // four steel tracks
+    const e = ln.edge, tube = { pos: [], nor: [], idx: [] };
+    addTube(tube, e.pts, -5, 3, 1.5, 8); addTube(tube, e.pts, 5, 3, 1.5, 8); addTube(tube, e.pts, 0, -4, 2.6, 10);
+    const tm = tubeMesh(tube, MAT.rail); tm.castShadow = tm.receiveShadow = true; g.add(tm);
+    const ties = [];
+    for (let s = 4.5; s < e.length; s += 18) ties.push(pointAt(e, s));
+    const tieM = new THREE.InstancedMesh(tieGeometry(), MAT.tie, ties.length);
+    ties.forEach((p, i) => { const fr = frameAt(p); tieM.setMatrixAt(i, m4.makeBasis(fr.f, fr.up, fr.right).setPosition(p.x, p.z, p.y)); });
+    tieM.castShadow = true; g.add(tieM);
+    const pil = [];
+    for (let s = 25; s < e.length; s += 60) { const p = pointAt(e, s); if (p.z > 14) pil.push(p); }
+    const pm = new THREE.InstancedMesh(GEO.pillar, MAT.pillar, pil.length);
+    pil.forEach((p, i) => { o.position.set(p.x, -2, p.y); o.rotation.set(0, 0, 0); o.scale.set(1.7, p.z - 6.5 + 2, 1.7); o.updateMatrix(); pm.setMatrixAt(i, o.matrix); });
+    g.add(pm);
+  }
+  // coins (one instanced mesh, taken ones hidden) and blocks, in each lane's own frame
+  const coins = [], blocks = [];
+  T.lanes.forEach(ln => { for (const it of ln.items) (it.kind === 'coin' ? coins : blocks).push({ it, p: pointAt(ln.edge, it.s) }); });
+  const coinM = new THREE.InstancedMesh(G.coin, MAT.coin, coins.length);
+  coinM.frustumCulled = false; g.add(coinM);
+  for (const b of blocks) {
+    const fr = frameAt(b.p), mesh = new THREE.Mesh(G.block, MAT.car);
+    mesh.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, fr.up, fr.right)); mesh.position.set(b.p.x, b.p.z, b.p.y); mesh.castShadow = true; g.add(mesh);
+  }
+  // start and finish: arches over all four lanes (the finish chequered)
+  const arch = (s, chequer) => {
+    const a = pointAt(T.centre, s), fr = frameAt(a), w = RACE.gap * RACE.lanes + 30, ag = new THREE.Group();
+    const c = document.createElement('canvas'); c.width = 256; c.height = 32; const x = c.getContext('2d');
+    for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) % 2 ? '#111' : '#fff'; if (!chequer) x.fillStyle = j % 2 ? '#ffd23f' : '#e5484d'; x.fillRect(i * 8, j * 8, 8, 8); }
+    const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(4, 14, w), [MAT.pillar, MAT.pillar, MAT.pillar, MAT.pillar, new THREE.MeshBasicMaterial({ map: tex }), new THREE.MeshBasicMaterial({ map: tex })]);
+    banner.position.y = 62; ag.add(banner);
+    for (const sd of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(5, 70, 5), MAT.pillar); post.position.set(0, 35, sd * w / 2); ag.add(post); }
+    ag.quaternion.setFromRotationMatrix(m4.makeBasis(fr.f, new THREE.Vector3(0, 1, 0), new THREE.Vector3().crossVectors(fr.f, new THREE.Vector3(0, 1, 0)).normalize()));
+    ag.position.set(a.x, a.z - 6, a.y); g.add(ag);
+  };
+  arch(2, false); arch(T.finish, true);
+  // trees beside the course
+  const near = new Set(), key = (x, y) => `${Math.floor(x / 60)},${Math.floor(y / 60)}`;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const p of T.centre.pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) near.add(key(p.x + i * 60, p.y + j * 60)); }
+  const rs = mulberry32(race.map * 31 + 5), nT = rich() ? 1100 : 450, trees = [];
+  for (const kind of ['broadleaf', 'conifer']) {
+    const list = [];
+    for (let i = 0; i < nT / 2; i++) {
+      const x = x0 - 1200 + rs() * (x1 - x0 + 2400), y = y0 - 1200 + rs() * (y1 - y0 + 2400);
+      if (near.has(key(x, y))) continue;
+      const sc = 0.8 + rs() * 0.9; o.position.set(x, 0, y); o.rotation.set(0, rs() * 6.283, 0); o.scale.set(sc, sc * (0.85 + rs() * 0.4), sc); o.updateMatrix(); list.push(o.matrix.clone());
+    }
+    const tg = treeGeometry(kind), tm2 = new THREE.InstancedMesh(tg, MAT.tree, list.length);
+    list.forEach((mt, i) => tm2.setMatrixAt(i, mt)); tm2.castShadow = true; tm2.visible = ['plains', 'mountains', 'sea'].includes(race.zone); g.add(tm2); trees.push(tm2);
+  }
+  // the rival coasters, in their own colours
+  const cars = new Map();
+  for (const c of race.racers) if (c.ai) {
+    const prof = { color: c.ai.color, clothes: c.ai.clothes, rider: c.ai.rider, size: 'medium' };
+    const m = new THREE.Mesh(carGeometry(c.ai.color, darker(c.ai.color), prof), MAT.car); m.castShadow = true; g.add(m); cars.set(c.id, m);
+  }
+  runWorld.group.add(g);
+  raceWorld = { g, map: race.map, coins, coinM, cars, trees, pops: [] };
+}
+function showRaceReady() {
+  closeGarage();
+  mode = 'race'; huntLevel = null;
+  document.body.dataset.mode = 'run'; document.body.dataset.race = '1'; delete document.body.dataset.hunt; delete document.body.dataset.mad;
+  if (world3) world3.group.visible = false;
+  if (!runWorld) buildRunWorld();
+  resetRace();
+  state = 'ready';
+  trackNameEl.textContent = 'Race';
+  showOverlay('Race', 'First to the finish wins. Coins make you faster; jump the blocks (bumping one slows you right down and spills coins). More in the Guide.',
+    [{ label: 'Start', run: startRace }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
+      const row = document.createElement('div');
+      row.className = 'seg-row';
+      row.innerHTML = '<span>Map</span><div class="seg wrap" role="group" aria-label="Map"></div>';
+      RACE.maps.forEach((z, i) => {
+        const b = document.createElement('button');
+        b.textContent = RACE_NAME[z]; b.setAttribute('aria-pressed', String(i + 1 === raceMap));
+        b.addEventListener('click', () => { raceMap = i + 1; showRaceReady(); });
+        row.children[1].appendChild(b);
+      });
+      const p = t => { const e = document.createElement('p'); e.className = 'run-best'; e.textContent = t; return e; };
+      const b = raceSave.best[raceMap], pl = raceSave.place[raceMap];
+      const ver = p(RACE_VERSION); ver.style.opacity = '0.6';
+      el.replaceChildren(row, p(`${(RACE.len[raceMap - 1] / 1000).toFixed(0)} km course, 3 rivals.` + (pl ? ` Best: ${placeName(pl)}` + (b ? `, ${b.toFixed(1)} s` : '') : '')), ver);
+    } });
+}
+function resetRace() {
+  race = newRace(randomSeed(), raceMap);
+  if (raceWorld && (raceWorld.map !== race.map || !runWorld.group.children.includes(raceWorld.g))) {
+    runWorld.group.remove(raceWorld.g);
+    raceWorld.g.traverse(o => { if (o.geometry && !Object.values(GEO).includes(o.geometry) && !RUN_SHARED.has(o.geometry)) o.geometry.dispose(); });
+    raceWorld = null;
+  }
+  if (!raceWorld) buildRaceWorld();
+  raceWorld.pops = [];
+  runPress.jump = false;
+  elapsed = 0; particles = []; cam.shake = 0;
+  applyZoneEnv(0, true);
+  cam.mode = 'follow';
+  updateCamera(0, true);
+}
+function startRace() {
+  if (mode !== 'race') return;
+  resetRace();
+  overlay.hidden = true;
+  state = 'countdown'; countSteps = 0;
+  document.activeElement?.blur();
+}
+function readRaceInput() { return { jump: runPress.jump }; }
+function raceSimStep(input, now) {
+  if (state === 'countdown') {
+    countSteps++;
+    if (countSteps % 120 === 0 && countSteps < COUNTDOWN_STEPS) SFX.play('tick');
+    if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; SFX.play('go'); }
+    else countEl.textContent = String(Math.ceil(3 - countSteps * STEP));
+  }
+  if (state !== 'running' && state !== 'won') { runPress.jump = false; return; }
+  if (state === 'running') elapsed += STEP;
+  raceStep(race, state === 'running' ? input : { jump: false }, STEP);
+  runPress.jump = false;
+  for (const ev of race.events.splice(0)) {
+    if (ev.type === 'coin') SFX.play('coin');
+    else if (ev.type === 'jump') SFX.play('jump');
+    else if (ev.type === 'bump' && ev.you) { SFX.play('smash'); cam.shake = Math.max(cam.shake, 0.5); raceWorld.pops.push({ text: ev.lost ? `BUMP! −${ev.lost} coins` : 'BUMP!', until: now + 1400 }); }
+    else if (ev.type === 'finish' && ev.you) { state = 'won'; crashTime = now; countEl.textContent = ''; SFX.play('finish'); race.place = ev.place; }
+  }
+}
+function showRaceWin() {
+  const me = race.racers[RACE.you], place = race.place, t = me.fin, m = race.map;
+  const newBest = !raceSave.place[m] || place < raceSave.place[m] || (place === raceSave.place[m] && (!raceSave.best[m] || t < raceSave.best[m]));
+  if (newBest) { raceSave.place[m] = place; raceSave.best[m] = +t.toFixed(2); saveRace(); }
+  const order = raceOrder(race).map((c, i) => `${placeName(i + 1)} ${c.name}${c.fin !== null ? ` ${c.fin.toFixed(1)} s` : ''}`).join(' · ');
+  showOverlay(place === 1 ? 'You win!' : `${placeName(place)} place`, `${t.toFixed(1)} s, ${me.coins} coins. ${order}.` + (newBest ? ' A new best here!' : ''),
+    [{ label: 'Race again', run: startRace }, { label: 'Race', run: showRaceReady }, { label: 'Main menu', run: showTitle }], { hint: 'Enter races again, T goes to the main menu.' });
+}
+// Where a racer is and how it's turned (on its lane, up in the air when jumping)
+function racePose(c) {
+  const q = raceAt(race.T, c.lane, c.s), fr = frameAt(q);
+  return { pos: new THREE.Vector3(q.x, q.z, q.y).addScaledVector(fr.up, raceHeight(c)), f: fr.f, up: fr.up, right: fr.right };
+}
+function raceCamera(dt, snap) {
+  const me = race.racers[RACE.you], pose = racePose(me), speedF = Math.min(1, me.v / (RACE.base * 3));
+  camF.lerp(pose.f, snap ? 1 : 1 - Math.exp(-dt * 6)).normalize();
+  camUp.lerp(pose.up, snap ? 1 : 1 - Math.exp(-dt * 4)).normalize();
+  if (cam.view === 'seat') {
+    const eye = pose.pos.clone().addScaledVector(pose.up, 20).addScaledVector(pose.f, 3);
+    camera3.up.copy(camUp); camera3.position.copy(eye); camera3.fov = 72 + 12 * speedF; camera3.updateProjectionMatrix();
+    camera3.lookAt(eye.clone().addScaledVector(camF, 100).addScaledVector(pose.up, -14));
+    return;
+  }
+  const target = pose.pos.clone().addScaledVector(pose.up, 8);
+  const desired = target.clone().addScaledVector(camF, -(80 + 45 * speedF)).addScaledVector(camUp, 44);
+  cam.pos.lerp(desired, snap ? 1 : 1 - Math.exp(-dt * 7)); cam.pos.y = Math.max(cam.pos.y, 6);
+  cam.look.lerp(target.clone().addScaledVector(camF, 80).addScaledVector(camUp, 2), snap ? 1 : 1 - Math.exp(-dt * 8));
+  camera3.up.copy(camUp); camera3.position.copy(cam.pos);
+  if (cam.shake > 0 && !reduceMotion.matches) { camera3.position.x += (Math.random() - 0.5) * cam.shake * 12; camera3.position.y += (Math.random() - 0.5) * cam.shake * 12; }
+  camera3.fov = 62 + 12 * speedF; camera3.updateProjectionMatrix();
+  camera3.lookAt(cam.look);
+}
+function syncRaceScene() {
+  syncSky();
+  applyZoneEnv(1 / 60, false);
+  const me = race.racers[RACE.you], pose = racePose(me), t = performance.now() / 1000;
+  if (!runWorld.groundAt || Math.hypot(camera3.position.x - runWorld.groundAt.x, camera3.position.z - runWorld.groundAt.y) > 1500) recentreGround(camera3.position.x, camera3.position.z);
+  followSun(pose.pos.x, pose.pos.z, pose.pos.y);
+  const car = runWorld.player;
+  car.g.visible = cam.view !== 'seat'; car.shadow.visible = false;
+  car.g.quaternion.setFromRotationMatrix(tmpM.makeBasis(pose.f, pose.up, pose.right)); car.g.position.copy(pose.pos);
+  for (const c of race.racers) {
+    const m = raceWorld.cars.get(c.id); if (!m) continue;
+    const ps = racePose(c);
+    m.quaternion.setFromRotationMatrix(tmpM.makeBasis(ps.f, ps.up, ps.right)); m.position.copy(ps.pos);
+    if (c.bump > 0) m.rotateX(Math.sin(t * 30) * 0.12);                    // wobbles after a bump
+  }
+  if (me.bump > 0) car.g.rotateX(Math.sin(t * 30) * 0.12);
+  // coins spin; taken ones vanish
+  const o = new THREE.Object3D();
+  raceWorld.coins.forEach((cn, i) => {
+    if (race.taken.has(cn.it.id)) o.scale.setScalar(0);
+    else { const fr = frameAt(cn.p); o.position.set(cn.p.x, cn.p.z, cn.p.y).addScaledVector(fr.up, 10); o.rotation.set(0, t * 3 + i * 0.3, 0); o.scale.setScalar(1); }
+    o.updateMatrix(); raceWorld.coinM.setMatrixAt(i, o.matrix);
+  });
+  raceWorld.coinM.instanceMatrix.needsUpdate = true;
+}
+function drawRaceHud() {
+  const order = raceOrder(race), me = race.racers[RACE.you], place = order.indexOf(me) + 1, now = performance.now();
+  // your place, big; coins and speed
+  const x = 12, y = 54;
+  roundRect(x, y, 170, 66, 12); ctx.globalAlpha = 0.92; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.strokeStyle = C.edge; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.textAlign = 'left'; ctx.fillStyle = place === 1 ? '#d9a400' : C.text || '#20263A';
+  ctx.font = '700 30px Bungee, Fredoka, system-ui, sans-serif'; ctx.fillText(placeName(place), x + 12, y + 40);
+  const pw = ctx.measureText(placeName(place)).width;
+  ctx.font = '600 13px Fredoka, system-ui, sans-serif'; ctx.fillStyle = C.muted;
+  ctx.fillText(`of ${race.racers.length}`, x + 18 + pw, y + 40);
+  ctx.fillStyle = C.text || '#20263A';
+  ctx.fillText(`🪙 ${me.coins}   ⚡ ×${raceMult(me.points).toFixed(1)}`, x + 12, y + 58);
+  // the course as a bar: start → finish, a dot per coaster in its colour
+  const bw = Math.min(W - 230, 420), bx = Math.max(200, (W - bw) / 2), by = 70;
+  roundRect(bx, by - 4, bw, 8, 4); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fill();
+  ctx.fillStyle = '#111'; ctx.fillRect(bx + bw - 3, by - 9, 4, 18);
+  for (const c of race.racers) {
+    const k = clamp(c.s / race.T.finish, 0, 1), cx = bx + bw * k;
+    ctx.beginPath(); ctx.arc(cx, by, c.ai ? 6 : 8, 0, Math.PI * 2);
+    ctx.fillStyle = c.ai ? c.ai.color : profile.color; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  // BUMP! and similar
+  raceWorld.pops = raceWorld.pops.filter(pp => pp.until > now);
+  for (const pp of raceWorld.pops) {
+    ctx.font = '700 26px Bungee, Fredoka, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.strokeText(pp.text, W / 2, H_px() * 0.32); ctx.fillStyle = '#ff5a4f'; ctx.fillText(pp.text, W / 2, H_px() * 0.32);
+  }
+  // a block coming: JUMP
+  const blk = race.T.lanes[me.lane].items.slice(me.next).find(i => i.kind === 'block');
+  if (blk && state === 'running' && (blk.s - me.s) / Math.max(me.v, 1) < 1.2) {
+    ctx.font = '700 17px Fredoka, system-ui, sans-serif'; const text = 'JUMP ▲  block ahead', tw = ctx.measureText(text).width + 34, bh = 36, bx2 = (W - tw) / 2, by2 = H_px() - bh - 18;
+    roundRect(bx2, by2, tw, bh, bh / 2); ctx.fillStyle = '#ffd23f'; ctx.fill(); ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'center'; ctx.fillText(text, W / 2, by2 + 24);
+  }
+}
+
 function loop(now) {
   const frame = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -7160,6 +7541,7 @@ function loop(now) {
   if (mode === 'run' && state === 'crashed' && overlay.hidden && now - crashTime > 1200) showRunOver();
   if (mode === 'mad' && state === 'crashed' && overlay.hidden && now - crashTime > 1200) showMadOver();
   if (mode === 'mad' && state === 'won' && overlay.hidden && now - crashTime > 2000) showMadWin();
+  if (mode === 'race' && state === 'won' && overlay.hidden && now - crashTime > 1800) showRaceWin();
   if (mode === 'run' && state === 'won' && overlay.hidden && now - crashTime > 2200) showHuntWin();
   if (mode === 'maze' && state === 'crashed' && overlay.hidden && now - crashTime > 1200) {
     const t = elapsed.toFixed(2);
@@ -7179,6 +7561,14 @@ function loop(now) {
   if (garage) renderGarage(frame);
   if (cam.mode === 'map' && mode === 'maze') {
     drawMap(now);
+  } else if (mode === 'race' && race) {
+    updateCamera(frame, false);
+    syncScene();
+    renderer.render(scene, camera3);
+    adaptResolution(now);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (state !== 'ready' || overlay.hidden) drawRaceHud();
   } else if (mode === 'mad' && mad) {
     updateCamera(frame, false);
     syncScene();
@@ -7220,7 +7610,7 @@ window.racerBack = () => {
   if (state === 'building') return true;
   if (state === 'garage') { closeGarage(); showSettings(); return true; }
   if (state === 'settings') { showTitle(); return true; }   // Settings, Guide, About
-  if (mode === 'run' || mode === 'mad' || state === 'menu') { showTitle(); return true; }
+  if (mode === 'run' || mode === 'mad' || mode === 'race' || state === 'menu') { showTitle(); return true; }
   showMenu();
   return true;
 };

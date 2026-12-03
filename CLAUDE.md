@@ -10,7 +10,7 @@ wrapper that shows that file offline.
 ## Game rules (design decisions, keep these unless told otherwise)
 
 - **Main menu** (`showTitle`, shown after the splash): the modes as cards 2 across (Maze, Coin Run,
-  Monster Hunt, Glide'n'dive; 4 across on a phone on its side; add new modes as more cards), then a
+  Monster Hunt, Glide'n'dive, Race; all on one row on a phone on its side; add new modes as more cards), then a
   row of small links: Settings, **Guide** (`showGuide`, `GUIDE`: a tab per mode plus Controls, short
   bullet points on what to do, the buttons and the mechanics; the mode start screens keep to a line or
   two and point here) and **About** (`showAbout`: the game by Vin or Lose Games, created and designed by
@@ -327,6 +327,26 @@ wrapper that shows that file offline.
   determinism; Hard mode's lock-on twice as close (still smashing one from close behind); its test `pilot` turns to
   fly along the track below it).
 
+- **Race** (fifth mode, test branch `race`; core: `RACE`, `raceTrack`, `newRace`, `raceStep`, `raceAI`, `raceOrder`;
+  browser: `showRaceReady`, `buildRaceWorld`, `syncRaceScene`, `raceCamera`, `drawRaceHud`, `showRaceWin`; version label
+  `RACE_VERSION`, bump it with each change). The user's design: you and 3 computer coasters (`RACE.rivals`, each with
+  a `skill`: how often it jumps a block in time), each on its own track side by side (`lanes` 4, `gap` 55; you in lane
+  `you` 1), a **fixed distance** (`len` 9k → 15k by map), first past the finish wins (places, `raceOrder`). **7 fixed
+  maps**, one per zone (`maps`; `raceTrack(map)` is seeded by the map, so a map is always the same course): a centre line
+  wandering left and right (twistier on later maps, never tighter than radius ~500 so the outer lane never folds, and
+  never more than ~65° off course) over hills (bigger on later maps), straight and flat at the start and the end; the
+  lanes beside it share the centre line's distance (`raceAt`: every lane's edge uses the centre's `cum`), so everyone's
+  progress, coins and blocks are on one ruler. Coins make you faster (`raceMult` = log2(2 + points / `speedPts`), like
+  Coin Run); jump the blocks (`jumpT`, `jumpH`, `jumpCool`): bumping one slows you to `bump.to` for `bump.t` s and spills
+  `bump.lose` of your coins. **Fair lanes:** every lane gets the same number of coin rows and blocks, each a little
+  shifted. HUD: your place, coins and speed multiplier, a start → finish bar with every coaster's dot, BUMP! pops, a
+  JUMP warning before a block; start and finish arches (chequered). Best place and time per map in
+  `rollercoasterracer.race` (`raceSave`). **Planned next** (the user's design): jump off high points to glide and switch
+  tracks, land ahead of a coaster to block it and steal its coins, tracks merging into two and splitting again, giant
+  obstacles that force a switch, broken track after climbs that everyone must glide across, Mario Kart-style powers.
+  `node tools/test-race.js` must pass (every map: lanes never touch, the same coins and blocks on every lane; never
+  jumping comes last, jumping every block wins most maps; coins speed you up, a block spills them; determinism).
+
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
 - **Neighbouring loops can be joined:** east/west and north/south by lane-change
@@ -453,6 +473,7 @@ wrapper that shows that file offline.
   `HARD=1` for Hard mode, `BOSS=1` for just the boss fights, `TRIES=n`, `TUNE='{...}'` to try `HUNT` values without
   editing the game.
 - `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
+- `tools/test-race.js`: Race checks (lanes, fairness, never jumping loses, a perfect rider wins, determinism).
 - `tools/test-madness.js`: Glide'n'dive checks (circuit, physics, jumps and landings, monster cars, determinism).
 - `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule, no
   track through towers). The bot never presses Jump while flying (that lands you).
