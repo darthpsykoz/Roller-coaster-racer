@@ -366,8 +366,19 @@ wrapper that shows that file offline.
   are catchable), and **diving over the track locks on** to the nearest coaster below (from `lockBack` behind to
   `lockReach` + 2 × your height ahead; event 'lock', 'LOCKED ON' pop): the dive steers to its track and times your
   forward speed (up to `lockMax`) to arrive right on it. Rivals land as soon as they can (the user: so a
-  player up above can dive on them). **Same track:** you can't drive through the coaster ahead (stuck `follow` behind it)
-  unless you jump: a jump leapfrogs it. **Rivals** (`raceAI(r, c, skill)`, also the tests' perfect player at skill 1):
+  player up above can dive on them). **Same track:** you can't drive through the coaster ahead (stuck `follow` behind it).
+  Test 6 (the user: stuck behind a coaster you could never pass): **jump over it** when right behind it (`vault.reach`) and
+  faster (`raceWant`: your speed from coins/turbo/its bump beats its speed; carried over to land `follow` in front, event
+  'vault'; slower = you land behind it again, 'noVault', HUD says to switch track), or **jump sideways**: Jump while
+  leaning (`hop.lean` 0.5) hops you onto the next track (`raceHopTarget`: four-track stretches, or the other of the two
+  tracks after a gap; not where the section changes; you're on the new track halfway through, `c.hop`; clears a bar).
+  **Power boxes** (test 6, the user's Mario Kart idea; `RACE.power`): a gift on every track every `every` 2300 (back after
+  a second like coins); hold one at a time, ↓ / S / the Use button (the run-brake button, showing the power) fires it;
+  odds by place (`odds`, `racePowerRoll`: leaders mostly crates, the back rockets and turbo). 🚀 Rocket
+  (`r.rockets`) homes on the nearest coaster ahead and hits unless it's jumping (`lose` 20% coins, slowed; HUD 'ROCKET!
+  JUMP NOW'); 📦 Crate (`r.crates`) lands on the track just ahead of the nearest coaster in front (`ahead` s of its
+  riding) or behind you if you lead; whoever hits it is bumped (jump it); ⚡ Turbo ×`mult` speed for `t` s. Rivals pick
+  up and use powers (sooner by skill), jump crates, sometimes dodge rockets, and jump over or across when stuck. **Rivals** (`raceAI(r, c, skill)`, also the tests' perfect player at skill 1):
   jump blocks, lean away from bars, lean in for side coins, hop over a coaster they're stuck behind, ride the updrafts
   (by skill), come down after a gap (now and then diving onto a coaster below) and take their own branch at a fork.
   **Fair lanes:** every lane gets the same coins, blocks and bars in the four-track stretches (each a little shifted),
@@ -378,12 +389,12 @@ wrapper that shows that file offline.
   the second track of a pair; gliders show a wing; a faller drops out of sight. Best place and time per map in
   `rollercoasterracer.race` (`raceSave`). Balance (`tools/test-race.js`, 42 races): perfect play averages ~1.8th and
   wins about half; the rivals 2.3-3.1. **Planned next** (the user's design): giant obstacles that force a switch,
-  Mario Kart-style powers.
+  more Mario Kart-style powers.
   `node tools/test-race.js` must pass (every map: lanes never touch, the same coins/blocks/bars on every lane, nothing
   in a gap, glide gaps with updrafts and air coins and the far side lower, side coins only between tracks 1-2 and 3-4;
   away from the updrafts you fall and are carried across, riding them you land; the fork follows your lean; a dive
   onto a coaster smashes it and takes 30%; a bar hits unless you lean away; coins over a block need a jump; the
-  side-coin shove; stuck behind a coaster; over 42 races perfect play places best and wins most, doing nothing comes
+  side-coin shove; stuck behind a coaster; jumping over a slower one (not a faster one) and sideways onto the next track; a rocket hits unless jumped, a crate bumps unless jumped, turbo; rivals use powers and overtake in a whole race; over 42 races perfect play places best and wins most, doing nothing comes
   last; a block spills coins; determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
@@ -512,7 +523,7 @@ wrapper that shows that file offline.
   `HARD=1` for Hard mode, `BOSS=1` for just the boss fights, `TRIES=n`, `TUNE='{...}'` to try `HUNT` values without
   editing the game.
 - `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
-- `tools/test-race.js`: Race checks (lanes, fairness, never jumping loses, a perfect rider wins, determinism).
+- `tools/test-race.js`: Race checks (lanes, fairness, overtaking, powers, a perfect rider wins, determinism).
 - `tools/test-madness.js`: Glide'n'dive checks (circuit, physics, jumps and landings, monster cars, determinism).
 - `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule, no
   track through towers). The bot never presses Jump while flying (that lands you).

@@ -10,7 +10,7 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newRace, raceStep, raceOrder, raceTrackFor, raceMult, raceAI, raceLaneLat, raceLaneLatAt, raceSect, raceTrackZ, racePairLat, RACE };')();
+const G = new Function(src + 'return { newRace, raceStep, raceOrder, raceTrackFor, raceMult, raceAI, raceLaneLat, raceLaneLatAt, raceSect, raceTrackZ, racePairLat, raceUse, RACE };')();
 const { RACE } = G, STEP = 1 / 120;
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) { fails++; process.exitCode = 1; } };
@@ -25,7 +25,7 @@ function ride(map, seed, how) {
 }
 for (let map = 1; map <= RACE.maps.length; map++) {
   const T = G.raceTrackFor(map), four = it => G.raceSect(T, it.s).kind === 'four';
-  const counts = T.lanes.map(l => ['coin', 'block', 'beam'].map(k => l.items.filter(i => i.kind === k && four(i)).length).join('/'));
+  const counts = T.lanes.map(l => ['coin', 'block', 'beam', 'box'].map(k => l.items.filter(i => i.kind === k && four(i)).length).join('/'));
   let minGap = 1e9;
   for (let a = 0; a < RACE.lanes - 1; a++) {
     const A = T.lanes[a].edge.pts, B = T.lanes[a + 1].edge.pts;
@@ -34,7 +34,7 @@ for (let map = 1; map <= RACE.maps.length; map++) {
   const inGap = T.lanes.some(l => l.items.some(it => T.gapList.some(g => it.s > g.s0 - 10 && it.s < g.s1 + 10)));
   const drop = T.gapList.map(g => (T.zAt(g.s0) - T.zAt(g.s1 + 4)).toFixed(0));
   ok(minGap > RACE.gap * 0.85 && new Set(counts).size === 1 && !inGap && T.gapList.length === RACE.glide.gaps[map - 1] && T.gapList.every(g => g.drafts.length >= 2 && g.air.length > 0) && drop.every(d => d > 150),
-     `map ${map} (${T.zone}): ${T.finish} long, lanes ≥ ${minGap.toFixed(0)} apart, every lane ${counts[0]} coins/blocks/bars, ${T.gapList.length} glide gaps (${T.gapList.map(g => Math.round(g.s1 - g.s0)).join(', ')} long, ${T.gapList.map(g => g.drafts.length).join('/')} updrafts, far side ${drop.join('/')} lower)`);
+     `map ${map} (${T.zone}): ${T.finish} long, lanes ≥ ${minGap.toFixed(0)} apart, every lane ${counts[0]} coins/blocks/bars/power boxes, ${T.gapList.length} glide gaps (${T.gapList.map(g => Math.round(g.s1 - g.s0)).join(', ')} long, ${T.gapList.map(g => g.drafts.length).join('/')} updrafts, far side ${drop.join('/')} lower)`);
   ok(T.gaps.length === 2 && T.gaps[0].a === 0 && T.gaps[0].b === 1 && T.gaps[1].a === 2 && T.gaps[1].b === 3 && T.gaps[0].items.length === T.gaps[1].items.length && T.gaps[0].items.length > 0,
      `map ${map}: side coins only between tracks 1-2 and 3-4, the same in both (${T.gaps[0].items.length})`);
 }
@@ -127,6 +127,55 @@ for (let map = 1; map <= RACE.maps.length; map++) {
   b.lane = 0; a.s = 1000; b.s = 980; a.v = 120; b.v = 300; b.points = 3000;
   for (let k = 0; k < 120; k++) G.raceStep(r, { jump: false, lean: 0 }, STEP);
   ok(a.s - b.s >= RACE.follow - 0.01, `stuck behind a slower coaster on the same track (${(a.s - b.s).toFixed(0)} behind)`); }
+// overtaking (test 6): jump right behind a slower coaster and you're carried over it; not if it's faster
+{ const pass = (myPts, itsV) => { const r = G.newRace(8, 1), a = r.racers[0], me = r.racers[RACE.you];
+    for (const c of r.racers) c.ai = null;
+    r.racers[2].s = r.racers[3].s = -1e6; r.racers[2].fin = r.racers[3].fin = 0;
+    me.lane = 0; a.s = 1000; me.s = 1000 - RACE.follow; a.v = itsV; me.v = itsV; me.points = myPts;
+    for (const c of [a, me]) c.next = r.T.lanes[0].items.findIndex(i => i.s > c.s);
+    const ev = [];
+    for (let k = 0; k < 120 * 2; k++) { G.raceStep(r, { jump: k === 10, lean: 0 }, STEP); a.v = itsV; a.bump = 0; me.bump = 0; for (const e of r.events) if (e.who === me.id) ev.push(e.type); r.events.length = 0; }
+    return { d: me.s - a.s, ev }; };
+  const fast = pass(3000, 150), slow = pass(0, 260);
+  ok(fast.d >= RACE.follow - 1 && fast.ev.includes('vault'), `faster than the coaster ahead: a jump carries you over it (${fast.d.toFixed(0)} in front)`);
+  ok(slow.d < 0 && slow.ev.includes('noVault'), `slower than it: you land behind it again (${slow.d.toFixed(0)})`); }
+// a jump while leaning: sideways onto the next track (and back); not off the edge
+{ const hop = (lane, lean) => { const r = G.newRace(8, 1), me = r.racers[RACE.you]; quiet(r);
+    me.lane = lane; me.s = 900; me.v = 200; me.next = r.T.lanes[lane].items.findIndex(i => i.s > me.s);
+    for (let k = 0; k < 120 * 1.2; k++) { G.raceStep(r, { jump: k === 2, lean }, STEP); r.events.length = 0; }
+    return me.lane; };
+  ok(hop(1, 1) === 2 && hop(1, -1) === 0 && hop(0, -1) === 0 && hop(3, 1) === 3, `jumping while leaning hops you onto the next track (1 → ${hop(1, 1)} right, ${hop(1, -1)} left; never off the edge)`);
+  const r = G.newRace(5, 2), me = r.racers[RACE.you], g = r.T.gapList[0]; quiet(r);
+  me.lane = 0; me.s = g.s1 + 200; me.v = 200; me.next = r.T.lanes[0].items.findIndex(i => i.s > me.s);
+  for (let k = 0; k < 120 * 1.2; k++) { G.raceStep(r, { jump: k === 2, lean: 1 }, STEP); r.events.length = 0; }
+  ok(me.lane === 2, `on the two tracks after a gap, a sideways jump takes you to the other one (lane ${me.lane})`); }
+// powers: a rocket hits the coaster ahead unless it jumps; a crate thrown ahead of it bumps it unless it jumps; turbo
+{ const shoot = (power, dodge) => { const r = G.newRace(8, 1), me = r.racers[RACE.you], a = r.racers[0];
+    for (const c of r.racers) c.ai = null;
+    r.racers[2].s = r.racers[3].s = -1e6; r.racers[2].fin = r.racers[3].fin = 0;
+    a.lane = 0; a.s = 1400; me.s = 1000; a.v = me.v = 200; a.coins = 20; a.points = 200; me.points = 200;
+    for (const c of [a, me]) c.next = r.T.lanes[c.lane].items.findIndex(i => i.s > c.s);
+    me.power = power; const ev = [];
+    for (let k = 0; k < 120 * 4; k++) {
+      let jump = false;
+      if (dodge) { const rk = r.rockets[0], k2 = r.crates[0]; if (rk && (a.s - rk.s) / (rk.v - a.v) < 0.25) jump = true; if (k2 && k2.s > a.s && (k2.s - a.s) / a.v < 0.3) jump = true; }
+      G.raceStep(r, { use: k === 5, jump: false }, STEP);
+      if (jump && a.jump < 0) a.jump = 0;                                    // (Ruby jumps)
+      for (const e of r.events) ev.push(e.type); r.events.length = 0;
+    }
+    return { ev, coins: a.coins }; };
+  const hit = shoot('rocket', false), miss = shoot('rocket', true), cr = shoot('crate', false), crj = shoot('crate', true);
+  ok(hit.ev.includes('rocket') && hit.coins < 20, `a rocket hits the coaster ahead (${hit.coins} of 20 coins left)`);
+  ok(miss.ev.includes('dodge') && !miss.ev.includes('rocket'), 'jumping at the right moment dodges it');
+  ok(cr.ev.includes('crateHit') && !crj.ev.includes('crateHit'), 'a crate thrown in front of it bumps it; jumping it clears it');
+  const r = G.newRace(8, 1), me = r.racers[RACE.you]; quiet(r); me.s = 900; me.v = 150; me.power = 'turbo';
+  for (let k = 0; k < 120 * 2; k++) { G.raceStep(r, { use: k === 1 }, STEP); r.events.length = 0; }
+  ok(me.v > RACE.base * 1.3, `turbo: ${me.v.toFixed(0)} with no coins (normally ${RACE.base})`); }
+// in whole races the coasters pick up and use powers, overtake by jumping over and across
+{ const r = G.newRace(3, 5), n = {};
+  for (let k = 0; k < 120 * 400 && r.racers.some(c => c.fin === null); k++) { G.raceStep(r, G.raceAI(r, r.racers[RACE.you], 1), STEP); for (const e of r.events) n[e.type] = (n[e.type] || 0) + 1; r.events.length = 0; }
+  ok(n.power > 4 && n.use > 4 && (n.rocket || 0) + (n.crateHit || 0) > 0 && (n.vault || 0) + (n.hop || 0) > 0,
+     `a whole race: ${n.power} powers picked up, ${n.use} used (${n.rocket || 0} rocket hits, ${n.dodge || 0} dodged, ${n.crateHit || 0} crate hits), ${n.vault || 0} jumps over and ${n.hop || 0} across`); }
 // over many races (6 per map): perfect play places best on average and wins most; doing nothing comes last
 { const stats = { perfect: [], never: [] }, rivalAvg = {};
   let wins = 0;

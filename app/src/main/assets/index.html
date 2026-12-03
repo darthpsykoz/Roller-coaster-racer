@@ -255,7 +255,7 @@
   body[data-hunt] #hud { cursor: none; }
   body[data-tilt] #lean-left, body[data-tilt] #lean-right { display: none !important; }
   body[data-mad] .run-keys, body:not([data-mad]) .mad-keys { display: none !important; }
-  body[data-race] #run-brake, body[data-race] .run-keys, body:not([data-race]) .race-keys { display: none !important; }
+  body[data-race] .run-keys, body:not([data-race]) .race-keys { display: none !important; }
   .link-btn { background: none; border: none; color: var(--muted); text-decoration: underline; font: inherit; font-size: 14px; cursor: pointer; padding: 4px 0; }
   .pad button.cool { opacity: 0.45; }
   body[data-mode="run"] .pad button { width: 76px; height: 76px; }
@@ -324,7 +324,8 @@
 
   <div class="keys race-keys" aria-hidden="true">
     <span><kbd>←</kbd> <kbd>→</kbd> lean (and steer when gliding)</span>
-    <span><kbd>↑</kbd> or <kbd>Space</kbd> jump; hold it gliding to dive</span>
+    <span><kbd>↑</kbd> or <kbd>Space</kbd> jump (with <kbd>←</kbd>/<kbd>→</kbd>: to the next track); hold it gliding to dive</span>
+    <span><kbd>↓</kbd> fire your power</span>
     <span><kbd>V</kbd> seat view</span>
     <span><kbd>R</kbd> restart</span>
     <span><kbd>T</kbd> main menu</span>
@@ -2977,7 +2978,18 @@ const RACE = {
   glide: { gaps: [1, 1, 2, 2, 2, 3, 3], len: [1400, 2200], long: 3000, climb: 700, height: 230, v: 250, sink: 45, lift: 95, dive: 330,
            vzRate: 320, steer: 90, wide: 140, drafts: [2, 4], draftR: 38, draftLen: [260, 420], fallT: 2, fallV: 0.5, pair: 1200, fork: 320,
            stompV: 150, stompR: 50, steal: 0.3, lockBack: 60, lockReach: 150, lockMax: 650, fallLose: 0.5, landSlow: 0.6, diveBoost: 1.3 },   // falling spills half your coins; landing costs speed; a dive swoops forward faster
-  follow: 34,                              // on the same track you can't drive through the coaster ahead: stuck this far behind it (a jump leapfrogs it)
+  follow: 34,                              // on the same track you can't drive through the coaster ahead: stuck this far behind it
+  // test 6 (the user's call: stuck behind a coaster you could never pass): jump while right behind one and, if you're
+  // faster (your speed from coins, turbo, its bump), the jump carries you over it to land `follow` in front (`vault`,
+  // up to `extra` faster than you were going); jump while leaning (`hop.lean`) = jump sideways onto the next track
+  vault: { reach: 85, extra: 240 }, hop: { lean: 0.5 },
+  // power boxes (one per track, every `every`, back a second after being taken like coins); hold one power at a time,
+  // ↓ / Use fires it. Odds by your place (`odds`: leaders get crates, those behind rockets and turbo).
+  // rocket: flies at the nearest coaster ahead (within `reach`), hits unless it's jumping (`lose` of its coins, slowed);
+  // crate: thrown onto the track just ahead of the nearest coaster in front (`ahead` s of its riding), or dropped behind
+  // you if you lead; whoever hits it is bumped (jump it); turbo: `mult` × speed for `t` s
+  power: { every: 2300, odds: [[0.15, 0.6, 0.25], [0.35, 0.35, 0.3], [0.5, 0.15, 0.35], [0.55, 0, 0.45]], kinds: ['rocket', 'crate', 'turbo'],
+           rocket: { v: 650, reach: 1600, lose: 0.2, life: 4 }, crate: { ahead: 0.9, reach: 1000, life: 40 }, turbo: { t: 3, mult: 1.45 } },
   you: 1,                                  // your lane (0 = the left one)
   rivals: [                                // the computer coasters: skill = how often they get each thing right
     { name: 'Ruby', color: '#e5484d', clothes: '#ffd23f', rider: 'girl', skill: 0.92 },
@@ -3079,6 +3091,16 @@ function raceTrack(map) {
       if (arc) for (let j = -2; j <= 2; j++) lanes[l].items.push({ id: id++, kind: 'coin', s: s + j * 18, h: 12 + RACE.jumpH * (1 - (j / 3) ** 2) });   // over the block
     }
   }
+  // power boxes: one on every track at about the same place, clear of obstacles
+  for (let seg = 1400; seg < finish - 700; seg += RACE.power.every) {
+    for (let tries = 0; tries < 12; tries++) {
+      const s0 = seg + rng() * 500, set = laneSet(s0);
+      if (busy(s0) || pairAt(s0 - 150) !== pairAt(s0 + 150)) continue;
+      if (set.some(l => lanes[l].items.some(it => it.kind !== 'coin' && Math.abs(it.s - s0) < 110))) continue;
+      for (const l of set) lanes[l].items.push({ id: id++, kind: 'box', s: s0 + (rng() * 2 - 1) * 25, h: 10 });
+      break;
+    }
+  }
   for (const ln of lanes) ln.items.sort((a, b) => a.s - b.s);
   // side coins: rows in the two shared gaps (lanes 0-1 and 2-3), the same rows in both, clear of obstacles
   const gaps = [{ a: 0, b: 1, items: [] }, { a: 2, b: 3, items: [] }];
@@ -3096,28 +3118,56 @@ const raceAt = (T, lane, s) => pointAt(T.lanes[lane].edge, clamp(s, 0, T.L));
 const raceTrackZ = (T, s) => pointAt(T.centre, clamp(s, 0, T.L)).z;
 // height above the track: a hop, or (gliding) the glider's height over the track there
 const raceHeight = c => c.air ? c.air.h : c.jump >= 0 ? 4 * RACE.jumpH * (c.jump / RACE.jumpT) * (1 - c.jump / RACE.jumpT) : 0;
-const raceLat = (T, c) => c.air ? c.air.lat : raceLaneLatAt(T, c.lane, c.s) + c.tilt * RACE.leanLat;   // sideways from the centre line
+const raceLat = (T, c) => {                          // sideways from the centre line (a sideways jump moves you across)
+  if (c.air) return c.air.lat;
+  let lat = raceLaneLatAt(T, c.lane, c.s);
+  if (c.hop && c.jump >= 0) { const a = raceLaneLatAt(T, c.hop.from, c.s), b = raceLaneLatAt(T, c.hop.to, c.s); lat = a + (b - a) * smooth01(c.jump / RACE.jumpT); }
+  return lat + c.tilt * RACE.leanLat;
+};
+// the speed a racer is heading for (coins, turbo, a bump)
+const raceWant = c => RACE.base * raceMult(c.points) * (c.turbo > 0 ? RACE.power.turbo.mult : 1) * (c.bump > 0 ? RACE.bump.to : 1);
+// a sideways jump from here, leaning `lean`: the track it lands on, or null (only on four tracks or the two after a
+// gap, and not where that's about to change)
+function raceHopTarget(T, c, lean) {
+  if (Math.abs(lean) < RACE.hop.lean || c.air) return null;
+  const k = raceSect(T, c.s).kind, dir = Math.sign(lean);
+  if (k !== raceSect(T, c.s + Math.max(c.v, 100) * RACE.jumpT + 40).kind) return null;
+  if (k === 'four') { const to = c.lane + dir; return to >= 0 && to < RACE.lanes ? to : null; }
+  if (k === 'pair') return dir > 0 && c.lane < 2 ? c.lane + 2 : dir < 0 && c.lane >= 2 ? c.lane - 2 : null;
+  return null;
+}
+// the coaster just ahead on your own track (for jumping over it)
+const raceAheadOf = (r, c, reach) => r.racers.find(o => o !== c && !o.air && !(o.fall > 0) && o.fin === null && racePhys(r.T, o.lane, o.s) === racePhys(r.T, c.lane, c.s) && o.s > c.s && o.s - c.s < reach);
+// the nearest coaster ahead within reach (any track): a rocket's or crate's target
+const raceTargetOf = (r, c, reach, ground) => { let t = null; for (const o of r.racers) if (o !== c && o.fin === null && !(o.fall > 0) && !(ground && o.air) && o.s > c.s && o.s - c.s < reach && (!t || o.s < t.s)) t = o; return t; };
 // Is this coin gone (taken, and not back yet: track coins come back after coinBack s, side and air coins never)?
 const raceGone = (r, it) => r.taken.has(it.id) && (it.side || it.z !== undefined || r.time - r.taken.get(it.id) < RACE.coinBack);
 function newRace(seed, map) {
   const T = raceTrackFor(map), r = { seed, map, T, zone: T.zone, rng: mulberry32(seed * 7717 + 3), time: 0, racers: [], taken: new Map(), order: [], events: [],
-    gaps: T.gaps.map(() => ({ owner: null, since: 0 })) };
+    gaps: T.gaps.map(() => ({ owner: null, since: 0 })), rockets: [], crates: [], nid: 1 };
   let k = 0;
   for (let l = 0; l < RACE.lanes; l++) {
     const ai = l === RACE.you ? null : RACE.rivals[k++];
     r.racers.push({ id: l, lane: l, home: l, ai, name: ai ? ai.name : 'You', s: 0, v: 0, points: 0, coins: 0, jump: -1, cool: 0, bump: 0, fin: null, next: 0,
-                    tilt: 0, lean: 0, leanSince: 0, air: null, fall: 0, plans: {} });
+                    tilt: 0, lean: 0, leanSince: 0, air: null, fall: 0, plans: {},
+                    power: null, turbo: 0, hop: null, vault: null });
   }
   return r;
 }
 // Which side coins a racer could reach now: the gap beside its lane that it leans into (−1 = none)
-const raceGapOf = (r, c) => { if (c.air || raceSect(r.T, c.s).kind !== 'four') return -1; return r.T.gaps.findIndex(g => (c.lane === g.a && c.tilt > 0.45) || (c.lane === g.b && c.tilt < -0.45)); };
+const raceGapOf = (r, c) => { if (c.air || (c.hop && c.jump >= 0) || raceSect(r.T, c.s).kind !== 'four') return -1; return r.T.gaps.findIndex(g => (c.lane === g.a && c.tilt > 0.45) || (c.lane === g.b && c.tilt < -0.45)); };
 // A computer coaster's move (skill decides how often it gets each thing right): jump blocks, lean away from
 // bars, lean in for side coins, hop over a coaster it's stuck behind; across a gap, ride the updrafts and come
 // down as soon as it can (so a player up above can dive on it), now and then diving onto a coaster below
 function raceAI(r, c, skill = c.ai.skill) {
-  const T = r.T, v = Math.max(c.v, 1), out = { jump: false, lean: 0, dive: false };
+  const T = r.T, v = Math.max(c.v, 1), out = { jump: false, lean: 0, dive: false, use: false };
   const plan = (key, f) => (c.plans[key] ??= f());
+  if (c.power) {                                         // a power: used after a moment (sooner by skill) when it would do something
+    const P = RACE.power, pw = plan('pw' + c.powerAt, () => ({ at: c.powerAt + 0.4 + r.rng() * (0.8 + (1 - skill) * 6) }));
+    if (r.time >= pw.at) out.use = c.power === 'turbo' ? !c.air && raceSect(T, c.s).kind !== 'gap'
+      : c.power === 'rocket' ? !!raceTargetOf(r, c, P.rocket.reach * 0.75)
+      : !!raceTargetOf(r, c, P.crate.reach, true) || r.racers.some(o => o !== c && !o.air && o.s < c.s && c.s - o.s < 300);
+  }
   if (c.air) {
     const sect = raceSect(T, c.s), g = sect.g || T.gapList.find(g => c.s >= g.s0 - 10 && c.s < g.m1);
     let want = c.air.lat;
@@ -3135,12 +3185,16 @@ function raceAI(r, c, skill = c.ai.skill) {
     return out;
   }
   const items = T.lanes[c.lane].items;
+  let bar = false, hop = false;
+  const jumpIt = (id, t) => { if (plan(id, () => ({ ok: r.rng() < skill, at: RACE.jumpT * 0.42 + (r.rng() - 0.5) * 0.08 })).ok && t <= c.plans[id].at) out.jump = true; };
   for (let i = c.next; i < items.length; i++) {
     const it = items[i], t = (it.s - c.s) / v;
     if (t > 1.0) break;
-    if (it.kind === 'block' && plan(it.id, () => ({ ok: r.rng() < skill, at: RACE.jumpT * 0.42 + (r.rng() - 0.5) * 0.08 })).ok && t <= c.plans[it.id].at) out.jump = true;
-    if (it.kind === 'beam' && t < 0.6 && plan(it.id, () => ({ ok: r.rng() < skill })).ok) out.lean = -it.side;
+    if (it.kind === 'block') jumpIt(it.id, t);
+    if (it.kind === 'beam' && t < 0.6 && plan(it.id, () => ({ ok: r.rng() < skill })).ok) { out.lean = -it.side; bar = true; }
   }
+  for (const k of r.crates) if (k.s > c.s && racePhys(T, k.lane, k.s) === racePhys(T, c.lane, k.s) && (k.s - c.s) / v < 1) jumpIt('crate' + k.id, (k.s - c.s) / v);   // a crate thrown in its way
+  for (const rk of r.rockets) if (rk.to === c.id && (c.s - rk.s) / Math.max(1, rk.v - c.v) < RACE.jumpT * 0.4 && plan('dodge' + rk.id, () => ({ ok: r.rng() < skill * 0.5 })).ok) out.jump = true;   // a rocket coming: jump it (sometimes)
   const sect = raceSect(T, c.s);
   if (!out.lean && sect.kind === 'fork') out.lean = c.home % 2 ? 1 : -1;   // back to its own track at a fork
   if (!out.lean && sect.kind === 'four') {             // side coins coming: lean in
@@ -3150,8 +3204,15 @@ function raceAI(r, c, skill = c.ai.skill) {
       if (row && plan('row' + Math.floor(row.s / 300), () => ({ ok: r.rng() < skill })).ok) out.lean = c.lane === g.a ? 1 : -1;
     }
   }
-  const ahead = r.racers.find(o => o !== c && racePhys(T, o.lane, o.s) === racePhys(T, c.lane, c.s) && !o.air && o.s > c.s && o.s - c.s < RACE.follow + 25);
-  if (ahead && plan('hop' + Math.floor(r.time * 2), () => ({ ok: r.rng() < skill })).ok) out.jump = true;   // stuck behind one: hop over it
+  const ahead = raceAheadOf(r, c, RACE.follow + 25);
+  if (ahead && plan('hop' + Math.floor(r.time * 2), () => ({ ok: r.rng() < skill })).ok) {   // stuck behind one: jump over it if faster, else jump to a free track beside
+    out.jump = true;
+    if (raceWant(c) <= ahead.v + 1) for (const d of [1, -1]) {
+      const to = raceHopTarget(T, c, d);
+      if (to !== null && !r.racers.some(o => o !== c && !o.air && racePhys(T, o.lane, o.s) === racePhys(T, to, c.s) && Math.abs(o.s - c.s) < 80)) { out.lean = d; hop = true; break; }
+    }
+  }
+  if (out.jump && !hop && !bar) out.lean = 0;           // a plain jump (leaning would make it a sideways one)
   return out;
 }
 // Who's where: the finished in finishing order, then the rest by how far they've got
@@ -3167,12 +3228,34 @@ function raceSetLane(r, c, l) {
   c.lane = l; const items = r.T.lanes[l].items;
   c.next = 0; while (c.next < items.length && items[c.next].s <= c.s) c.next++;
 }
+// what's in a power box: by your place (leaders get crates, those behind rockets and turbo)
+function racePowerRoll(r, c) {
+  const P = RACE.power, w = P.odds[Math.min(raceOrder(r).indexOf(c), P.odds.length - 1)], x = r.rng() * (w[0] + w[1] + w[2]);
+  return P.kinds[x < w[0] ? 0 : x < w[0] + w[1] ? 1 : 2];
+}
+function raceUse(r, c) {
+  const P = RACE.power, T = r.T, kind = c.power, you = !c.ai;
+  c.power = null;
+  let to = -1;
+  if (kind === 'turbo') c.turbo = P.turbo.t;
+  else if (kind === 'rocket') {
+    const tg = raceTargetOf(r, c, P.rocket.reach); to = tg ? tg.id : -1;
+    r.rockets.push({ id: r.nid++, s: c.s + 12, lat: raceLat(T, c), v: Math.max(P.rocket.v, c.v + 200), from: c.id, to, t: 0 });
+  } else {                                              // a crate: onto the track just ahead of the coaster in front, or behind you
+    const tg = raceTargetOf(r, c, P.crate.reach, true);
+    let s = null, lane = c.lane;
+    if (tg) { s = tg.s + Math.max(120, tg.v * P.crate.ahead); lane = tg.lane; if (raceSect(T, s).kind !== raceSect(T, tg.s).kind) s = null; else to = tg.id; }
+    if (s === null && !c.air) { s = c.s - 25; lane = c.lane; }
+    if (s !== null && raceSect(T, s).kind !== 'gap') r.crates.push({ id: r.nid++, s, lane, born: r.time, from: c.id });
+  }
+  r.events.push({ type: 'use', who: c.id, you, kind, to, youVictim: to === RACE.you });
+}
 function raceStep(r, input, dt) {
   r.time += dt;
   const T = r.T, G = RACE.glide;
   for (const c of r.racers) {
     const inp = c.ai ? raceAI(r, c) : input, you = !c.ai;
-    c.cool = Math.max(0, c.cool - dt); c.bump = Math.max(0, c.bump - dt);
+    c.cool = Math.max(0, c.cool - dt); c.bump = Math.max(0, c.bump - dt); c.turbo = Math.max(0, c.turbo - dt);
     const lean = clamp(inp.lean || 0, -1, 1);
     if (Math.sign(lean) !== Math.sign(c.lean)) c.leanSince = r.time;
     c.lean = lean;
@@ -3189,9 +3272,10 @@ function raceStep(r, input, dt) {
     }
     // speed (gliding keeps its flying speed)
     if (!c.air) {
-      const want = RACE.base * raceMult(c.points) * (c.bump > 0 ? RACE.bump.to : 1);
-      c.v += clamp(want - c.v, -RACE.accel * 4 * dt, RACE.accel * dt);
+      const want = raceWant(c);
+      c.v += clamp(want - c.v, -RACE.accel * 4 * dt, RACE.accel * (c.turbo > 0 ? 4 : 1) * dt);
     }
+    if (inp.use && c.power && c.fin === null) raceUse(r, c);
     const sPrev = c.s;
     // diving: only over the track (over a gap it would just drop you in), and only once Jump has been let go
     // since take-off (holding Jump off the cliff edge used to send you straight down)
@@ -3216,14 +3300,31 @@ function raceStep(r, input, dt) {
         c.air.lat += clamp(pl - c.air.lat, -G.steer * 2 * dt, G.steer * 2 * dt);
       }
     } else if (c.air) c.air.lock = undefined;
+    if (!c.air && c.vault !== null && c.jump >= 0) {     // jumping over the coaster ahead: carried over it to land in front
+      const o = r.racers[c.vault], rem = Math.max(0.08, RACE.jumpT - c.jump);
+      fwd = clamp((o.s + o.v * rem + RACE.follow + 6 - c.s) / rem, c.v, c.v + RACE.vault.extra);
+    }
     c.s += fwd * dt;
     const sect = raceSect(T, c.s);
     if (!c.air) {
-      if (c.jump >= 0) { c.jump += dt; if (c.jump >= RACE.jumpT) { c.jump = -1; c.cool = RACE.jumpCool; } }
-      else if (inp.jump && c.cool <= 0 && c.fin === null) { c.jump = 0; if (you) r.events.push({ type: 'jump' }); }
+      if (c.jump >= 0) {
+        c.jump += dt;
+        if (c.hop && !c.hop.mid && c.jump >= RACE.jumpT / 2) { raceSetLane(r, c, c.hop.to); c.hop.mid = true; }   // halfway across: on the new track
+        if (c.jump >= RACE.jumpT) { c.jump = -1; c.cool = RACE.jumpCool; c.hop = null; c.vault = null; }
+      } else if (inp.jump && c.cool <= 0 && c.fin === null) {
+        c.jump = 0; c.hop = null; c.vault = null;
+        const to = raceHopTarget(T, c, inp.lean || 0);
+        if (to !== null) { c.hop = { from: c.lane, to, mid: false }; r.events.push({ type: 'hop', who: c.id, you, to }); }   // leaning: a jump sideways onto the next track
+        else {
+          const o = raceAheadOf(r, c, RACE.vault.reach);
+          if (o && raceWant(c) > o.v + 1) { c.vault = o.id; r.events.push({ type: 'vault', who: c.id, victim: o.id, you, youVictim: !o.ai }); }
+          else if (o) r.events.push({ type: 'noVault', who: c.id, victim: o.id, you });
+        }
+        if (you) r.events.push({ type: 'jump' });
+      }
       if (sect.kind === 'gap') {                         // off the cliff: the glider opens
         c.air = { h: raceHeight(c) + 6, vz: 30, lat: raceLaneLatAt(T, c.lane, sPrev) + c.tilt * RACE.leanLat, z: 0 };
-        c.air.z = raceTrackZ(T, sPrev) + c.air.h; c.jump = -1;
+        c.air.z = raceTrackZ(T, sPrev) + c.air.h; c.jump = -1; c.hop = null; c.vault = null;
         r.events.push({ type: 'glide', who: c.id, you });
       }
       if (sect.kind === 'four' && c.forkFrom !== undefined) {   // a fork behind you: you're on the branch your lean picked
@@ -3276,16 +3377,47 @@ function raceStep(r, input, dt) {
       while (c.next < items.length && items[c.next].s <= c.s) {
         const it = items[c.next++];
         if (c.fin !== null || (it.kind === 'coin' && raceGone(r, it))) continue;
-        if (it.kind === 'coin' && Math.abs(h + 10 - (it.h ?? 10)) < 14) raceCoin(r, c, it);
+        if (it.kind === 'box') {                         // a power box: yours if your hands are free
+          if (!c.power && !raceGone(r, it)) { r.taken.set(it.id, r.time); c.power = racePowerRoll(r, c); c.powerAt = r.time; r.events.push({ type: 'power', who: c.id, you, kind: c.power }); }
+        }
+        else if (it.kind === 'coin' && Math.abs(h + 10 - (it.h ?? 10)) < 14) raceCoin(r, c, it);
         else if (it.kind === 'block' && h < 12) raceBump(r, c, { kind: 'block' });
-        else if (it.kind === 'beam' && lat * it.side > -3.5 && h < 30) raceBump(r, c, { kind: 'beam' });
+        else if (it.kind === 'beam' && !(c.hop && c.jump >= 0) && lat * it.side > -3.5 && h < 30) raceBump(r, c, { kind: 'beam' });   // (jumping sideways off the track clears a bar)
+      }
+      for (let i = r.crates.length - 1; i >= 0; i--) {   // a crate on your track: bumped unless you jump it
+        const k = r.crates[i];
+        if (k.s > sPrev && k.s <= c.s && h < 12 && racePhys(T, k.lane, k.s) === racePhys(T, c.lane, k.s) && !(k.from === c.id && r.time - k.born < 1)) {
+          r.crates.splice(i, 1); raceBump(r, c, { kind: 'crate', by: k.from });
+          r.events.push({ type: 'crateHit', who: k.from, victim: c.id, you: !r.racers[k.from].ai, youVictim: !c.ai });
+        }
       }
     }
     if (c.fin === null && c.s >= T.finish) { c.fin = r.time; r.order.push(c.id); r.events.push({ type: 'finish', who: c.id, place: r.order.length, you }); }
   }
-  // the same track: you can't drive through the coaster ahead (unless you jump it)
+  // rockets: fly at their target and hit it unless it's jumping (then they fly over and are gone); crates crumble after a while
+  const P = RACE.power;
+  r.crates = r.crates.filter(k => r.time - k.born < P.crate.life);
+  for (let i = r.rockets.length - 1; i >= 0; i--) {
+    const rk = r.rockets[i]; rk.t += dt;
+    let tg = rk.to >= 0 ? r.racers[rk.to] : null;
+    if (tg && (tg.fin !== null || tg.fall > 0)) { rk.to = -1; tg = null; }
+    if (tg) { rk.v = Math.max(P.rocket.v, tg.v + 300); rk.lat += clamp(raceLat(T, tg) - rk.lat, -300 * dt, 300 * dt); }
+    rk.s += rk.v * dt;
+    if (tg && rk.s >= tg.s - 3) {
+      r.rockets.splice(i, 1);
+      if (!tg.air && raceHeight(tg) > 12) { r.events.push({ type: 'dodge', who: rk.from, victim: tg.id, you: rk.from === RACE.you, youVictim: !tg.ai }); continue; }
+      const lost = Math.floor(tg.coins * P.rocket.lose);
+      tg.coins -= lost; tg.points = Math.max(0, tg.points - lost * RACE.coin); tg.bump = RACE.bump.t;
+      if (!tg.air) tg.v *= 0.4;
+      r.events.push({ type: 'rocket', who: rk.from, victim: tg.id, lost, you: rk.from === RACE.you, youVictim: !tg.ai });
+      continue;
+    }
+    if (rk.t > P.rocket.life) r.rockets.splice(i, 1);
+  }
+  // the same track: you can't drive through the coaster ahead (unless you jump over it or across)
+  const leaping = c => raceHeight(c) > 12 || (c.jump >= 0 && (c.vault !== null || c.hop));
   for (const c of r.racers) for (const o of r.racers) {
-    if (o === c || c.air || o.air || c.fall > 0 || o.fall > 0 || c.fin !== null || raceHeight(c) > 12) continue;
+    if (o === c || c.air || o.air || c.fall > 0 || o.fall > 0 || c.fin !== null || leaping(c) || leaping(o)) continue;
     if (racePhys(T, o.lane, o.s) !== racePhys(T, c.lane, c.s)) continue;
     const d = o.s - c.s;
     if (d > 0 && d < RACE.follow) { c.s = o.s - RACE.follow; c.v = Math.min(c.v, o.v); }
@@ -3532,7 +3664,7 @@ viewBtn.addEventListener('click', e => { toggleView(); viewBtn.blur(); });
 const runBrakeBtn = $('run-brake');
 runBrakeBtn.addEventListener('pointerdown', e => {
   e.preventDefault();
-  if (mode === 'run') runPress.brake = true;
+  if (mode === 'run' || mode === 'race') runPress.brake = true;           // Race: Use (fire your power)
   else if (mode === 'mad') { touch.brake = true; try { runBrakeBtn.setPointerCapture(e.pointerId); } catch (_) {} }   // Madness: hold to brake, then reverse
 });
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) runBrakeBtn.addEventListener(ev, () => { if (mode === 'mad') touch.brake = false; });
@@ -3570,6 +3702,11 @@ function syncPad() {
   const label = mode === 'mad' ? (mad && !mad.p.on ? 'Dive' : 'Jump') : mode === 'race' ? (race && race.racers[RACE.you].air ? 'Dive' : 'Jump') : mode === 'run' ? (run && run.p.powers.fairy > 0 ? (run.p.flying ? 'Land' : 'Fly') : 'Jump') : 'Brake';
   if (brakeBtn.textContent !== label) brakeBtn.textContent = label;
   if (mode !== 'maze' && !runPress.jump && (mode === 'mad' || mode === 'race' ? !touch.jump : !touch.brake)) brakeBtn.classList.remove('on');
+  if (mode === 'race' && race) {
+    const pw = race.racers[RACE.you].power, t = pw ? RACE_POWER[pw][0] + ' ' + RACE_POWER[pw][1] : 'Use';
+    if (runBrakeBtn.textContent !== t) runBrakeBtn.textContent = t;
+    runBrakeBtn.classList.toggle('cool', !pw); runBrakeBtn.classList.remove('on');
+  }
   if (mode === 'mad') {
     const t = 'Brake';
     if (runBrakeBtn.textContent !== t) runBrakeBtn.textContent = t;
@@ -5280,7 +5417,9 @@ const GUIDE = {
     'Side coins sit between tracks 1-2 and 3-4: lean in to take them. Two side by side? The first one in holds the spot a second, then gets shoved.',
     'Cliffs: the tracks end and everyone glides across. Steer into the blue updrafts to stay up (too low = you fall and lose time), grab coins in the air.',
     'Fall and you lose half your coins. Two tracks continue after a cliff, then fork into four (lean picks). Hold Jump to dive (it swoops you forward): dive onto a coaster to smash it and take 30% of its coins.',
-    'Stuck behind a coaster? Jump over it. A track\'s coins come back a second after they\'re taken. 7 maps, one per zone; your best place and time are kept.']],
+    'Stuck behind a coaster? Jump over it if you\'re faster (more coins, turbo, or it got bumped). Lean and jump at once to jump sideways onto the next track.',
+    'Power boxes (gifts on every track): 🚀 Rocket flies at the coaster ahead (it can jump it), 📦 Crate lands on the track in front of it (or behind you if you lead), ⚡ Turbo. Fire with ↓ / Use. Further back, better powers.',
+    'A track\'s coins come back a second after they\'re taken. 7 maps, one per zone; your best place and time are kept.']],
   controls: ['Controls', [
     'Phone: the buttons at the bottom (Lean ◀ ▶, Brake, Jump). In Settings, Steering: Tilt phone lets you turn the phone like a wheel to lean.',
     'Keyboard: ← → lean, ↑ / Space jump, ↓ brake, V seat view, R restart, T main menu, M full map (maze), Enter starts.',
@@ -7543,7 +7682,8 @@ function adaptResolution(now) {
 }
 
 /* ----- Race (browser side): the course, the coasters, camera, HUD and screens ----- */
-const RACE_VERSION = 'Race test 5 (no diving over a gap or while still holding Jump from the cliff; updraft pointer)';
+const RACE_VERSION = 'Race test 6 (jump over a slower coaster, jump sideways to the next track; power boxes: rocket, crate, turbo)';
+const RACE_POWER = { rocket: ['🚀', 'Rocket'], crate: ['📦', 'Crate'], turbo: ['⚡', 'Turbo'] };
 const RACE_NAME = { plains: 'Plains', cave: 'Cave', sea: 'Sea', volcano: 'Volcano', mountains: 'Mountains', city: 'Sky City', space: 'Space' };
 let race = null, raceWorld = null, raceMap = 1;
 let raceSave = { best: {}, place: {} };                 // best time and best place per map
@@ -7580,8 +7720,12 @@ function buildRaceWorld() {
     col.renderOrder = 3; g.add(col);
   }
   // coins (one instanced mesh, taken ones hidden) and blocks, in each lane's own frame
-  const coins = [], blocks = [];
-  T.lanes.forEach(ln => { for (const it of ln.items) (it.kind === 'coin' ? coins : blocks).push({ it, p: pointAt(ln.edge, it.s) }); });
+  const coins = [], blocks = [], boxes = [];
+  T.lanes.forEach(ln => { for (const it of ln.items) (it.kind === 'coin' ? coins : it.kind === 'box' ? boxes : blocks).push({ it, p: pointAt(ln.edge, it.s) }); });
+  for (const b of boxes) {                                       // power boxes: big spinning gifts (gone for a second once taken)
+    b.m = new THREE.Mesh(G.gift, MAT.car); b.m.scale.setScalar(1.6); b.m.castShadow = true; g.add(b.m);
+    const fr = frameAt(b.p); b.m.position.set(b.p.x, b.p.z, b.p.y).addScaledVector(fr.up, 14);
+  }
   for (const gp of T.gapList) for (const it of gp.air) { const q = pointAt(T.centre, it.s); coins.push({ it, p: { ...q, x: q.x - q.ty * it.lat, y: q.y + q.tx * it.lat, z: it.z - 10, ux: 0, uy: 0, uz: 1 } }); }   // coins in the air over a gap
   for (const gp of T.gaps) {                                    // side coins, halfway between the two tracks
     const lat = (raceLaneLat(gp.a) + raceLaneLat(gp.b)) / 2;
@@ -7632,7 +7776,10 @@ function buildRaceWorld() {
   }
   const myWing = raceWing(profile.color); runWorld.player.g.add(myWing);
   runWorld.group.add(g);
-  raceWorld = { g, map: race.map, coins, coinM, cars, trees, pops: [], myWing };
+  // thrown crates and rockets (made as needed)
+  const rocketGeo = mergeParts([paint(new THREE.CylinderGeometry(2.2, 2.2, 14, 10).rotateZ(Math.PI / 2), 0xd8302f), paint(new THREE.ConeGeometry(2.2, 6, 10).rotateZ(-Math.PI / 2).translate(10, 0, 0), 0xf4f1ea),
+    paint(new THREE.ConeGeometry(2.6, 7, 8).rotateZ(Math.PI / 2).translate(-10, 0, 0), 0xffb52e)]);
+  raceWorld = { g, map: race.map, coins, coinM, cars, trees, pops: [], myWing, boxes, rocketGeo, crateMs: new Map(), rocketMs: new Map() };
 }
 // A glider wing over a coaster (shown while it glides): a delta in its colour and yellow
 function raceWing(color) {
@@ -7655,7 +7802,7 @@ function showRaceReady() {
   resetRace();
   state = 'ready';
   trackNameEl.textContent = 'Race';
-  showOverlay('Race', 'First to the finish wins. Coins make you faster; jump blocks, lean away from bars, lean in for side coins. Glide across the cliffs on the updrafts and dive on rivals. More in the Guide.',
+  showOverlay('Race', 'First to the finish wins. Coins make you faster; jump blocks, lean away from bars, lean in for side coins. Glide across the cliffs on the updrafts and dive on rivals. Jump over or across rivals; power boxes give rockets, crates and turbo. More in the Guide.',
     [{ label: 'Start', run: startRace }, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. V switches view, T goes to the main menu.', custom: el => {
       const row = document.createElement('div');
       row.className = 'seg-row';
@@ -7681,7 +7828,9 @@ function resetRace() {
   }
   if (!raceWorld) buildRaceWorld();
   raceWorld.pops = [];
-  runPress.jump = false;
+  for (const m of [...raceWorld.crateMs.values(), ...raceWorld.rocketMs.values()]) raceWorld.g.remove(m);
+  raceWorld.crateMs.clear(); raceWorld.rocketMs.clear();
+  runPress.jump = runPress.brake = false;
   elapsed = 0; particles = []; cam.shake = 0;
   applyZoneEnv(0, true);
   cam.mode = 'follow';
@@ -7697,7 +7846,8 @@ function startRace() {
 function readRaceInput() {
   const l = keys.has('arrowleft') || keys.has('a') || touch.leanL, r = keys.has('arrowright') || keys.has('d') || touch.leanR, tl = tiltSteer();
   return { jump: runPress.jump, lean: (l ? -1 : 0) + (r ? 1 : 0) || (tl !== null ? tl : 0),
-           dive: keys.has('arrowup') || keys.has('w') || keys.has(' ') || touch.jump };   // held while gliding: dive
+           dive: keys.has('arrowup') || keys.has('w') || keys.has(' ') || touch.jump,   // held while gliding: dive
+           use: runPress.brake };                                                       // ↓ / S / Use button: fire your power
 }
 function raceSimStep(input, now) {
   if (state === 'countdown') {
@@ -7706,14 +7856,15 @@ function raceSimStep(input, now) {
     if (countSteps >= COUNTDOWN_STEPS) { state = 'running'; goUntil = now + 700; countEl.textContent = 'Go!'; SFX.play('go'); }
     else countEl.textContent = String(Math.ceil(3 - countSteps * STEP));
   }
-  if (state !== 'running' && state !== 'won') { runPress.jump = false; return; }
+  if (state !== 'running' && state !== 'won') { runPress.jump = runPress.brake = false; return; }
   if (state === 'running') elapsed += STEP;
   raceStep(race, state === 'running' ? input : { jump: false, lean: 0, dive: false }, STEP);
-  runPress.jump = false;
+  runPress.jump = runPress.brake = false;
+  const pop = (text, ms, good) => raceWorld.pops.push({ text, until: now + ms, good }), nm = id => race.racers[id].name;
   for (const ev of race.events.splice(0)) {
     if (ev.type === 'coin') SFX.play('coin');
     else if (ev.type === 'jump') SFX.play('jump');
-    else if (ev.type === 'bump' && ev.you) { SFX.play('smash'); cam.shake = Math.max(cam.shake, 0.5); raceWorld.pops.push({ text: ev.lost ? `BUMP! −${ev.lost} coins` : 'BUMP!', until: now + 1400 }); }
+    else if (ev.type === 'bump' && ev.you) { SFX.play('smash'); cam.shake = Math.max(cam.shake, 0.5); raceWorld.pops.push({ text: (ev.kind === 'crate' ? 'CRATE! ' : 'BUMP! ') + (ev.lost ? `−${ev.lost} coins` : ''), until: now + 1400 }); }
     else if (ev.type === 'glide' && ev.you) SFX.play('whoosh');
     else if (ev.type === 'land' && ev.you) SFX.play('land');
     else if (ev.type === 'fall' && ev.you) { SFX.play('whistle'); raceWorld.pops.push({ text: `TOO LOW! −${ev.lost} coins, carried across…`, until: now + 2000 }); }
@@ -7723,6 +7874,18 @@ function raceSimStep(input, now) {
     else if (ev.type === 'stomp' && ev.youVictim) { SFX.play('crash'); cam.shake = Math.max(cam.shake, 0.9); raceWorld.pops.push({ text: `${race.racers[ev.who].name} DIVED ON YOU! −${ev.got} coins`, until: now + 1800 }); }
     else if (ev.type === 'shove' && ev.you) { SFX.play('clang'); raceWorld.pops.push({ text: `SHOVE! The coins are yours`, until: now + 1000, good: true }); }
     else if (ev.type === 'shove' && ev.youVictim) { SFX.play('clang'); cam.shake = Math.max(cam.shake, 0.3); raceWorld.pops.push({ text: `${race.racers[ev.who].name} SHOVED YOU`, until: now + 1000 }); }
+    else if (ev.type === 'vault' && ev.you) { SFX.play('whoosh'); pop(`OVER ${nm(ev.victim)}!`, 900, true); }
+    else if (ev.type === 'vault' && ev.youVictim) pop(`${nm(ev.who)} JUMPED OVER YOU`, 900);
+    else if (ev.type === 'noVault' && ev.you) pop(`Too slow to jump over ${nm(ev.victim)}: lean + jump to switch track`, 1400);
+    else if (ev.type === 'hop' && ev.you) SFX.play('whoosh');
+    else if (ev.type === 'power' && ev.you) { SFX.play('gift'); pop(`${RACE_POWER[ev.kind][0]} ${RACE_POWER[ev.kind][1].toUpperCase()}! ${coarse ? 'Tap it' : '↓'} to ${ev.kind === 'turbo' ? 'boost' : 'fire'}`, 1400, true); }
+    else if (ev.type === 'use' && ev.you) { SFX.play(ev.kind === 'rocket' ? 'shot' : ev.kind === 'turbo' ? 'speedup' : 'pop'); if (ev.kind === 'turbo') pop('TURBO!', 900, true); }
+    else if (ev.type === 'use' && ev.youVictim && ev.kind === 'rocket') { SFX.play('warnDrop'); }
+    else if (ev.type === 'rocket' && ev.you) { SFX.play('boom'); pop(`ROCKET HIT ${nm(ev.victim)}!${ev.lost ? ` −${ev.lost} coins` : ''}`, 1400, true); }
+    else if (ev.type === 'rocket' && ev.youVictim) { SFX.play('crash'); cam.shake = Math.max(cam.shake, 0.8); pop(`${nm(ev.who)}'S ROCKET HIT YOU${ev.lost ? `! −${ev.lost} coins` : ''}`, 1600); }
+    else if (ev.type === 'dodge' && ev.youVictim) { SFX.play('whoosh'); pop('DODGED THE ROCKET!', 1000, true); }
+    else if (ev.type === 'dodge' && ev.you) pop(`${nm(ev.victim)} jumped your rocket`, 1000);
+    else if (ev.type === 'crateHit' && ev.you && !ev.youVictim) pop(`YOUR CRATE GOT ${nm(ev.victim)}!`, 1300, true);
     else if (ev.type === 'finish' && ev.you) { state = 'won'; crashTime = now; countEl.textContent = ''; SFX.play('finish'); race.place = ev.place; }
   }
 }
@@ -7788,6 +7951,27 @@ function syncRaceScene() {
     o.updateMatrix(); raceWorld.coinM.setMatrixAt(i, o.matrix);
   });
   raceWorld.coinM.instanceMatrix.needsUpdate = true;
+  for (const b of raceWorld.boxes) { b.m.visible = !raceGone(race, b.it); b.m.rotation.y = t * 1.6; }
+  // crates and rockets: a mesh each while they last
+  const T = race.T, seen = new Set();
+  for (const k of race.crates) {
+    let m = raceWorld.crateMs.get(k.id);
+    if (!m) { m = new THREE.Mesh(runGeometries().block, MAT.car); m.castShadow = true; raceWorld.g.add(m); raceWorld.crateMs.set(k.id, m); const p = raceAt(T, k.lane, k.s), fr = frameAt(p); m.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f, fr.up, fr.right)); m.position.set(p.x, p.z, p.y); m.userData.y = p.z; m.userData.born = t; }
+    m.position.y = m.userData.y + Math.max(0, 60 - (t - m.userData.born) * 240);   // drops in from above
+    seen.add(m);
+  }
+  for (const [id, m] of raceWorld.crateMs) if (!seen.has(m)) { raceWorld.g.remove(m); raceWorld.crateMs.delete(id); }
+  seen.clear();
+  for (const rk of race.rockets) {
+    let m = raceWorld.rocketMs.get(rk.id);
+    if (!m) { m = new THREE.Mesh(raceWorld.rocketGeo, MAT.car); raceWorld.g.add(m); raceWorld.rocketMs.set(rk.id, m); }
+    const q = pointAt(T.centre, clamp(rk.s, 0, T.L)), fr = frameAt(q), tg = rk.to >= 0 ? race.racers[rk.to] : null;
+    m.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f, fr.up, fr.right));
+    m.position.set(q.x - q.ty * rk.lat, tg && tg.air ? tg.air.z + 6 : q.z + 10, q.y + q.tx * rk.lat);
+    if (Math.random() < 0.6) particles.push({ x: m.position.x, y: m.position.z, h: m.position.y, vx: (Math.random() - 0.5) * 20, vy: (Math.random() - 0.5) * 20, vh: 10, life: 0.4, max: 0.4, c: Math.random() < 0.5 ? '#ffb52e' : '#888' });
+    seen.add(m);
+  }
+  for (const [id, m] of raceWorld.rocketMs) if (!seen.has(m)) { raceWorld.g.remove(m); raceWorld.rocketMs.delete(id); }
 }
 function drawRaceHud() {
   const order = raceOrder(race), me = race.racers[RACE.you], place = order.indexOf(me) + 1, now = performance.now();
@@ -7802,6 +7986,13 @@ function drawRaceHud() {
   ctx.fillText(`of ${race.racers.length}`, x + 18 + pw, y + 40);
   ctx.fillStyle = C.text || '#20263A';
   ctx.fillText(`🪙 ${me.coins}   ⚡ ×${raceMult(me.points).toFixed(1)}`, x + 12, y + 58);
+  // your power (or turbo running)
+  if (me.power || me.turbo > 0) {
+    const py = y + 74, txt = me.power ? `${RACE_POWER[me.power][0]} ${RACE_POWER[me.power][1]}${coarse ? '' : me.power === 'turbo' ? ': ↓ to boost' : ': ↓ to fire'}` : `⚡ Turbo ${me.turbo.toFixed(1)} s`;
+    ctx.font = '700 15px Fredoka, system-ui, sans-serif'; const tw = ctx.measureText(txt).width + 24;
+    roundRect(x, py, tw, 30, 15); ctx.fillStyle = me.power ? '#ffd23f' : '#5be36b'; ctx.fill();
+    ctx.fillStyle = '#2a1f00'; ctx.textAlign = 'left'; ctx.fillText(txt, x + 12, py + 20);
+  }
   // the course as a bar: start → finish, a dot per coaster in its colour
   const bw = Math.min(W - 230, 420), bx = Math.max(200, (W - bw) / 2), by = 70;
   roundRect(bx, by - 4, bw, 8, 4); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fill();
@@ -7823,7 +8014,13 @@ function drawRaceHud() {
     const v = Math.max(me.v, 1), next = race.T.lanes[me.lane].items.slice(me.next).find(i => i.kind !== 'coin'), sect = raceSect(race.T, me.s);
     const cliff = race.T.gapList.find(g => g.s0 > me.s && (g.s0 - me.s) / v < 2.5);
     const gi = race.T.gaps.findIndex(g => g.a === me.lane || g.b === me.lane), row = gi >= 0 && race.T.gaps[gi].items.find(it => !raceGone(race, it) && it.s > me.s && (it.s - me.s) / v < 1.2);
+    const rk = race.rockets.find(k => k.to === me.id && (me.s - k.s) / Math.max(1, k.v - me.v) < 1.5);
+    const crate = race.crates.find(k => k.s > me.s && racePhys(race.T, k.lane, k.s) === racePhys(race.T, me.lane, k.s) && (k.s - me.s) / v < 1.0);
+    const stuck = !me.air && raceAheadOf(race, me, RACE.follow + 25);
     if (me.fall > 0) hint = ['Fell! Carried across the gap…', '#ff5a4f', '#ffffff'];
+    else if (rk && !me.air) hint = [(me.s - rk.s) / Math.max(1, rk.v - me.v) < 0.45 ? 'ROCKET! JUMP NOW ▲' : 'ROCKET COMING! get ready to jump', '#ff3b30', '#ffffff'];
+    else if (crate) hint = ['JUMP ▲  crate ahead', '#ffd23f', '#2a1f00'];
+    else if (stuck && !(next && (next.s - me.s) / v < 1.0)) hint = raceWant(me) > stuck.v + 1 ? [`JUMP ▲ over ${stuck.name}`, '#5be36b', '#0b2a10'] : [coarse ? `Stuck: Lean + Jump to switch track` : `Stuck: ← or → + Jump to switch track`, '#bfe8ff', '#0b3a66'];
     else if (me.air && sect.kind === 'gap') {                // point the way to the next updraft
       const d = sect.g.drafts.find(d => d.s1 > me.s + 20), dl = d ? d.lat - me.air.lat : 0;
       hint = [!d ? 'Glide on: keep your height' : Math.abs(dl) < RACE.glide.draftR * 0.7 ? 'Updraft ahead: stay on this line ▲' : dl < 0 ? '◀◀ Updraft this way (lean left)' : 'Updraft this way (lean right) ▶▶', '#2f9cf5', '#ffffff'];
