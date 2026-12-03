@@ -4238,9 +4238,12 @@ const SFX = (() => {
   };
   let last = {};
   return {
-    unlock: () => { if (on) ctx(); },
+    unlock: () => { if (on || MUSIC.on) { ctx(); MUSIC.start(); } },
     get on() { return on; },
-    set(v) { on = v; try { localStorage.setItem('rollercoasterracer.sound', v ? 'on' : 'off'); } catch (_) {} if (v) ctx(); else if (ac) ac.suspend(); },
+    set(v) { on = v; try { localStorage.setItem('rollercoasterracer.sound', v ? 'on' : 'off'); } catch (_) {} if (v || MUSIC.on) ctx(); else if (ac) ac.suspend(); },
+    audio: () => (ctx() ? { ac, out, noise } : null),        // the shared audio context, for the music
+    suspend: () => { if (ac) ac.suspend(); },
+    resume: () => { if (ac && (on || MUSIC.on)) ac.resume(); },
     play(name, pan = 0) {     // pan: -1 left … 1 right
       if (!on || !ctx() || ac.state !== 'running') return;
       const now = ac.currentTime;
@@ -4254,6 +4257,105 @@ const SFX = (() => {
   };
 })();
 for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, () => SFX.unlock(), { capture: true, passive: true });
+/* ----- Music: generated as it plays (Web Audio, no files, so no copyright and the game stays one file). Each area has
+   its own theme: a scale, a tempo, a chord loop and a tune made from a seed (so the same area always plays the same
+   piece), and its own instruments; arenas and boss fights add drums. MUSIC.want(theme, intensity) picks what plays;
+   themes cross-fade. ----- */
+const MUSIC = (() => {
+  let on = true, cur = null, next = null, level = 0, wantLevel = 0, gain = null, delay = null, timer = null, t0 = 0, step = 0, A = null, fade = 1;
+  try { on = localStorage.getItem('rollercoasterracer.music') !== 'off'; } catch (_) {}
+  const S = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], dorian: [0, 2, 3, 5, 7, 9, 10], phrygian: [0, 1, 3, 5, 7, 8, 10],
+              lydian: [0, 2, 4, 6, 7, 9, 11], penta: [0, 2, 4, 7, 9], mixo: [0, 2, 4, 5, 7, 9, 10] };
+  // bpm, key (midi root), scale, chords (scale degrees), lead / bass / pad waves, drums (0 none … 3 driving), echo, lead octave
+  const THEMES = {
+    menu:      { bpm: 92,  root: 60, scale: 'major',    prog: [0, 5, 3, 4], lead: 'triangle', bass: 'sine',     pad: 'sine',     drums: 1, echo: 0.25, oct: 1 },
+    maze:      { bpm: 100, root: 62, scale: 'dorian',   prog: [0, 3, 0, 4], lead: 'triangle', bass: 'triangle', pad: 'sine',     drums: 1, echo: 0.2,  oct: 1 },
+    plains:    { bpm: 124, root: 67, scale: 'major',    prog: [0, 4, 5, 3], lead: 'square',   bass: 'triangle', pad: 'triangle', drums: 2, echo: 0.15, oct: 1 },
+    cave:      { bpm: 92,  root: 57, scale: 'minor',    prog: [0, 5, 3, 4], lead: 'triangle', bass: 'sine',     pad: 'sawtooth', drums: 1, echo: 0.5,  oct: 1 },
+    sea:       { bpm: 108, root: 65, scale: 'dorian',   prog: [0, 3, 6, 4], lead: 'sine',     bass: 'triangle', pad: 'triangle', drums: 1, echo: 0.35, oct: 1 },
+    volcano:   { bpm: 138, root: 52, scale: 'phrygian', prog: [0, 1, 0, 6], lead: 'sawtooth', bass: 'sawtooth', pad: 'sawtooth', drums: 3, echo: 0.15, oct: 1 },
+    mountains: { bpm: 112, root: 62, scale: 'lydian',   prog: [0, 1, 4, 0], lead: 'triangle', bass: 'triangle', pad: 'sine',     drums: 2, echo: 0.3,  oct: 1 },
+    city:      { bpm: 120, root: 57, scale: 'minor',    prog: [0, 5, 2, 6], lead: 'sawtooth', bass: 'square',   pad: 'sawtooth', drums: 3, echo: 0.25, oct: 1 },
+    space:     { bpm: 84,  root: 55, scale: 'lydian',   prog: [0, 4, 1, 5], lead: 'sine',     bass: 'sine',     pad: 'sine',     drums: 1, echo: 0.55, oct: 2 },
+  };
+  const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+  // the piece for a theme: 4 bars of 16 steps; a 2-bar tune (the second half a variation), bass and chord notes
+  function compose(name) {
+    const th = THEMES[name], r = mulberry32([...name].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) >>> 0), sc = S[th.scale];
+    const deg = d => th.root + Math.floor(d / sc.length) * 12 + sc[((d % sc.length) + sc.length) % sc.length];
+    const rhythm = Array.from({ length: 16 }, (_, i) => i % 4 === 0 ? r() < 0.85 : i % 2 === 0 ? r() < 0.45 : r() < 0.18);
+    const tune = [];
+    let d = 2 + Math.floor(r() * 3);
+    for (let bar = 0; bar < 4; bar++) for (let i = 0; i < 16; i++) {
+      if (!rhythm[i] || (bar === 3 && i > 10)) { tune.push(null); continue; }
+      const chord = th.prog[bar];
+      if (i % 4 === 0) d = chord + [0, 2, 4][Math.floor(r() * 3)] + 7;        // on the beat: a note of the chord
+      else d += [-2, -1, -1, 1, 1, 2][Math.floor(r() * 6)];                   // between: step along the scale
+      d = clamp(d, 4, 14);
+      tune.push(deg(d) + 12 * (th.oct - 1));
+    }
+    for (let i = 32; i < 64; i++) if (tune[i - 32] !== null && (i % 16) < 8) tune[i] = tune[i - 32];   // bars 3-4 echo the start of the tune
+    return { th, tune, bass: th.prog.map(c => deg(c) - 24), chords: th.prog.map(c => [0, 2, 4].map(k => deg(c + k) - 12)) };
+  }
+  function voice(t, f, dur, type, vol, cut, attack = 0.01, toEcho = 0) {
+    const o = A.ac.createOscillator(), g = A.ac.createGain(), fl = A.ac.createBiquadFilter();
+    o.type = type; o.frequency.value = f; fl.type = 'lowpass'; fl.frequency.value = cut;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(fl); fl.connect(g); g.connect(gain); if (toEcho) { const e = A.ac.createGain(); e.gain.value = toEcho; g.connect(e); e.connect(delay); }
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  function drum(t, kind, vol) {
+    const ac = A.ac;
+    if (kind === 'kick') { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22); o.connect(g); g.connect(gain); o.start(t); o.stop(t + 0.25); return; }
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), dur = kind === 'hat' ? 0.04 : 0.14;
+    src.buffer = A.noise; f.type = kind === 'hat' ? 'highpass' : 'bandpass'; f.frequency.value = kind === 'hat' ? 8000 : 1800;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(gain); src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
+  }
+  function play(st, t, sp) {                              // one 16th-note step of the piece
+    const { th, tune, bass, chords } = cur, bar = Math.floor(st / 16) % 4, i = st % 16, lv = Math.max(level, 0);
+    const n = tune[st % 64];
+    if (n !== null) voice(t, hz(n), sp * (th.lead === 'sine' ? 3 : 1.8), th.lead, th.lead === 'sawtooth' || th.lead === 'square' ? 0.045 : 0.07, th.lead === 'sine' ? 3000 : 2400, 0.01, th.echo);
+    if (i % (th.drums >= 3 ? 2 : 4) === 0) voice(t, hz(bass[bar] + (th.drums >= 3 && i % 4 === 2 ? 12 : 0)), sp * 1.8, th.bass, 0.11, 600);
+    if (i === 0) for (const c of chords[bar]) voice(t, hz(c), sp * 16, th.pad, th.pad === 'sawtooth' ? 0.018 : 0.03, 900, sp * 4, th.echo * 0.5);
+    const dr = th.drums + lv;                              // arenas and bosses: more drums
+    if (dr >= 1 && i % 8 === 0) drum(t, 'kick', 0.32);
+    if (dr >= 2 && i % 8 === 4) drum(t, 'snare', 0.11);
+    if (dr >= 2 && i % 2 === 0) drum(t, 'hat', dr >= 3 ? 0.05 : 0.03);
+    if (dr >= 3 && i % 4 === 2) drum(t, 'kick', 0.2);
+    if (dr >= 4 && i % 2 === 1) drum(t, 'hat', 0.035);
+  }
+  function tick() {
+    if (!A || A.ac.state !== 'running') return;
+    const now = A.ac.currentTime;
+    // cross-fade to a new theme, ease to a new intensity
+    if (next !== null && (cur === null || next !== cur.name)) { fade = Math.max(0, fade - 0.05); if (fade <= 0 || cur === null) { cur = next ? Object.assign(compose(next), { name: next }) : null; if (cur) { t0 = now + 0.1; step = 0; } } }
+    else fade = Math.min(1, fade + 0.04);
+    level = wantLevel;
+    gain.gain.setTargetAtTime((on ? 0.55 : 0) * fade, now, 0.1);
+    if (!cur) return;
+    const sp = 60 / cur.th.bpm / 4 * (level >= 2 ? 0.94 : 1);
+    if (t0 + step * sp < now) { t0 = now + 0.05; step = 0; }
+    while (t0 + step * sp < now + 0.25) { play(step, t0 + step * sp, sp); step++; }
+  }
+  return {
+    get on() { return on; },
+    set(v) { on = v; try { localStorage.setItem('rollercoasterracer.music', v ? 'on' : 'off'); } catch (_) {} if (v) MUSIC.start(); else if (!SFX.on) SFX.suspend(); },
+    start() {
+      if (!on || timer) return;
+      A = SFX.audio(); if (!A) return;
+      gain = A.ac.createGain(); gain.gain.value = 0; gain.connect(A.out);
+      delay = A.ac.createDelay(1); delay.delayTime.value = 0.32; const fb = A.ac.createGain(); fb.gain.value = 0.35; const dl = A.ac.createBiquadFilter(); dl.type = 'lowpass'; dl.frequency.value = 2200;
+      delay.connect(dl); dl.connect(fb); fb.connect(delay); dl.connect(gain);
+      timer = setInterval(tick, 60);
+    },
+    want(name, intensity = 0) { next = THEMES[name] ? name : null; wantLevel = intensity; },
+    get playing() { return cur ? cur.name : null; },
+    THEMES,
+  };
+})();
+document.addEventListener('visibilitychange', () => { if (document.hidden) SFX.suspend(); else SFX.resume(); });   // quiet in the background (the app too)
+
 
 /* ----- Input -----
    The throttle is always on; hold ↓ (or Brake) to slow down.
@@ -6205,6 +6307,7 @@ function showSettings() {
         applySky();
       }),
       seg('Sound', [[true, 'On'], [false, 'Off']], SFX.on, v => { SFX.set(v); if (v) SFX.play('coin'); }),
+      seg('Music', [[true, 'On'], [false, 'Off']], MUSIC.on, v => MUSIC.set(v)),
       seg('Camera', [['chase', 'Chase'], ['seat', 'Seat']], cam.view, v => { if (v !== cam.view) toggleView(); }),
       seg('Steering', [['buttons', 'Buttons'], ['tilt', 'Tilt phone']], steerMode, v => setSteerMode(v)),
       ...(coarse ? [seg('Hunt aim', [['on', 'Drag + tilt phone'], ['off', 'Drag']], gyroAim ? 'on' : 'off', v => setGyroAim(v))] : []));
@@ -9253,7 +9356,17 @@ function drawBlastHud() {
   }
 }
 
+// which music to play: the menus' theme, or the area's theme (more drums in arenas, Monster Hunt and boss fights)
+function musicTheme() {
+  if (['title', 'settings', 'garage', 'menu', 'building'].includes(state)) return ['menu', 0];
+  if (mode === 'blast' && blast) { const k = BLAST.plan[blast.stage]; return [blast.zone, k === 'boss' ? 2 : k === 'arena' ? 1 : 0]; }
+  if (mode === 'race' && race) return [race.zone, 0];
+  if (mode === 'mad' && mad) return [mad.zone, 0];
+  if (mode === 'run' && run) return [run.p.piece.zone, run.hunt ? (run.hunt.boss ? 2 : 1) : 0];
+  return ['maze', 0];
+}
 function loop(now) {
+  MUSIC.want(...musicTheme());
   const frame = Math.min(0.1, (now - last) / 1000);
   last = now;
   acc += frame;
