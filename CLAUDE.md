@@ -1,4 +1,4 @@
-# Roller Coaster Racer
+# Crazy Coasters
 
 A roller-coaster racing maze game. The player rides a pod through a maze of one-way
 looping tracks and must find a route from the start to the finish. It runs in a web

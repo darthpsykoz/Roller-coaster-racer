@@ -1,6 +1,6 @@
-# Roller Coaster Racer for Android
+# Crazy Coasters for Android
 
-The Roller Coaster Racer maze game as an Android app. The whole game is a single
+The Crazy Coasters maze game as an Android app. The whole game is a single
 web page bundled inside the app (`app/src/main/assets/index.html`, with three.js
 built in), shown full screen in a WebView. It runs fully offline and keeps best
 times on the device.
