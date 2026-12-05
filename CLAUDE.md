@@ -456,7 +456,7 @@ wrapper that shows that file offline.
   segment (`adv.pending`).
   **Bosses** (test 5, the user's design; `BLAST.boss`, `BLAST.bossMoves` (each area's names for its attacks),
   `blastBossStep`, `blastBossOpen`): the zone's Monster Hunt boss model on a loop of 3 tracks (`blastArena`, R 380),
-  health `hp` 200 × `zoneHp` (tankier than before), **monsters keep coming** (`harass`, flagged `noXp`: no experience,
+  health `hp` 240 × `zoneHp` (tankier than before), **monsters keep coming** (`harass`, flagged `noXp`: no experience,
   no coins), beating it gives `coins` 100. **Plains to mountains** (`zi < rangedFrom` 5): it stands in the middle;
   **only the dog on the innermost track can hit it** (`b.inner`; the dog shoots an open boss first); every `every`
   2.5-3.3 s (30% sooner under 40% health; a quick follow-up now and then, `combo`) a telegraphed attack (`b.atk`, a
@@ -505,15 +505,28 @@ wrapper that shows that file offline.
   ≈ 3× base speed at level 40, 3.45× at 50; the user's design, to make the mechanics harder as you go). **Each ride is
   laid out for the speed you start it at** (`blastRun(..., m)`, m = `advSpeed(level + 1)`): its length, stretches,
   splits and obstacle spacing scale with m, so a ride still lasts about a minute and obstacles come the same seconds
-  apart; what you can see ahead shrinks. A level up also pauses for **3 cards** (tier silver 64% / gold 28% / diamond 8% sets the value). **Augments** (`BLAST_UP`): fire rate,
-  damage, twin guns, range, explosive shots, crits, Tough frame (max health), Monster plating, Soul shield (shield per
-  kill), Self repair (regen), Bumpers (crash damage), Spring wheels (jump), Double jump (`dbljump`: Jump again in mid-air,
-  `jBase`/`jumpH2`), Quick springs (jump cooldown), Quick brakes (brake cooldown), Stomp wave (`jumpshock`: landing hits
-  monsters near you), Brake blast (`brakeshock`), Fast learner (xp), Lucky dog (coins), Coin magnet. **At most
-  `slots` 10 different augments** (not upgradable; the special power takes one); each picked again = one more level, up
-  to the cap (`blastCap`: `cap.base` 3, +1 per Mastery, up to 6); `top` caps some totals (regen 2, plating 60%,
-  Bumpers 20). One **special power** per run (bubble shield, attack drone, shock nova, spinning blades, chain lightning;
-  `special` { id, lvl (strength), n (levels) }). Nothing left to grow: +25 coins instead of cards.
+  apart; what you can see ahead shrinks. A level up also pauses for **3 cards** (tier silver 64% / gold 28% / diamond 8% sets the value); each card shows
+  what you'll have **after** picking it (`blastCardAfter`, the total with your Power; augments add "(now: …)").
+  **Augments** (`BLAST_UP`): fire rate, damage, **Twin guns** (`multi`, test 6, the user's rule: vals 0.2 / 0.4 / 0.6;
+  strength Y = floor(Y) more targets at full damage and one more at Y − floor(Y) damage, `blastMultiText`, `blastFire`),
+  range, crits, Tough frame (max health), Monster plating, Soul shield (shield per kill), Self repair (regen), Bumpers
+  (crash damage), Spring wheels (jump), Double jump (`dbljump`: Jump again in mid-air, `jBase`/`jumpH2`), Quick springs
+  (jump cooldown), Quick brakes (brake cooldown), jump augments **that a jump across triggers too** (the user's call):
+  Stomp wave (`jumpshock`: landing hits monsters near you), Bounce back (`jumpheal`: landing mends), Pounce (`pounce`: a
+  jump fires a free volley), Sky shooter (`airdmg`: more damage in the air); brake ones: Brake blast (`brakeshock`),
+  Brake guard (`brakeguard`: braking gives shield); Fast learner (xp), Lucky dog (coins), Coin magnet. (Explosive
+  shots became the Bazooka.) **At most `slots` 10** (the weapon type and the summon take one each); each picked again
+  = one more level, up to the cap (`blastCap`: `cap.base` 3, +1 per Mastery, up to 6); `top` caps some totals (regen 2,
+  plating 60%, Bumpers 20). **Build-defining picks** (test 6, the user's design after Hades / League Arena; one of each
+  per run, `c.weapon` / `c.summon` = { id, lvl (strength: silver +1, gold +2, diamond +3), n (levels) }, cards
+  'wp:…' / 'sm:…' from level 2 / 3): a **weapon type** (`BLAST_WEAPON`, numbers in `blastSp`) replaces the dog's basic
+  gun: Shotgun (`pellets` extra 45% pellets a volley, range −20%), Bazooka (shots explode, `boomR` / `boomDmg`, 30%
+  slower), Sword (`swordR` 190 reach, `slashes` a second at up to 2 monsters, no projectiles; an open arena boss is
+  always in reach), Staff (chain lightning: `zap` × damage to the first, `jumps` more at −25% each, `fall`); a
+  **summon** (`BLAST_SUMMON`): Chakrams (`orbit`), Attack drone, Healing fairy (`fairyHeal` every `fairyCd` s), Guardian
+  bubble (`guardian`, was the bubble shield), Storm cloud (`storm`, was the shock nova). The maze's swarm fight uses the
+  same weapon and summon (`swarmStep`). Old saves: `advNorm` turns the special power into a summon (chain lightning
+  into the Staff) and Explosive shots into the Bazooka. Nothing left to grow: +25 coins instead of cards.
   **Shop** (`BLAST.shop`, after every cleared segment, `showAdvShop`; the user: an item's first upgrade costs 100, the
   second 200 and so on, `advPrice`): Gun (+25% base damage, max 8), Armour (+25 max health, max 8), Power (+15% to every
   augment, max 5), Mastery (augment level cap +1, max 3). No repairs (every segment ends with full health).
@@ -531,8 +544,8 @@ wrapper that shows that file offline.
   in time with probability `skill`, picks cards sensibly, shops (mends to 85%, then gun/armour, Mastery when augments are
   at the cap) and retries from checkpoints with fresh luck; it doesn't feel the shorter view at speed, so real players
   find the late areas harder than it does): runs end around level 42; Normal at skill 0.85 finishes ~3-4 in 4 runs with
-  0-5 tries an area (more later, mostly at the bosses); at 0.8 the plains or a later boss can be a wall; Hard at 0.92
-  finishes about 1 in 4, the rest get stuck in the mountains or Sky City. The maze is simulated
+  0-5 tries an area (at 0.85 most runs need few tries; at 0.8 about 5 in 6 finish, with more tries); Hard at 0.92
+  finishes about 1 in 3 (`hard` hp 1.45, dmg 1.35, more 1.3), the rest get stuck at bosses or the later rides. The maze is simulated
   roughly (the swarm for ~5 s a loop, a crash now and then).
   `node tools/test-adventure.js` must pass (every ride only close tracks (2-4), ~90 s, walls/blocks/bars/rockfalls in
   each, never underground, walls and bars with a free track beside; an area = maze, glide, hunt, boss; the dodges:
@@ -540,7 +553,7 @@ wrapper that shows that file offline.
   only from the inner track, the bite after 3 s (not if you move out), the sweep unless jumped, monsters with no
   experience, 100 coins, a ranged boss far out, 3 fuel cans ≥ 10 s, the powered glide, the bot beats the T-rex and the
   mothership; crash 50 → 30 with Bumpers; shield only vs monsters,
-  max 10; regen ≤ 2/s; no vampire; 10 slots, level cap 3, Mastery to 6; upgrades cost 100, 200, 300; 200-330 coins on
+  max 10; regen ≤ 2/s; no vampire; 10 slots, level cap 3, Mastery to 6; Twin guns' fractions; each weapon type; the summons (one of each per run, the fairy mends); jump augments on a jump across; Pounce; Brake guard; old saves converted; upgrades cost 100, 200, 300; 200-330 coins on
   an area's rides; full health after a segment; double jump, Stomp wave, Brake
   blast; hunt: aim-only gun, survive 60 s; Glide'n'dive arena: no gun, a car on the rails 50, a fast dive smashes, a slow one 50, all smashed = experience, the bot clears one; maze: the hand-over, 8 → 20 loops, its monsters give no experience and get worse; Normal finishes runs; doing nothing loses; determinism).
 
