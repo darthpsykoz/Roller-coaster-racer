@@ -7867,7 +7867,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_9', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_10', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
@@ -10035,7 +10035,7 @@ function showBlastOver() {
   if (b.done) return;
   b.done = true;
   if (!b.won) {
-    const cp = advSave.runs[advDiff()].cp;                   // back to the checkpoint (and that's now where Continue starts)
+    const run = advSave.runs[advDiff()], cp = (run && run.cp) || { zi: 0, seg: 0, ch: advNewChar() };   // back to the checkpoint (and that's now where Continue starts)
     adv = { seed: adv.seed, zi: cp.zi, seg: cp.seg, ch: advCopy(cp.ch), hard: advSave.hard }; adv.ch.hp = advMaxHp(adv.ch); advStore(false);
     showOverlay('Knocked out', `Out in ${advAt({ zi: b.zi, seg: b.seg })} after ${mmss(b.time)} (level ${b.level}, ${b.kills} kills). Back to your checkpoint (${advAt(cp)}) with full health.`,
       [{ label: 'Try again', run: startBlast }, { label: 'Adventure', run: showBlastReady }, { label: 'Main menu', run: showTitle }],

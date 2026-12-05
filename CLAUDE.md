@@ -693,6 +693,9 @@ wrapper that shows that file offline.
 - `.github/workflows/pages.yml`: publishes `index.html` to GitHub Pages
   (https://darthpsykoz.github.io/Roller-coaster-racer/) from main, plus a preview of every
   other branch at `/preview/<branch>/`; reruns after every APK build.
+- `app/debug.keystore`: a fixed debug signing key (committed on purpose, password `android`), so every test APK
+  installs over the last one and keeps its saves (GitHub used to make a new key per build, which forced an uninstall
+  that wiped all progress). Never replace it; the Google Play upload key stays in the repository secrets.
 - `README.md`: build and install instructions.
 - `tools/pick-fixed-seeds.js`: Node script that checks/picks the fixed 3D level seeds.
 - `tools/hunt-reaction.js [seconds]`: Monster Hunt balance report with a human-like player (decisions

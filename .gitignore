@@ -10,3 +10,6 @@ captures/
 *.aab
 *.jks
 *.keystore
+
+# the fixed debug key, so each test APK installs over the last one and keeps its saves
+!app/debug.keystore

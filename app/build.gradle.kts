@@ -20,6 +20,15 @@ android {
     // Release signing with the Google Play upload key. The GitHub build gets the key from
     // the repository secrets (see README); without them the release build stays unsigned.
     signingConfigs {
+        // A fixed debug key (committed; debug keys aren't secret): GitHub makes a new one on every
+        // machine, so each test APK had a different signature, couldn't install over the last one,
+        // and uninstalling it wiped every save. With this key, new builds update in place.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("upload") {
             val store = System.getenv("UPLOAD_STORE_FILE")
             if (store != null) {
