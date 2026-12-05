@@ -11,7 +11,7 @@ const S = require('./adventure-sim.js'), G = S.G;
 const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const X = new Function(src + 'return { blastPt, blastLaneLat, blastN, blastLy, blastSpawn, blastHurt, blastCards, blastPick, blastStage, blastKill, blastHeight, advPrice, advUp, BLAST_UP };')();
+const X = new Function(src + 'return { blastCarPos, blastCarTop, blastPt, blastLaneLat, blastN, blastLy, blastSpawn, blastHurt, blastCards, blastPick, blastStage, blastKill, blastHeight, advPrice, advUp, BLAST_UP };')();
 const { BLAST } = G, STEP = 1 / 120;
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) { fails++; process.exitCode = 1; } };
@@ -122,6 +122,38 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   ok(b.won && !b.dead, 'an elite arena: kill them all, ride into the updraft, segment cleared');
   const c = seg(0, 5); quiet(c); c.p.s = c.tracks[0].L - 1; G.blastStep(c, none, STEP); for (let k = 0; k < 600 && c.p.fly; k++) G.blastStep(c, none, STEP);
   X.blastKill(c, c.boss); ok(c.won, 'the boss: killing it clears the segment');
+}
+// ---- the special stages: each kind once or twice an area; hunt, Glide'n'dive arena, maze ----
+{
+  let ok1 = true; for (let sd = 1; sd < 60; sd++) for (let zi = 0; zi < 7; zi++) { const pl = G.advPlan(sd, zi).slice(0, 5); for (const k of BLAST.specials) { const n = pl.filter(x => x === k).length; if (n < 1 || n > 2) ok1 = false; } }
+  ok(ok1, 'every area has each special stage (elite arena, hunt, Glide\'n\'dive arena, maze) once or twice');
+  const into = (kind, zi = 0) => { const ch = G.advNewChar(); ch.level = 10; ch.hp = G.advMaxHp(ch); const b = G.newBlast(900 + zi, zi, ch, { seg: 1, kind }); quiet(b); b.p.s = b.tracks[0].L - 1; G.blastStep(b, none, STEP); for (let k = 0; k < 900 && b.p.fly; k++) G.blastStep(b, none, STEP); return b; };
+  // hunt: the dog's off (no shots without aiming), a minute to survive, then the way out
+  let b = into('hunt'); let shots = 0; for (let k = 0; k < 120 * 3; k++) { G.blastStep(b, none, STEP); shots += b.shots.length; }
+  const b2 = into('hunt'); let aimed = 0; for (let k = 0; k < 120 * 3; k++) { G.blastStep(b2, { ...none, aim: { x: 1, y: 0, z: 0 } }, STEP); aimed += b2.shots.filter(x => x.straight).length; }
+  ok(shots === 0 && aimed > 0, 'hunt: the dog is knocked off, the gun fires only along your aim');
+  b = into('hunt'); b.c.hp = 1e6; for (let k = 0; k < 120 * 70 && !b.won; k++) G.blastStep(b, bb => ({ ...G.blastBot(bb, 1) }), STEP);
+  ok(b.exitOpen && b.won, `hunt: survive ${BLAST.hunt.time} s and ride into the updraft (cleared after ${b.time.toFixed(0)} s)`);
+  // Glide'n'dive arena: no gun; a car on your track is a crash; a fast dive smashes it; too slow is a failed dive
+  b = into('glide'); let gs = 0; for (let k = 0; k < 120 * 2; k++) { G.blastStep(b, none, STEP); gs += b.shots.length; }
+  ok(gs === 0 && b.cars.length === BLAST.cars.n(0), `Glide'n'dive arena: ${b.cars.length} monster cars, the gun is off`);
+  b = into('glide'); const k0 = b.cars[0]; k0.s = b.p.s + 30; k0.lane = b.p.lane; k0.big = true; b.events.length = 0; for (let k = 0; k < 60; k++) G.blastStep(b, none, STEP);
+  ok(b.events.some(e => e.type === 'hurt' && e.why === 'car' && Math.round(e.d) === BLAST.env), 'running into a monster car costs 50');
+  const dive = vz => { const bb = into('glide'); const k = bb.cars[0], q = X.blastCarPos(bb, k); bb.p.glide = { x: q.x, y: q.y, z: q.z + X.blastCarTop(k) + 3, h: 0, vz, diveOk: true }; bb.events.length = 0; G.blastStep(bb, { ...none, dive: true }, STEP); return bb; };
+  const fast = dive(-200), slow = dive(-40);
+  ok(fast.cars.length === BLAST.cars.n(0) - 1 && !slow.events.some(e => e.type === 'carsmash') && slow.events.some(e => e.why === 'dive' && Math.round(e.d) === BLAST.env), 'a fast dive smashes a car; a slow one is a failed dive (50) and bounces');
+  b = into('glide'); const lv = b.level, xp0 = b.c.xp; b.cars.length = 0; G.blastStep(b, none, STEP);
+  ok(b.exitOpen && (b.level > lv || b.c.xp > xp0), 'smashing them all opens the way out and gives a fixed experience');
+  b = into('glide'); for (let k = 0; k < 120 * 240 && !b.won && !b.dead; k++) { if (b.choice) G.blastPick(b, 0); G.blastStep(b, G.blastBot(b, 1), STEP); }
+  ok(b.won, `the test bot clears a Glide'n'dive arena (${b.time.toFixed(0)} s)`);
+  // maze: the ride hands over to the maze mode; its monsters give no experience and get worse with time
+  const m = G.newBlast(901, 0, G.advNewChar(), { seg: 1, kind: 'maze' }); quiet(m); m.p.s = m.tracks[0].L - 1; G.blastStep(m, none, STEP);
+  ok(m.mazeDue && !m.won && m.events.some(e => e.type === 'maze'), 'the maze: the ride ends by handing over to the maze mode');
+  ok(BLAST.maze.loops(0) === 8 && BLAST.maze.loops(6) === 20, `maze size: ${BLAST.maze.loops(0)} loops in the plains, ${BLAST.maze.loops(6)} in space`);
+  const c = G.advNewChar(); c.hp = 1e6; const sw = G.newSwarm(5, 3, false), lvl = c.level, xpm = c.xp; const hits = []; let t = 0;
+  for (; t < 120; t += STEP) { G.swarmStep(sw, { x: 0, y: 0, z: 30 }, c, STEP); for (const e of sw.events.splice(0)) if (e.type === 'hurt') hits.push([t, e.d]); }
+  const early = hits.filter(h => h[0] < 30), late = hits.filter(h => h[0] > 90), avg = a => a.reduce((x, h) => x + h[1], 0) / Math.max(1, a.length);
+  ok(c.level === lvl && c.xp === xpm && late.length > early.length && avg(late) > avg(early) * 1.5, `maze monsters: no experience; more of them and harder later (${early.length} hits of ${avg(early).toFixed(1)} in the first 30 s, ${late.length} of ${avg(late).toFixed(1)} after 90 s)`);
 }
 // ---- coins: about 300 an area if you take them all ----
 {

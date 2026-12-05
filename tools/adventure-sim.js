@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newBlast, blastStep, blastBot, blastPick, advNewChar, advChar, advPlan, advSegSeed, advBuy, advCanBuy, advMaxHp, blastCap, mulberry32, BLAST };')();
+const G = new Function(src + 'return { newBlast, blastStep, blastBot, blastPick, blastCards, newSwarm, swarmStep, advGainXp, advUp, advNewChar, advChar, advPlan, advSegSeed, advBuy, advCanBuy, advMaxHp, blastCap, mulberry32, BLAST };')();
 const { BLAST } = G, STEP = 1 / 120;
 // a sensible card picker: the gun first, then a special, then staying alive
 const RANK = ['dmg', 'rate', 'multi', 'sp:nova', 'sp:chain', 'sp:orbit', 'sp:drone', 'sp:shield', 'shield', 'regen', 'bumper', 'maxhp', 'armor', 'splash', 'crit', 'range', 'jumpshock', 'brakeshock', 'dbljump', 'xp', 'greed', 'jump', 'jumpcd', 'brakecd', 'magnet'];
@@ -25,7 +25,14 @@ function shop(c) {
 function playSeg(seed, zi, seg, ch, hard, skill, luck) {
   const kind = G.advPlan(seed, zi)[seg], b = G.newBlast(G.advSegSeed(seed, zi, seg), zi, ch, { seg, kind, hard });
   b.botRng = G.mulberry32(luck);
-  for (let k = 0; k < 420 * 120 && !b.dead && !b.won; k++) { if (b.choice) G.blastPick(b, smart(b)); G.blastStep(b, G.blastBot(b, skill), STEP); b.events.length = 0; }
+  for (let k = 0; k < 420 * 120 && !b.dead && !b.won && !b.mazeDue; k++) { if (b.choice) G.blastPick(b, smart(b)); G.blastStep(b, G.blastBot(b, skill), STEP); b.events.length = 0; }
+  if (b.mazeDue) {                                         // the maze (played in the maze mode): ~5 s a loop under the swarm, now and then a crash
+    const loops = BLAST.maze.loops(zi), sw = G.newSwarm(b.seed, zi, hard), rng = G.mulberry32(luck * 31 + 1), T = 5 * loops / (0.5 + 0.5 * skill);
+    for (let t = 0; t < T && !sw.dead; t += STEP) G.swarmStep(sw, { x: 0, y: 0, z: 30 }, b.c, STEP);
+    for (let i = 0; i < loops && !sw.dead; i++) if (rng() < (1 - skill) * 0.3) { b.c.hp -= Math.max(BLAST.envMin, BLAST.env - G.advUp(b.c, 'bumper')); if (b.c.hp <= 0) sw.dead = true; }
+    b.mazeDue = false;
+    if (sw.dead) { b.dead = true; b.mazeOut = true; } else { const ups = G.advGainXp(b.c, BLAST.maze.xp(zi)); b.level = b.c.level; for (let i = 0; i < ups; i++) { b.pending = 1; const cards = G.blastCards(b); if (cards.length) { b.choice = cards; G.blastPick(b, smart(b)); } b.pending = 0; } b.won = true; }
+  }
   return b;
 }
 // a whole run: returns how far it got, tries per area and the character at the end
@@ -36,7 +43,7 @@ function campaign(seed, { hard = false, skill = 0.9, maxTries = 12, log = false 
     const b = playSeg(seed, cur.zi, cur.seg, cur.ch, hard, skill, ++luck);
     if (!b.won) {
       triesBy[cur.zi]++; tries++;
-      deaths[b.zone + ':' + b.plan[b.stage]] = (deaths[b.zone + ':' + b.plan[b.stage]] || 0) + 1;
+      { const key = b.zone + ':' + (b.mazeOut ? 'maze' : b.plan[b.stage]); deaths[key] = (deaths[key] || 0) + 1; }
       if (log) console.log(`   out: ${b.zone} seg ${cur.seg + 1} (${b.plan[b.stage]}), level ${b.level}, t ${b.time.toFixed(0)}`);
       if (tries >= maxTries) return { reached: cur.zi * BLAST.segs + cur.seg, done: false, triesBy, deaths, ch: cur.ch };
       cur = JSON.parse(JSON.stringify(cp)); cur.ch.hp = G.advMaxHp(cur.ch); continue;   // (a retry from a checkpoint: full health)

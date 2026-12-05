@@ -417,9 +417,30 @@ wrapper that shows that file offline.
   **An area = 6 segments** (`BLAST.segs`): segments 1-5 = a ride of about a minute (`runT`) + a special stage picked at
   random from `BLAST.specials` (`advPlan(seed, zi)`), segment 6 = a ride + the area's boss. Each segment is its own
   course (`blastCourse(zi, seg, kind, seed, hard)`: the ride, then the stage's loop), seeded by `advSegSeed`, so a retry
-  rides the same course. **Specials so far: the elite arena** (a loop of 3 tracks full of monsters and elites; kill
-  them all, then ride into the updraft = segment cleared). **Planned next (phase 2): hunt stages (the dog is knocked
-  off and you aim yourself), Glide'n'dive arenas (gun off) and mazes (≤ 20 loops, 2 floors, scaling with the area).**
+  rides the same course. **The special stages** (`BLAST.specials`; the user: every kind at least once an area, at most
+  twice: `advPlan` = all four + one again, shuffled):
+  **elite arena** (a loop of 3 tracks full of monsters and elites; kill them all, then ride into the updraft);
+  **hunt** (`kind 'hunt'`, the user's design: the dog is knocked off and you aim yourself; survive `hunt.time` 60 s on a
+  loop while walkers and flyers come from all round (`hunt.every`), then the updraft; the gun fires along `input.aim`
+  (straight shots `shotV`, `straight: true`) every gun interval; browser: free look `advLook` (drag, or hold ← →),
+  `advHunting`, a fixed crosshair, aim help 60 / 100 px (`advAim`), red arrows to monsters off screen; kills give
+  experience as usual);
+  **Glide'n'dive arena** (`kind 'glide'`, the user: like the mode, no dog / gun / experience from kills, health carries
+  over: `BLAST.cars`, `b.cars`, `blastCarPos`, `blastSmashCar`): 3 + ⌊area / 2⌋ monster cars (every third a truck,
+  `madFoeGeometry`) drive round the loop at a fixed speed (`cars.v` × base, so the glider can catch them; you're faster
+  on the rails); running into one is a crash (50; jump the small ones, 16 tall; trucks 44 can't be jumped); jump on a
+  blue pad to glide; holding dive locks on to the nearest car below (`lock`) and steers to where it will be; coming down
+  on it at ≥ `stompV` smashes it (a few coins; back on the rails there); slower = a failed dive (50) and a bounce; all
+  smashed: a fixed experience (`maze.xp`) and the updraft;
+  **maze** (`kind 'maze'`, the user: no traffic, monsters attack all the time and give no experience, hitting harder and
+  coming faster with time; a fixed experience for getting out; ~8 loops in the plains → ~20 in space): the ride ends with
+  `b.mazeDue` (event 'maze') and the browser hands over to the maze mode (`startAdvMaze`: `mazeLoops` =
+  `maze.loops(zi)` = 8 + 2 × area (overrides `LOOPS_PER_LEVEL × level`; the fixed levels are untouched), 2 floors, no
+  traffic, the run's world hidden, not disposed); the swarm (`newSwarm` / `swarmStep`, core: flyers from all round homing
+  on you, `every0` → `everyMin` s apart, damage × (1 + t × `ramp`), the dog shoots them) runs in the maze's step
+  (`advMazeStep`); a crash costs 50 and the maze starts again; the finish: `advMazeEnd(true)` = `advGainXp(maze.xp)`
+  and the segment is cleared; knocked out (health 0): back to the checkpoint. Cards still due carry into the next
+  segment (`adv.pending`).
   The boss's loop: the zone's Monster Hunt boss hovers far out (`boss.far`) and swoops in now and then; jump on a blue
   updraft pad to glide out to it (← → steer, hold Jump to dive, the HUD shows air left / TURN BACK NOW); missing the
   tracks is a crash.
@@ -477,15 +498,15 @@ wrapper that shows that file offline.
   **Balance** (`node tools/adventure-sim.js [runs] [skill] [maxTries]`, `HARD=1`, `LOG=1`: whole runs by a bot that reacts
   in time with probability `skill`, picks cards sensibly, shops (mends to 85%, then gun/armour, Mastery when augments are
   at the cap) and retries from checkpoints with fresh luck; it doesn't feel the shorter view at speed, so real players
-  find the late areas harder than it does): runs end around level 40; Normal at skill 0.85 finishes every run, mostly
-  in 0-2 tries an area, at 0.8 most runs with more tries late (city, space); Hard at 0.95 finishes about half, at 0.9
-  few: the rest get stuck with a locked-in build.
+  find the late areas harder than it does): runs end around level 45; Normal at skill 0.85 finishes ~5 in 6 runs, mostly in 0-3 tries an area; Hard at
+  0.9-0.95 finishes about a third, the rest get stuck (mostly at bosses) with a locked-in build. The maze is simulated
+  roughly (the swarm for ~5 s a loop, a crash now and then).
   `node tools/test-adventure.js` must pass (every ride has close / one / far tracks, never underground, walls with a free
   track beside, one gate per far split, drops only on one track; the dodges: wall/jump across, block/jump, bar/lean away
   (not into it, not a jump), falling rock/brake, far split/lean; crash 50 → 30 with Bumpers; shield only vs monsters,
   max 10; regen ≤ 2/s; no vampire; 10 slots, level cap 3, Mastery to 6; upgrades cost 100, 200, 300; 200-330 coins on
   an area's rides; full health after a segment; double jump, Stomp wave, Brake
-  blast; arena and boss end a segment; Normal finishes runs; doing nothing loses; determinism).
+  blast; arena and boss end a segment; each special stage once or twice an area; hunt: aim-only gun, survive 60 s; Glide'n'dive arena: no gun, a car on the rails 50, a fast dive smashes, a slow one 50, all smashed = experience, the bot clears one; maze: the hand-over, 8 → 20 loops, its monsters give no experience and get worse; Normal finishes runs; doing nothing loses; determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
