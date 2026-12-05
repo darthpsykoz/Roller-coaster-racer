@@ -202,7 +202,8 @@
     .modes .mode-card span { display: none; }                 /* titles only: the main card takes the room */
     .levels { grid-template-columns: repeat(8, minmax(0, 1fr)); }
     .tracks { grid-template-columns: 1fr 1fr; column-gap: 14px; }
-    .tracks > .guide, .tracks > .seg.wrap[role="tablist"], .tracks > .modes, .tracks > .mode-main, .tracks > .modes-sub, .tracks > .menu-links, .tracks > .studio, .tracks > .levels, .tracks > .random-row, .tracks > .run-best { grid-column: 1 / -1; }
+    .tracks > .guide, .tracks > .blast-cards, .tracks > .seg.wrap[role="tablist"], .tracks > .modes, .tracks > .mode-main, .tracks > .modes-sub, .tracks > .menu-links, .tracks > .studio, .tracks > .levels, .tracks > .random-row, .tracks > .run-best { grid-column: 1 / -1; }
+    .blast-card { padding: 6px 8px 8px; gap: 2px; } .blast-card b { font-size: 22px; } .blast-card span { font-size: 11.5px; line-height: 1.25; }
     .card canvas.garage-view { height: 110px; grid-row: span 4; }
     .actions button { padding: 6px 14px; font-size: 14px; }
     .seg.wrap { flex-wrap: nowrap; }
@@ -3562,7 +3563,7 @@ const BLAST = {
   hp: 100, inv: 0.7,                                       // health; unhurt this long after a hit
   env: 50, envMin: 30,                                     // anything that isn't a monster (walls, blocks, bars, falling things, falls) costs 50, at best 30
   shieldMax: 10, regenMax: 2,                              // shield (from kills; only against monsters) and health back per second, at most
-  slots: 10, cap: { base: 3, max: 6 },                     // at most 10 different augments; each up to 3 levels (6 with the shop's Mastery)
+  slots: 10, cap: { base: 3, max: 6 }, perTag: 2, rerolls: 1,   // at most 10 different augments, 2 of a tag; each up to 3 levels (6 with the shop's Mastery); a reroll a level up while slots are free
   gun: { every: 0.5, range: 430, dmg: 1, v: 1600 },
   xpNeed: l => 10 + 10 * l,                                // experience from level l to l + 1 (about level 40 by the end of a run; cap 50)
   tiers: [['silver', 0.64], ['gold', 0.28], ['diamond', 0.08]],
@@ -3594,7 +3595,7 @@ const BLAST = {
   // `fuel.gap` s, so at least ~10 s on the tracks while it bombards you), then Jump = a powered jump into a glide:
   // fly near it (the gun hits it ×`glideMul` while you're up there) and come back down onto the tracks.
   // Monsters keep coming (`harass`, no experience). Beating a boss: `coins` coins.
-  boss: { hp: 170, rangedHp: 0.3, h: 55, r: 42, xp: 40, coins: 100, rangedFrom: 5,
+  boss: { hp: 170, rangedHp: 0.6, h: 55, r: 42, xp: 40, coins: 100, rangedFrom: 5,
           every: [3.3, 3.1, 2.9, 2.7, 2.5, 2.7, 2.5], enrage: 0.4, combo: zi => 0.12 * zi,   // seconds between attacks; under 40% health 30% sooner; a quick follow-up
           innerFor: 3, biteT: 0.8, sweepT: 5, rainT: 1.6, volleyT: 1.15, respawnInv: 3, hardHp: 1.4, hardEvery: 0.75,   // (sweepT: announced 5 s ahead, the user's call; respawnInv: unhurtable after getting back up)
           dmg: { sweep: 30, bite: 36, volley: 15, rain: 22, bolt: 3.5 },   // (the user: telegraphed attacks should hurt)
@@ -3612,7 +3613,7 @@ const BLAST = {
   },
   glide: { pads: 3, launch: 280, v: 300, sink: 42, dive: 220, turn: 2.3, fallT: 1 },   // missing the tracks: a crash (50)
   fly: { v: 330, arc: 140 },                                // the glide into the special stage
-  hard: { hp: 1.9, dmg: 1.45, more: 1.3, gap: 0.85, xp: 0.85, coins: 0.85 },
+  hard: { hp: 2.1, huntHp: 1.9, dmg: 1.45, more: 1.3, gap: 0.85, xp: 0.85, coins: 0.85 },
   // the shop (after every segment): an item's first upgrade costs 100, its second 200, and so on
   shop: {
     dmg:    { icon: '🔫', name: 'Gun',     step: 0.25, max: 8, text: s => `Base damage +${Math.round(s * 100)}%` },
@@ -3623,55 +3624,73 @@ const BLAST = {
 };
 // augments: each card has a tier (silver / gold / diamond) that picks its value; picking one again adds a level
 // (up to the cap). `top`: the most it can add up to
+// test 12 (the user's design, after Hades / League Arena): every augment has a tag and you may hold at most `perTag` 2 of
+// each tag; weapon types and summons are augments too (tags 'weapon' and 'summon', so two of each can stack), their value
+// is a strength (silver +1, gold +2, diamond +3), × Power like every augment
+const BLAST_TAGS = {
+  weapon: '🔫 Weapon', damage: '💥 Damage', crit: '✴️ Crit', rate: '⏩ Attack rate', health: '❤️ Health', shield: '🔰 Shield',
+  defense: '🛡 Defense', summon: '🛸 Summon', jump: '🦘 Jump', brake: '🛑 Brake', utility: '🧰 Utility',
+};
 const BLAST_UP = {
-  rate:       { name: 'Rapid fire',      icon: '🔫', vals: [0.08, 0.14, 0.24], text: v => `Fire rate +${Math.round(v * 100)}%` },
-  dmg:        { name: 'Heavy rounds',    icon: '💥', vals: [0.1, 0.18, 0.3],   text: v => `Damage +${Math.round(v * 100)}%` },
-  range:      { name: 'Long barrel',     icon: '🔭', vals: [0.08, 0.14, 0.24], text: v => `Range +${Math.round(v * 100)}%` },
-  crit:       { name: 'Sharpshooter',    icon: '✴️', vals: [0.05, 0.09, 0.15], text: v => `+${Math.round(v * 100)}% chance of a double-damage hit` },
-  maxhp:      { name: 'Tough frame',     icon: '❤️', vals: [15, 25, 40],       text: v => `Max health +${Math.round(v)}, and mend ${Math.round(v)}` },
-  armor:      { name: 'Monster plating', icon: '🛡', vals: [0.05, 0.09, 0.14], top: 0.6, text: v => `Monster damage −${Math.round(v * 100)}%` },
-  shield:     { name: 'Soul shield',     icon: '🔰', vals: [0.5, 1, 1.5],      text: v => `Each kill adds ${v} shield (up to ${BLAST.shieldMax}; it stops monster damage)` },
-  regen:      { name: 'Self repair',     icon: '🩹', vals: [0.15, 0.25, 0.4], top: BLAST.regenMax, text: v => `Mend ${v.toFixed(2)} health a second` },
-  bumper:     { name: 'Bumpers',         icon: '🧱', vals: [4, 6, 9], top: BLAST.env - BLAST.envMin, text: v => `Crashes cost ${Math.round(v)} less (never under ${BLAST.envMin})` },
-  jump:       { name: 'Spring wheels',   icon: '🦘', vals: [0.1, 0.18, 0.3],   text: v => `Jumps ${Math.round(v * 100)}% higher and longer` },
-  dbljump:    { name: 'Double jump',     icon: '⏫', vals: [0.6, 0.8, 1],  top: 1.6, text: v => `Jump again in mid-air (${Math.round(v * 100)}% as high)` },
-  jumpcd:     { name: 'Quick springs',   icon: '⏱', vals: [0.12, 0.2, 0.32], top: 0.8, text: v => `Jump cooldown −${Math.round(v * 100)}%` },
-  brakecd:    { name: 'Quick brakes',    icon: '🛑', vals: [0.3, 0.5, 0.8], top: 2, text: v => `Brake cooldown −${v.toFixed(1)} s` },
-  jumpshock:  { name: 'Stomp wave',      icon: '💫', vals: [2, 3, 5],          text: v => `Landing a jump (or a jump across) hits monsters near you (${v.toFixed(1)} damage)` },
-  jumpheal:   { name: 'Bounce back',     icon: '🌱', vals: [1, 1.6, 2.5],      text: v => `Landing a jump (or a jump across) mends ${v.toFixed(1)} health` },
-  pounce:     { name: 'Pounce',          icon: '🐾', vals: [0.4, 0.6, 1],      text: v => `Every jump (or jump across) fires a free volley at ${Math.round(v * 100)}% damage` },
-  airdmg:     { name: 'Sky shooter',     icon: '🦅', vals: [0.12, 0.2, 0.32],  text: v => `+${Math.round(v * 100)}% damage while you're in the air` },
-  brakeguard: { name: 'Brake guard',     icon: '🧷', vals: [1.5, 2.5, 4],      text: v => `Braking gives ${v.toFixed(1)} shield (up to ${BLAST.shieldMax})` },
-  brakeshock: { name: 'Brake blast',     icon: '🔥', vals: [3, 5, 8],          text: v => `Braking blasts monsters near you (${v.toFixed(1)} damage)` },
-  xp:         { name: 'Fast learner',    icon: '📘', vals: [0.08, 0.14, 0.24], text: v => `Experience +${Math.round(v * 100)}%` },
-  greed:      { name: 'Lucky dog',       icon: '🪙', vals: [0.1, 0.18, 0.3],   text: v => `Coins +${Math.round(v * 100)}%` },
-  magnet:     { name: 'Coin magnet',     icon: '🧲', vals: [25, 40, 60],       text: v => `Pick up coins ${Math.round(v)} further to the side` },
+  // weapons: each adds its effect to the dog's attacks and × (1 + wpDmg × strength) to the gun's damage
+  shotgun:    { tag: 'weapon', name: 'Shotgun',         icon: '🔫', vals: [1, 2, 3], from: 2, text: l => `Each volley also fires ${blastSp.pellets(l)} pellets at ${Math.round(blastSp.pelletDmg * 100)}% damage` },
+  bazooka:    { tag: 'weapon', name: 'Bazooka',         icon: '🚀', vals: [1, 2, 3], from: 2, text: l => `Shots explode ${blastSp.boomR(l)} wide (${Math.round(blastSp.boomDmg(l) * 100)}% damage round the target); fires ${Math.round((blastSp.bazookaSlow - 1) * 100)}% slower` },
+  sword:      { tag: 'weapon', name: 'Sword',           icon: '🗡', vals: [1, 2, 3], from: 2, text: l => `The dog also slashes ${blastSp.slashes(l).toFixed(1)} times a second at up to ${blastSp.swordHits} monsters within ${blastSp.swordR}` },
+  staff:      { tag: 'weapon', name: 'Staff',           icon: '🪄', vals: [1, 2, 3], from: 2, text: l => `Lightning: shots jump on to ${blastSp.jumps(l)} more monsters (−25% a jump)` },
+  flame:      { tag: 'weapon', name: 'Flamethrower',    icon: '🔥', vals: [1, 2, 3], from: 2, text: l => `Shots set monsters burning: ${Math.round(blastSp.burn(l) * 100)}% of a shot's damage a second for ${blastSp.burnT} s, spreading to monsters nearby` },
+  // damage
+  dmg:        { tag: 'damage', name: 'Heavy rounds',    icon: '💥', vals: [0.1, 0.18, 0.3],   text: v => `Damage +${Math.round(v * 100)}%` },
+  rage:       { tag: 'damage', name: 'Rage',            icon: '😡', vals: [0.4, 0.7, 1.1],    text: v => `+${v.toFixed(1)}% damage for every point of health you're missing` },
+  airdmg:     { tag: 'damage', name: 'Sky shooter',     icon: '🦅', vals: [0.12, 0.2, 0.32],  text: v => `+${Math.round(v * 100)}% damage while you're in the air` },
+  // crit
+  crit:       { tag: 'crit',   name: 'Sharpshooter',    icon: '✴️', vals: [0.05, 0.09, 0.15], text: v => `+${Math.round(v * 100)}% chance of a critical hit (×2 damage)` },
+  brutal:     { tag: 'crit',   name: 'Brutal crits',    icon: '💢', vals: [0.3, 0.5, 0.8],    text: v => `Critical hits do +${Math.round(v * 100)}% more` },
+  // attack rate
+  rate:       { tag: 'rate',   name: 'Rapid fire',      icon: '⏩', vals: [0.08, 0.14, 0.24], text: v => `Fire rate +${Math.round(v * 100)}%` },
+  frenzy:     { tag: 'rate',   name: 'Frenzy',          icon: '🌪', vals: [2, 3, 4.5],         text: v => `Every kill: fire rate +${Math.round(blastSp.frenzy * 100)}% for ${v.toFixed(1)} s (stacks up to ${blastSp.frenzyMax})` },
+  // health
+  maxhp:      { tag: 'health', name: 'Tough frame',     icon: '❤️', vals: [15, 25, 40],       text: v => `Max health +${Math.round(v)}, and mend ${Math.round(v)}` },
+  regen:      { tag: 'health', name: 'Self repair',     icon: '🩹', vals: [0.15, 0.25, 0.4], top: BLAST.regenMax, text: v => `Mend ${v.toFixed(2)} health a second` },
+  // shield
+  shield:     { tag: 'shield', name: 'Soul shield',     icon: '🔰', vals: [0.5, 1, 1.5],      text: v => `Each kill adds ${v.toFixed(1)} shield (it stops monster damage)` },
+  overshield: { tag: 'shield', name: 'Overshield',      icon: '🪬', vals: [4, 7, 11],         text: v => `Shield holds up to ${Math.round(v)} more (${BLAST.shieldMax} without it)` },
+  // defense
+  armor:      { tag: 'defense', name: 'Monster plating', icon: '🛡', vals: [0.05, 0.09, 0.14], top: 0.6, text: v => `Monster damage −${Math.round(v * 100)}%` },
+  bumper:     { tag: 'defense', name: 'Bumpers',         icon: '🧱', vals: [4, 6, 9], top: BLAST.env - BLAST.envMin, text: v => `Crashes cost ${Math.round(v)} less (never under ${BLAST.envMin})` },
+  // summons
+  orbit:      { tag: 'summon', name: 'Chakrams',        icon: '🌀', vals: [1, 2, 3], from: 3, text: l => `${blastSp.blades(l)} chakrams spin round you, cutting what they touch (${blastSp.bladeDmg(l).toFixed(1)} damage)` },
+  drone:      { tag: 'summon', name: 'Attack drone',    icon: '🛸', vals: [1, 2, 3], from: 3, text: l => `A drone flies with you and shoots too (${(1 / blastSp.droneEvery(l)).toFixed(1)} shots a second)` },
+  fairy:      { tag: 'summon', name: 'Healing fairy',   icon: '🧚', vals: [1, 2, 3], from: 3, text: l => `A fairy mends ${Math.round(blastSp.fairyHeal(l))} health every ${blastSp.fairyCd(l).toFixed(1)} s` },
+  guardian:   { tag: 'summon', name: 'Guardian bubble', icon: '🫧', vals: [1, 2, 3], from: 3, text: l => `When something would hurt you, a bubble makes you unhurtable for ${(2 + 0.6 * l).toFixed(1)} s (every ${Math.round(blastSp.shieldCd(l))} s)` },
+  banner:     { tag: 'summon', name: 'War banner',      icon: '🚩', vals: [1, 2, 3], from: 3, text: l => `Everything you hit (gun, shocks, summons) does ${Math.round(blastSp.banner(l) * 100)}% more damage` },
+  storm:      { tag: 'summon', name: 'Storm cloud',     icon: '⚡', vals: [1, 2, 3], from: 3, text: l => `Every ${blastSp.novaCd(l).toFixed(1)} s a shock wave hits everything within ${Math.round(blastSp.novaR(l))} (${blastSp.novaDmg(l).toFixed(1)} damage)` },
+  // jump
+  jump:       { tag: 'jump',   name: 'Spring wheels',   icon: '🦘', vals: [0.1, 0.18, 0.3],   text: v => `Jumps ${Math.round(v * 100)}% higher and longer` },
+  dbljump:    { tag: 'jump',   name: 'Double jump',     icon: '⏫', vals: [0.6, 0.8, 1],  top: 1.6, text: v => `Jump again in mid-air (${Math.round(v * 100)}% as high)` },
+  jumpcd:     { tag: 'jump',   name: 'Quick springs',   icon: '⏱', vals: [0.12, 0.2, 0.32], top: 0.8, text: v => `Jump cooldown −${Math.round(v * 100)}%` },
+  jumpshock:  { tag: 'jump',   name: 'Stomp wave',      icon: '💫', vals: [2, 3, 5],          text: v => `Landing a jump (or a jump across) hits monsters near you (${v.toFixed(1)} damage)` },
+  jumpheal:   { tag: 'jump',   name: 'Bounce back',     icon: '🌱', vals: [1, 1.6, 2.5],      text: v => `Landing a jump (or a jump across) mends ${v.toFixed(1)} health` },
+  pounce:     { tag: 'jump',   name: 'Pounce',          icon: '🐾', vals: [0.4, 0.6, 1],      text: v => `Every jump (or jump across) fires a free volley at ${Math.round(v * 100)}% damage` },
+  // brake
+  brakecd:    { tag: 'brake',  name: 'Quick brakes',    icon: '🛑', vals: [0.3, 0.5, 0.8], top: 2, text: v => `Brake cooldown −${v.toFixed(1)} s` },
+  brakeshock: { tag: 'brake',  name: 'Brake blast',     icon: '🧨', vals: [3, 5, 8],          text: v => `Braking blasts monsters near you (${v.toFixed(1)} damage)` },
+  brakeguard: { tag: 'brake',  name: 'Brake guard',     icon: '🧷', vals: [1.5, 2.5, 4],      text: v => `Braking gives ${v.toFixed(1)} shield` },
+  // utility
+  range:      { tag: 'utility', name: 'Long barrel',    icon: '🔭', vals: [0.08, 0.14, 0.24], text: v => `Range +${Math.round(v * 100)}%` },
+  xp:         { tag: 'utility', name: 'Fast learner',   icon: '📘', vals: [0.08, 0.14, 0.24], text: v => `Experience +${Math.round(v * 100)}%` },
+  greed:      { tag: 'utility', name: 'Lucky dog',      icon: '🪙', vals: [0.1, 0.18, 0.3],   text: v => `Coins +${Math.round(v * 100)}%` },
+  magnet:     { tag: 'utility', name: 'Coin magnet',    icon: '🧲', vals: [25, 40, 60],       text: v => `Pick up coins ${Math.round(v)} further to the side` },
 };
-const blastMultiText = Y => { const n = Math.floor(Y + 1e-9), f = Y - n;   // Twin guns: whole extra targets at full damage, and one more at the rest
+const BLAST_WEAPONS = Object.keys(BLAST_UP).filter(k => BLAST_UP[k].tag === 'weapon');
+const blastMultiText = Y => { const n = Math.floor(Y + 1e-9), f = Y - n;   // (Twin guns' old text; kept for the fractional extra targets)
   return (n ? `Shoot ${n} more target${n > 1 ? 's' : ''} at full damage` : '') + (f > 0.005 ? `${n ? ', and one more' : 'Shoot one more target'} at ${Math.round(f * 100)}% damage` : '') || 'No extra targets'; };
-// the user's design (test 6): two build-defining picks, one of each per run, each taking a slot; picking it again makes
-// it stronger (silver +1, gold +2, diamond +3 = its strength l). A weapon type replaces the dog's basic gun:
-const BLAST_WEAPON = {                                     // (each also multiplies the gun's damage by 1 + wpDmg × its strength)
-  shotgun: { name: 'Shotgun', icon: '💥', text: l => `Each volley also fires ${blastSp.pellets(l)} pellets at ${Math.round(blastSp.pelletDmg * 100)}% damage; range −${Math.round((1 - blastSp.shotgunRange) * 100)}%` },
-  bazooka: { name: 'Bazooka', icon: '🚀', text: l => `Shots explode ${blastSp.boomR(l)} wide (${Math.round(blastSp.boomDmg(l) * 100)}% damage round the target); fires ${Math.round((blastSp.bazookaSlow - 1) * 100)}% slower` },
-  sword:   { name: 'Sword',   icon: '🗡', text: l => `Slashes ${blastSp.slashes(l).toFixed(1)} times a second at up to ${blastSp.swordHits} monsters within ${blastSp.swordR} (no shooting)` },
-  staff:   { name: 'Staff',   icon: '🪄', text: l => `Lightning: ${Math.round(blastSp.zap(l) * 100)}% damage to the first, jumping on to ${blastSp.jumps(l)} more (−25% a jump)` },
-};
-// ... and a summon fights or helps beside you
-const BLAST_SUMMON = {
-  orbit:    { name: 'Chakrams',        icon: '🌀', text: l => `${blastSp.blades(l)} chakrams spin round you, cutting what they touch (${blastSp.bladeDmg(l).toFixed(1)} damage)` },
-  drone:    { name: 'Attack drone',    icon: '🛸', text: l => `A drone flies with you and shoots too (${(1 / blastSp.droneEvery(l)).toFixed(1)} shots a second)` },
-  fairy:    { name: 'Healing fairy',   icon: '🧚', text: l => `A fairy mends ${blastSp.fairyHeal(l)} health every ${blastSp.fairyCd(l)} s` },
-  guardian: { name: 'Guardian bubble', icon: '🫧', text: l => `When something would hurt you, a bubble makes you unhurtable for ${(2 + 0.6 * l).toFixed(1)} s (every ${blastSp.shieldCd(l)} s)` },
-  banner:   { name: 'War banner',      icon: '🚩', text: l => `A banner flies over you: everything you hit (gun, shocks, summons) does ${Math.round(blastSp.banner(l) * 100)}% more damage` },
-  storm:    { name: 'Storm cloud',     icon: '⚡', text: l => `Every ${blastSp.novaCd(l)} s a shock wave hits everything within ${blastSp.novaR(l)} (${blastSp.novaDmg(l)} damage)` },
-};
 const blastSp = {
   shieldCd: l => Math.max(8, 24 - 3 * l), droneEvery: l => 0.9 / (1 + 0.3 * (l - 1)), novaCd: l => Math.max(3, 8 - l),
   novaR: l => 120 + 20 * l, novaDmg: l => 2 + 1.5 * l, blades: l => Math.min(6, 1 + Math.floor(l)), bladeDmg: l => 1 + 0.4 * l,
   fairyHeal: l => 6 + 3 * l, fairyCd: l => Math.max(4, 7 - 0.5 * l), banner: l => 0.15 + 0.1 * l, wpDmg: 0.08,
-  pellets: l => 1 + Math.floor(0.75 * l), pelletDmg: 0.45, shotgunRange: 0.8, boomR: l => 50 + 10 * l, boomDmg: l => 0.45 + 0.07 * l, bazookaSlow: 1.3,
-  slashes: l => 2 + 0.5 * l, swordR: 190, swordHits: 2, zap: l => 1 + 0.08 * l, jumps: l => 1 + Math.floor(0.75 * l), fall: 0.75,
+  pellets: l => 1 + Math.floor(0.75 * l), pelletDmg: 0.45, boomR: l => 50 + 10 * l, boomDmg: l => 0.45 + 0.07 * l, bazookaSlow: 1.3,
+  slashes: l => 1.2 + 0.4 * l, swordR: 190, swordHits: 2, zap: l => 1 + 0.08 * l, jumps: l => 1 + Math.floor(0.75 * l), fall: 0.75,
+  burn: l => 0.3 + 0.12 * l, burnT: 3, burnSpread: 90, frenzy: 0.1, frenzyMax: 8,
 };
 // ---- the course: a ride (one track, two far apart, or 2-4 close ones that split and merge; turns, twists) and a special stage ----
 const blastLatN = (n, j, g = BLAST.gap) => (j - (n - 1) / 2) * g;
@@ -3822,31 +3841,32 @@ function blastPos(b) {
 }
 const blastDist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 // ---- the character: what carries over from segment to segment (and is saved at checkpoints) ----
-function advNewChar() { return { hp: BLAST.hp, shield: 0, xp: 0, level: 1, coins: 0, items: { dmg: 0, hp: 0, power: 0, cap: 0 }, aug: {}, weapon: null, summon: null }; }
+function advNewChar() { return { hp: BLAST.hp, shield: 0, xp: 0, level: 1, coins: 0, items: { dmg: 0, hp: 0, power: 0, cap: 0 }, aug: {} }; }
 // a character from an older save: its special power becomes a summon (chain lightning: the Staff), Explosive shots the Bazooka
+const advCopy = o => JSON.parse(JSON.stringify(o));
+const advPower = items => 1 + (items.power || 0) * BLAST.shop.power.step;
 function advNorm(c) {
-  if (c.weapon === undefined) c.weapon = null;
-  if (c.summon === undefined) c.summon = null;
-  if (c.special) { const sp = c.special, to = { shield: 'guardian', drone: 'drone', nova: 'storm', orbit: 'orbit' }[sp.id];
-    if (to && !c.summon) c.summon = { id: to, lvl: sp.lvl, n: sp.n }; else if (sp.id === 'chain' && !c.weapon) c.weapon = { id: 'staff', lvl: sp.lvl, n: sp.n }; }
+  if (c.special) { const sp = c.special, to = { shield: 'guardian', drone: 'drone', nova: 'storm', orbit: 'orbit', chain: 'staff' }[sp.id];
+    if (to && !c.aug[to]) c.aug[to] = { lvl: sp.n || 1, val: sp.lvl }; }
+  for (const key of ['weapon', 'summon']) { const w = c[key]; if (w && BLAST_UP[w.id] && !c.aug[w.id]) c.aug[w.id] = { lvl: w.n || 1, val: w.lvl }; delete c[key]; }   // (test 6-11 saves: weapon / summon slots → augments)
   delete c.special;
-  if (c.aug.splash) { if (!c.weapon) c.weapon = { id: 'bazooka', lvl: c.aug.splash.lvl, n: c.aug.splash.lvl }; delete c.aug.splash; }
+  if (c.aug.splash && !c.aug.bazooka) c.aug.bazooka = { lvl: c.aug.splash.lvl, val: c.aug.splash.lvl };
   for (const k of Object.keys(c.aug)) if (!BLAST_UP[k]) delete c.aug[k];
   return c;
 }
-const advCopy = o => JSON.parse(JSON.stringify(o));
-const advPower = items => 1 + (items.power || 0) * BLAST.shop.power.step;
 // damage multiplies up (the user's design): the shop's Gun × damage augments × the War banner, and the weapon type's own
 // multiplier; Power makes augments, the weapon type and the summon stronger. Strength of a weapon type / summon:
-const advStr = (c, key) => c[key] ? c[key].lvl * advPower(c.items) : 0;
-const advDmgMul = c => (1 + (c.items.dmg || 0) * BLAST.shop.dmg.step) * (1 + advUp(c, 'dmg')) * (c.summon && c.summon.id === 'banner' ? 1 + blastSp.banner(advStr(c, 'summon')) : 1);
-const advWpMul = c => c.weapon ? 1 + blastSp.wpDmg * advStr(c, 'weapon') : 1;
+const advDmgMul = c => (1 + (c.items.dmg || 0) * BLAST.shop.dmg.step) * (1 + advUp(c, 'dmg')) * (c.aug.banner ? 1 + blastSp.banner(advUp(c, 'banner')) : 1);
+const advWpMul = c => 1 + blastSp.wpDmg * BLAST_WEAPONS.reduce((a, w) => a + advUp(c, w), 0);   // (each weapon type held)
+const advTagCount = (c, tag) => Object.keys(c.aug).filter(k => BLAST_UP[k].tag === tag).length;
+const advShieldMax = c => BLAST.shieldMax + advUp(c, 'overshield');
+const advCritMul = c => 2 + advUp(c, 'brutal');
 // an augment's strength: its picked values × your Power items, up to its top
 const advUp = (c, id) => { const a = c.aug[id]; if (!a) return 0; const v = a.val * advPower(c.items); return BLAST_UP[id].top ? Math.min(BLAST_UP[id].top, v) : v; };
 const advMaxHp = c => BLAST.hp + (c.level - 1) * BLAST.lvl.hp + (c.items.hp || 0) * BLAST.shop.hp.step + advUp(c, 'maxhp');
 const advSpeed = level => 1 + BLAST.lvl.speed * (level - 1);   // × base speed
 const blastCap = c => BLAST.cap.base + (c.items.cap || 0);
-const blastAbilities = c => Object.keys(c.aug).length + (c.weapon ? 1 : 0) + (c.summon ? 1 : 0);
+const blastAbilities = c => Object.keys(c.aug).length;
 const advPrice = (c, id) => 100 * ((c.items[id] || 0) + 1);
 function advCanBuy(c, id) {
   const S = BLAST.shop[id];
@@ -3866,7 +3886,7 @@ function advStats(b) {
   const p = b.p, c = b.c;
   for (const id of Object.keys(BLAST_UP)) p.up[id] = advUp(c, id);
   p.gunMul = 1 + c.items.dmg * BLAST.shop.dmg.step;
-  p.dmgAll = advDmgMul(c); p.wMul = advWpMul(c); p.wS = advStr(c, 'weapon'); p.sS = advStr(c, 'summon');
+  p.dmgAll = advDmgMul(c); p.dmgNow = p.dmgAll; p.wMul = advWpMul(c); p.critMul = advCritMul(c); p.shieldMax = advShieldMax(c);
   p.jumpH = BLAST.jumpH * (1 + p.up.jump); p.jumpT = BLAST.jumpT * (1 + p.up.jump * 0.5);
 }
 // one segment: seed, area, the character coming in, { seg, kind, hard }
@@ -3888,7 +3908,7 @@ function newBlast(seed, zi, ch = advNewChar(), opt = {}) {
 const blastMaxHp = b => advMaxHp(b.c);
 const blastRunNo = b => Math.min(2, b.seg);
 // Hard mode's extra monsters (health, damage, numbers) come in over the areas: 15% of it in the plains, all of it in space
-const blastHardK = (b, k) => b.hard ? 1 + (BLAST.hard[k] - 1) * (0.15 + 0.85 * b.zi / 6) : 1;
+const blastHardK = (b, k) => b.hard ? 1 + (BLAST.hard[k] - 1) * (0.15 + 0.85 * b.zi / 6) : 1;   // (k may be 'huntHp': the hunt stage keeps its own, 1.9)
 const blastTough = b => BLAST.zoneHp[b.zi] * (1 + BLAST.segHp * b.seg) * blastHardK(b, 'hp');
 const blastMore = b => BLAST.zoneMore[b.zi] * blastHardK(b, 'more');
 // experience for the character (the maze's reward): level ups as in a ride; returns how many cards are due
@@ -3918,38 +3938,36 @@ function swarmStep(sw, me, c, dt) {
     if (d < f.r + 14) {
       sw.foes.splice(sw.foes.indexOf(f), 1); sw.events.push({ type: 'pop', pos: { x: f.x, y: f.y, z: f.z } });
       if (sw.inv > 0) continue;
-      if (c.summon && c.summon.id === 'guardian' && !(sw.gT > sw.t)) { sw.inv = 2 + 0.6 * advStr(c, 'summon'); sw.gT = sw.t + blastSp.shieldCd(advStr(c, 'summon')); sw.events.push({ type: 'shield' }); continue; }   // (the guardian bubble)
+      if (up('guardian') && !(sw.gT > sw.t)) { sw.inv = 2 + 0.6 * up('guardian'); sw.gT = sw.t + blastSp.shieldCd(up('guardian')); sw.events.push({ type: 'shield' }); continue; }   // (the guardian bubble)
       let h = dmg * (1 - up('armor')); const sh = Math.min(c.shield, h); c.shield -= sh; h -= sh;
       c.hp -= h; sw.inv = 0.5; sw.events.push({ type: 'hurt', d: h, sh });
     }
   }
   sw.gunT -= dt;
   if (sw.gunT <= 0) {                                       // the dog: the nearest in range (and more with Twin guns)
-    const w = c.weapon, wl = advStr(c, 'weapon'), wid = w ? w.id : 'basic';   // (the same weapon types as on the rides)
-    const range = (wid === 'sword' ? blastSp.swordR : S.range * (wid === 'shotgun' ? blastSp.shotgunRange : 1)) * (1 + up('range'));
+    const wl = id => up(id);   // (the weapon types held, as on the rides)
+    const range = S.range * (1 + up('range'));
     const list = sw.foes.map(f => [Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z), f]).filter(([d]) => d < range).sort((a, b) => a[0] - b[0]);
     if (list.length) {
-      const mults = [1];   // (one target: Twin guns is gone, the Shotgun shoots more)
-      const base = BLAST.gun.dmg * advDmgMul(c) * advWpMul(c), tg = list.slice(0, wid === 'sword' ? Math.max(blastSp.swordHits, mults.length) : mults.length).map(([, f]) => f);
-      tg.forEach((f, i) => { const crit = rng() < up('crit'), d = base * (mults[i] ?? 1) * (crit ? 2 : 1);
-        if (wid === 'sword') { f.hp -= d; return; }
-        sw.shots.push({ x: me.x, y: me.y, z: me.z + 10, to: f.id, d: d * (wid === 'staff' ? blastSp.zap(wl) : 1), t: 0, boom: wid === 'bazooka' ? blastSp.boomR(wl) : 0, boomK: blastSp.boomDmg(wl), chain: wid === 'staff' ? blastSp.jumps(wl) : 0 }); });
-      if (wid === 'shotgun') for (let k = 0; k < blastSp.pellets(wl); k++) sw.shots.push({ x: me.x, y: me.y, z: me.z + 10, to: tg[k % tg.length].id, d: base * blastSp.pelletDmg, t: 0 });
-      for (const f of tg) if (f.hp <= 0 && sw.foes.includes(f)) { sw.foes.splice(sw.foes.indexOf(f), 1); sw.events.push({ type: 'kill', pos: { x: f.x, y: f.y, z: f.z } }); }
-      sw.gunT = wid === 'sword' ? 1 / (blastSp.slashes(wl) * (1 + up('rate'))) : BLAST.gun.every / (1 + up('rate')) * (wid === 'bazooka' ? blastSp.bazookaSlow : 1);
+      const base = BLAST.gun.dmg * advDmgMul(c) * advWpMul(c), f = list[0][1], crit = rng() < up('crit'), d = base * (crit ? advCritMul(c) : 1);
+      sw.shots.push({ x: me.x, y: me.y, z: me.z + 10, to: f.id, d: d * (wl('staff') ? blastSp.zap(wl('staff')) : 1), t: 0, boom: wl('bazooka') ? blastSp.boomR(wl('bazooka')) : 0, boomK: blastSp.boomDmg(wl('bazooka')), chain: wl('staff') ? blastSp.jumps(wl('staff')) : 0, burn: wl('flame') ? blastSp.burn(wl('flame')) * d : 0 });
+      if (wl('shotgun')) for (let k = 0; k < blastSp.pellets(wl('shotgun')); k++) sw.shots.push({ x: me.x, y: me.y, z: me.z + 10, to: list[k % Math.min(3, list.length)][1].id, d: base * blastSp.pelletDmg, t: 0 });
+      sw.gunT = BLAST.gun.every / (1 + up('rate')) * (wl('bazooka') ? blastSp.bazookaSlow : 1);
     } else sw.gunT = 0.05;
   }
-  // the summon helps in the maze too: the drone shoots, chakrams and the storm cloud hit what's close, the fairy mends
-  const sm = c.summon;
-  if (sm) {
-    sw.smT = (sw.smT ?? 0) - dt;
+  // summons help in the maze too: the drone shoots, chakrams and the storm cloud hit what's close, the fairy mends; the
+  // sword slashes what's close; burning monsters burn
+  {
+    sw.smT = sw.smT || {};
     const near = R => sw.foes.filter(f => Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z) < R);
     const hurt = (f, d) => { f.hp -= d; if (f.hp <= 0 && sw.foes.includes(f)) { sw.foes.splice(sw.foes.indexOf(f), 1); sw.events.push({ type: 'kill', pos: { x: f.x, y: f.y, z: f.z } }); } };
-    const mul = advDmgMul(c) * (rng() < up('crit') ? 2 : 1), sl = advStr(c, 'summon');
-    if (sm.id === 'drone' && sw.smT <= 0) { const f = near(S.range)[0]; sw.smT = f ? blastSp.droneEvery(sl) : 0.1; if (f) hurt(f, 0.8 * BLAST.gun.dmg * mul); }
-    else if (sm.id === 'orbit' && sw.smT <= 0) { sw.smT = 0.4; for (const f of near(75).slice(0, blastSp.blades(sl))) hurt(f, blastSp.bladeDmg(sl) * mul); }
-    else if (sm.id === 'storm' && sw.smT <= 0) { const hit = near(blastSp.novaR(sl)); sw.smT = hit.length ? blastSp.novaCd(sl) : 0.2; for (const f of hit) hurt(f, blastSp.novaDmg(sl) * mul); if (hit.length) sw.events.push({ type: 'nova', r: blastSp.novaR(sl) }); }
-    else if (sm.id === 'fairy' && sw.smT <= 0) { sw.smT = blastSp.fairyCd(sl); c.hp = Math.min(advMaxHp(c), c.hp + blastSp.fairyHeal(sl)); }
+    const mul = advDmgMul(c) * (rng() < up('crit') ? advCritMul(c) : 1), due = (id, every) => { sw.smT[id] = (sw.smT[id] ?? 0) - dt; if (sw.smT[id] > 0) return false; sw.smT[id] = every; return true; };
+    if (up('drone') && due('drone', blastSp.droneEvery(up('drone')))) { const f = near(S.range)[0]; if (f) hurt(f, 0.8 * BLAST.gun.dmg * mul); }
+    if (up('orbit') && due('orbit', 0.4)) for (const f of near(75).slice(0, blastSp.blades(up('orbit')))) hurt(f, blastSp.bladeDmg(up('orbit')) * mul);
+    if (up('storm') && due('storm', blastSp.novaCd(up('storm')))) { const hit = near(blastSp.novaR(up('storm'))); for (const f of hit) hurt(f, blastSp.novaDmg(up('storm')) * mul); if (hit.length) sw.events.push({ type: 'nova', r: blastSp.novaR(up('storm')) }); }
+    if (up('fairy') && due('fairy', blastSp.fairyCd(up('fairy')))) c.hp = Math.min(advMaxHp(c), c.hp + blastSp.fairyHeal(up('fairy')));
+    if (up('sword') && due('sword', 1 / blastSp.slashes(up('sword')))) for (const f of near(blastSp.swordR).slice(0, blastSp.swordHits)) hurt(f, BLAST.gun.dmg * mul * advWpMul(c));
+    for (const f of sw.foes.slice()) if (f.burn > 0) { f.burnT -= dt; hurt(f, f.burn * dt); if (f.burnT <= 0) f.burn = 0; }
   }
   for (let i = sw.shots.length - 1; i >= 0; i--) {
     const s = sw.shots[i], f = sw.foes.find(o => o.id === s.to); s.t += dt;
@@ -3959,6 +3977,7 @@ function swarmStep(sw, me, c, dt) {
       sw.shots.splice(i, 1);
       const hits = [[f, s.d]];
       if (s.boom) for (const o of sw.foes) if (o !== f && Math.hypot(o.x - f.x, o.y - f.y, o.z - f.z) < s.boom + o.r) hits.push([o, s.d * s.boomK]);
+      if (s.burn) { f.burn = Math.max(f.burn || 0, s.burn); f.burnT = blastSp.burnT; }
       if (s.chain) { let from = f, k2 = s.d; const seen = new Set([f.id]);
         for (let k = 0; k < s.chain; k++) { let best = null, bd = 190; for (const o of sw.foes) if (!seen.has(o.id)) { const dd = Math.hypot(o.x - from.x, o.y - from.y, o.z - from.z); if (dd < bd) { bd = dd; best = o; } }
           if (!best) break; seen.add(best.id); k2 *= blastSp.fall; hits.push([best, k2]); from = best; } }
@@ -3986,46 +4005,39 @@ function blastBackT(b) {
   let da = want - g.h; da = Math.abs(Math.atan2(Math.sin(da), Math.cos(da)));
   return da / G.turn + off / G.v;
 }
-// the cards to pick from (3): augments you have below the level cap, or new ones while you have free slots; now and
-// then a weapon type or a summon (a new one only while you have none). Nothing left to grow: no cards (coins instead)
+// the cards to pick from (3), of three different tags (test 12, the user's design): augments you have below the level
+// cap, or new ones while you have free slots and fewer than `perTag` of that tag (weapon types from level 2, summons
+// from 3). Nothing left to grow: no cards (coins instead)
 function blastCards(b) {
-  const c = b.c, rng = b.rng, out = [], cap = blastCap(c), full = blastAbilities(c) >= BLAST.slots;
-  const ids = Object.keys(BLAST_UP).filter(k => c.aug[k] ? c.aug[k].lvl < cap && !(BLAST_UP[k].top && advUp(c, k) >= BLAST_UP[k].top) : !full);
-  const kinds = [['wp', 'weapon', BLAST_WEAPON, 2], ['sm', 'summon', BLAST_SUMMON, 3]].map(([pre, key, set, from]) => {
-    const had = c[key], ok = had ? had.n < cap : !full && b.level >= from;
-    return { pre, ok, opts: had ? [had.id] : Object.keys(set), p: had ? 0.12 : 0.2 };
-  }).filter(k => k.ok);
-  const n = Math.min(3, ids.length + kinds.reduce((a, k) => a + k.opts.length, 0));
-  for (let guard = 0; out.length < n && guard < 300; guard++) {
-    const x = rng(); let tier = 0, acc = 0;
-    for (let i = 0; i < BLAST.tiers.length; i++) { acc += BLAST.tiers[i][1]; if (x < acc) { tier = i; break; } }
-    let id = null;
-    for (const k of kinds) if (!id && (!ids.length || rng() < k.p)) id = k.pre + ':' + k.opts[Math.floor(rng() * k.opts.length)];
-    if (!id && ids.length) id = ids[Math.floor(rng() * ids.length)];
-    if (!id || out.some(o => o.id === id)) continue;
+  const c = b.c, rng = b.rng, cap = blastCap(c), full = blastAbilities(c) >= BLAST.slots, byTag = {};
+  for (const [k, U] of Object.entries(BLAST_UP)) {
+    const had = c.aug[k];
+    const ok = had ? had.lvl < cap && !(U.top && advUp(c, k) >= U.top) : !full && advTagCount(c, U.tag) < BLAST.perTag && b.level >= (U.from || 0);
+    if (ok) (byTag[U.tag] = byTag[U.tag] || []).push(k);
+  }
+  const tags = Object.keys(byTag), out = [];
+  for (let i = tags.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [tags[i], tags[j]] = [tags[j], tags[i]]; }
+  for (const t of tags.slice(0, 3)) {
+    const ids = byTag[t], id = ids[Math.floor(rng() * ids.length)], x = rng();
+    let tier = 0, acc = 0; for (let i = 0; i < BLAST.tiers.length; i++) { acc += BLAST.tiers[i][1]; if (x < acc) { tier = i; break; } }
     out.push({ id, tier });
   }
   return out;
 }
+// a reroll: three new cards, once a level up, while you still have free slots
+const blastCanReroll = b => !!b.choice && (b.rerolls || 0) > 0 && blastAbilities(b.c) < BLAST.slots;
+function blastReroll(b) { if (!blastCanReroll(b)) return false; b.rerolls--; b.choice = blastCards(b); b.events.push({ type: 'reroll' }); return true; }
 function blastPick(b, i) {
   const k = b.choice && b.choice[i]; if (!k) return;
-  const c = b.c;
-  if (k.id.includes(':')) {                                // a weapon type or a summon
-    const [pre, id] = k.id.split(':'), key = pre === 'wp' ? 'weapon' : 'summon';
-    if (c[key] && c[key].id === id) { c[key].lvl += k.tier + 1; c[key].n++; }
-    else if (!c[key]) { c[key] = { id, lvl: k.tier + 1, n: 1 }; b.p.spT = 0; }
-  } else {
-    const a = c.aug[k.id] || (c.aug[k.id] = { lvl: 0, val: 0 }), v = BLAST_UP[k.id].vals[k.tier];
-    a.lvl++; a.val += v;
-    if (k.id === 'maxhp') c.hp += v * advPower(c.items);
-  }
+  const c = b.c, a = c.aug[k.id] || (c.aug[k.id] = { lvl: 0, val: 0 }), v = BLAST_UP[k.id].vals[k.tier];
+  a.lvl++; a.val += v;
+  if (k.id === 'maxhp') c.hp += v * advPower(c.items);
   advStats(b);
   b.events.push({ type: 'pick', id: k.id, tier: k.tier });
   b.choice = null;
 }
-// what a card would make it: the augment's total after picking it (with your Power), or the weapon's / summon's strength
+// what a card would make it: the augment's total after picking it (with your Power)
 function blastCardAfter(c, k) {
-  if (k.id.includes(':')) { const [pre, id] = k.id.split(':'), had = c[pre === 'wp' ? 'weapon' : 'summon']; return ((had && had.id === id ? had.lvl : 0) + k.tier + 1) * advPower(c.items); }
   const U = BLAST_UP[k.id], v = ((c.aug[k.id] ? c.aug[k.id].val : 0) + U.vals[k.tier]) * advPower(c.items);
   return U.top ? Math.min(U.top, v) : v;
 }
@@ -4034,8 +4046,8 @@ function blastCardAfter(c, k) {
 function blastHurt(b, dmg, why, env) {
   const p = b.p, c = b.c;
   if (p.inv > 0 || b.dead || b.won) return false;
-  if (c.summon && c.summon.id === 'guardian' && p.spT <= 0) {          // the bubble takes it
-    p.inv = 2 + 0.6 * p.sS; p.spT = blastSp.shieldCd(p.sS); b.events.push({ type: 'shield', t: p.inv }); return false;
+  if (p.up.guardian > 0 && p.spT <= 0) {                     // the bubble takes it
+    p.inv = 2 + 0.6 * p.up.guardian; p.spT = blastSp.shieldCd(p.up.guardian); b.events.push({ type: 'shield', t: p.inv }); return false;
   }
   let d, sh = 0;
   if (env) d = Math.max(BLAST.envMin, BLAST.env - p.up.bumper);
@@ -4089,7 +4101,8 @@ function blastKill(b, f, how) {
   b.kills++;
   const xp = f.noXp ? 0 : (f.kind === 'boss' ? BLAST.boss.xp : BLAST.foes[f.kind].xp) * (1 + p.up.xp) * (b.hard ? BLAST.hard.xp : 1);   // (a boss's monsters give none)
   c.xp += xp;
-  c.shield = Math.min(BLAST.shieldMax, c.shield + p.up.shield);
+  c.shield = Math.min(p.shieldMax, c.shield + p.up.shield);
+  if (p.up.frenzy > 0) { (p.frenzy = p.frenzy || []).push(b.time + p.up.frenzy); if (p.frenzy.length > blastSp.frenzyMax) p.frenzy.shift(); }   // (Frenzy: a stack a kill)
   const coins = f.kind === 'boss' ? BLAST.boss.coins : f.noXp ? 0 : BLAST.coin.kill[f.kind] * (1 + p.up.greed) * (b.hard ? BLAST.hard.coins : 1);
   c.coins += coins; b.coinsGot += coins;
   b.events.push({ type: 'kill', kind: f.kind, pos: q, boss: f.kind === 'boss', coins });
@@ -4109,7 +4122,7 @@ function blastDamage(b, f, d, crit) {
 }
 // a shock round you (Stomp wave, Brake blast, nova): damage everything within R
 function blastShock(b, at, R, dmg, type) {
-  for (const f of b.foes.slice()) if (blastDist(blastFoePos(b, f), at) < R + f.r) blastDamage(b, f, dmg * b.p.dmgAll, false);
+  for (const f of b.foes.slice()) if (blastDist(blastFoePos(b, f), at) < R + f.r) blastDamage(b, f, dmg * b.p.dmgNow, false);
   b.events.push({ type, r: R });
 }
 // a shot reaches its target: damage, a blast round it (the Bazooka) and the lightning jumping on (the Staff)
@@ -4119,6 +4132,7 @@ function blastShotHits(b, f, d, crit, s = {}) {
     for (const o of b.foes.slice()) if (o !== f && blastDist(blastFoePos(b, o), q) < s.boom + o.r) blastDamage(b, o, d * s.boomK, false);
     b.events.push({ type: 'boom', pos: q, r: s.boom });
   }
+  if (s.burn) { f.burn = Math.max(f.burn || 0, s.burn); f.burnT = blastSp.burnT; f.burnHop = f.burnHop ?? 1; }   // (the Flamethrower: it burns, and spreads)
   if (s.chain) {
     let from = q, k2 = d; const hit = new Set([f.id]);
     for (let k = 0; k < s.chain; k++) {
@@ -4132,19 +4146,18 @@ function blastShotHits(b, f, d, crit, s = {}) {
   }
   blastDamage(b, f, d, crit);
 }
-// seconds between the dog's volleys (its weapon type, Rapid fire)
+// seconds between the dog's volleys (Rapid fire, Frenzy's stacks, the Bazooka)
 function blastGunEvery(b) {
-  const p = b.p, w = b.c.weapon;
-  if (w && w.id === 'sword') return 1 / (blastSp.slashes(w.lvl) * (1 + p.up.rate));
-  return BLAST.gun.every / (1 + p.up.rate) * (w && w.id === 'bazooka' ? blastSp.bazookaSlow : 1);
+  const p = b.p;
+  return BLAST.gun.every / (1 + p.up.rate) / (1 + blastSp.frenzy * (p.frenzy ? p.frenzy.length : 0)) * (p.up.bazooka > 0 ? blastSp.bazookaSlow : 1);
 }
 // fire at the nearest monsters in range; an elite in range comes first (it's the one hurting you); a boss every other volley
 // Y: extra targets (floor(Y) more at full damage and one more at what's left; 0 now Twin guns is gone, the user: the
 // Shotgun shoots more); the weapon type changes how
 function blastFire(b, from, Y, dmgMul, own = true) {
-  const p = b.p, w = own ? b.c.weapon : null, wl = w ? p.wS : 0, cand = [];
-  const range = (w && w.id === 'sword' ? blastSp.swordR : BLAST.gun.range * (w && w.id === 'shotgun' ? blastSp.shotgunRange : 1)) * (1 + p.up.range);
-  for (const f of b.foes) { if (f.kind === 'boss' && !blastBossOpen(b)) continue; const d = blastDist(blastFoePos(b, f), from); if (d < range + (f.kind === 'boss' ? f.r : 0) || (f.kind === 'boss' && !f.ranged)) cand.push([d, f]); }   // (an arena boss open to you is always in reach, even of the sword)
+  const p = b.p, u = own ? p.up : {}, cand = [];
+  const range = BLAST.gun.range * (1 + p.up.range);
+  for (const f of b.foes) { if (f.kind === 'boss' && !blastBossOpen(b)) continue; const d = blastDist(blastFoePos(b, f), from); if (d < range + (f.kind === 'boss' ? f.r : 0) || (f.kind === 'boss' && !f.ranged)) cand.push([d, f]); }   // (an arena boss open to you is always in reach)
   // elites first (their bolts always hit), then whatever is on you or close by with the least health, then the nearest
   const rank = ([d, f]) => f.kind === 'elite' ? d - 1e7 : (f.latch || d < 220) ? f.hp * 100 - 1e6 : d;
   cand.sort((a, c) => rank(a) - rank(c));
@@ -4155,18 +4168,18 @@ function blastFire(b, from, Y, dmgMul, own = true) {
   for (let i = 0; i < full; i++) mults.push(1);
   if (rest > 0.005) mults.push(rest);
   const air = blastHeight(p) > 8 || p.glide ? 1 + p.up.airdmg : 1;
-  const base = (f, m) => BLAST.gun.dmg * p.dmgAll * (w ? p.wMul : 1) * dmgMul * m * air * (f.kind === 'boss' && f.ranged && p.glide ? BLAST.boss.glideMul : 1);
-  const targets = cand.slice(0, (w && w.id === 'sword' ? Math.max(blastSp.swordHits, mults.length) : mults.length)).map(([, f]) => f);
-  targets.forEach((f, i) => {
-    const m = mults[i] ?? 1, crit = b.rng() < p.up.crit, d = base(f, m) * (crit ? 2 : 1);
-    if (w && w.id === 'sword') { b.events.push({ type: 'slash', id: f.id }); blastShotHits(b, f, d, crit); return; }   // (a slash lands at once)
-    const shot = { x: from.x, y: from.y, z: from.z, to: f.id, d: d * (w && w.id === 'staff' ? blastSp.zap(wl) : 1), crit, t: 0 };
-    if (w && w.id === 'bazooka') { shot.boom = blastSp.boomR(wl); shot.boomK = blastSp.boomDmg(wl); }
-    if (w && w.id === 'staff') shot.chain = blastSp.jumps(wl);
+  const base = (f, m) => BLAST.gun.dmg * p.dmgNow * (own ? p.wMul : 1) * dmgMul * m * air * (f.kind === 'boss' && f.ranged && p.glide ? BLAST.boss.glideMul : 1);
+  const targets = cand.slice(0, mults.length).map(([, f]) => f);
+  targets.forEach((f, i) => {   // (each weapon type held adds its effect: two can stack)
+    const crit = b.rng() < p.up.crit, d = base(f, mults[i] ?? 1) * (crit ? p.critMul : 1);
+    const shot = { x: from.x, y: from.y, z: from.z, to: f.id, d: d * (u.staff > 0 ? blastSp.zap(u.staff) : 1), crit, t: 0 };
+    if (u.bazooka > 0) { shot.boom = blastSp.boomR(u.bazooka); shot.boomK = blastSp.boomDmg(u.bazooka); }
+    if (u.staff > 0) shot.chain = blastSp.jumps(u.staff);
+    if (u.flame > 0) shot.burn = blastSp.burn(u.flame) * d;
     b.shots.push(shot);
   });
-  if (w && w.id === 'shotgun') for (let k = 0; k < blastSp.pellets(wl); k++) {   // pellets over the same targets
-    const f = targets[k % targets.length]; b.shots.push({ x: from.x, y: from.y, z: from.z, to: f.id, d: base(f, blastSp.pelletDmg), crit: false, t: 0, pellet: true });
+  if (u.shotgun > 0) for (let k = 0; k < blastSp.pellets(u.shotgun); k++) {   // pellets over the nearest few
+    const f = cand[k % Math.min(3, cand.length)][1]; b.shots.push({ x: from.x, y: from.y, z: from.z, to: f.id, d: base(f, blastSp.pelletDmg), crit: false, t: 0, pellet: true });
   }
   return true;
 }
@@ -4225,7 +4238,7 @@ function blastSmashCar(b, k) {
 function advHuntTune(b) {
   const H = BLAST.hunt, base = HUNT_FOES[b.zone][0].hp;
   const hk = b.hard ? 0.3 + 0.7 * b.zi / 6 : 0, mix = a => a[0] + (a[1] - a[0]) * hk;
-  return { hp: H.hp * BLAST.zoneHp[b.zi] ** H.hpPow * (1 + BLAST.segHp * b.seg) * blastHardK(b, 'hp') / base, dmg: advDmgMul(b.c) * advWpMul(b.c), spawn: mix(H.spawn) * H.spawnArea[b.zi] / Math.sqrt(blastMore(b)), more: Math.round(mix(H.more)), hit: mix(H.hit) };
+  return { hp: H.hp * BLAST.zoneHp[b.zi] ** H.hpPow * (1 + BLAST.segHp * b.seg) * blastHardK(b, 'huntHp') / base, dmg: advDmgMul(b.c) * advWpMul(b.c) * (1 + advUp(b.c, 'crit') * (advCritMul(b.c) - 1)), spawn: mix(H.spawn) * H.spawnArea[b.zi] / Math.sqrt(blastMore(b)), more: Math.round(mix(H.more)), hit: mix(H.hit) };
 }
 // knocked out in a boss fight on Normal (the user: the bosses were too hard): back up in the arena with full health,
 // and so is the boss (the user: else it's too easy); its attacks and monsters cleared, a moment unhurtable. Hard: no
@@ -4299,6 +4312,8 @@ function blastStep(b, inp, dt) {
   p.inv = Math.max(0, p.inv - dt); p.cool = Math.max(0, p.cool - dt); p.spT = Math.max(0, p.spT - dt);
   p.brakeT = Math.max(0, p.brakeT - dt); p.brakeCool = Math.max(0, p.brakeCool - dt);
   if (p.up.regen > 0) c.hp = Math.min(blastMaxHp(b), c.hp + Math.min(BLAST.regenMax, p.up.regen) * dt);
+  p.dmgNow = p.dmgAll * (1 + p.up.rage / 100 * Math.max(0, blastMaxHp(b) - c.hp));   // (Rage: +% a missing point of health)
+  if (p.frenzy) while (p.frenzy.length && p.frenzy[0] < b.time) p.frenzy.shift();
   const lean = clamp(inp.lean || 0, -1, 1);
   p.tilt += (lean - p.tilt) * Math.min(1, dt * 10);
   if (lean) p.lastLean = lean;
@@ -4356,7 +4371,7 @@ function blastStep(b, inp, dt) {
     if (inp.brake && p.brakeCool <= 0) {
       p.brakeT = BLAST.brakeT; p.brakeCool = Math.max(1, BLAST.brakeCool - p.up.brakecd); b.events.push({ type: 'brake' });
       if (p.up.brakeshock > 0) blastShock(b, blastPos(b), 180, p.up.brakeshock, 'brakeshock');
-      if (p.up.brakeguard > 0) c.shield = Math.min(BLAST.shieldMax, c.shield + p.up.brakeguard);   // (Brake guard)
+      if (p.up.brakeguard > 0) c.shield = Math.min(p.shieldMax, c.shield + p.up.brakeguard);   // (Brake guard)
     }
     const top = BLAST.v * advSpeed(b.level);             // +5% a level
     p.v += clamp((p.brakeT > 0 ? top * BLAST.brakeTo : top) - p.v, -600 * dt * advSpeed(b.level), BLAST.accel * dt * advSpeed(b.level));
@@ -4572,7 +4587,7 @@ function blastStep(b, inp, dt) {
   }
   // spit lands where you were going to be; elite bolts always find you
   for (let i = b.blobs.length - 1; i >= 0; i--) {
-    const o = b.blobs[i]; o.t += dt;
+    const o = b.blobs[i]; if (!o) continue; o.t += dt;   // (a respawn clears them mid-loop)
     if (o.t >= o.T) {
       b.blobs.splice(i, 1);
       const ds = TT.closed ? Math.abs(((p.s - o.s) % TT.L + TT.L * 1.5) % TT.L - TT.L / 2) : Math.abs(p.s - o.s);
@@ -4582,7 +4597,7 @@ function blastStep(b, inp, dt) {
     }
   }
   for (let i = b.bolts.length - 1; i >= 0; i--) {
-    const o = b.bolts[i]; o.t += dt;
+    const o = b.bolts[i]; if (!o) continue; o.t += dt;
     const k = Math.min(1, dt / Math.max(dt, o.T - o.t + dt));
     o.x += (me.x - o.x) * k; o.y += (me.y - o.y) * k; o.z += (me.z + 8 - o.z) * k;
     if (o.t >= o.T) { b.bolts.splice(i, 1); blastHurt(b, o.dmg, o.why || 'elite'); }
@@ -4597,29 +4612,49 @@ function blastStep(b, inp, dt) {
       for (let i = 0; i < n; i++) {
         const sp2 = (i - (n - 1) / 2) * 0.05, ca = Math.cos(sp2), sa = Math.sin(sp2), a = inp.aim;
         const dx = a.x * ca - a.y * sa, dy = a.x * sa + a.y * ca, crit = rng() < p.up.crit;
-        b.shots.push({ x: me.x, y: me.y, z: me.z + 10, dx, dy, dz: a.z, straight: true, d: BLAST.gun.dmg * p.dmgAll * (crit ? 2 : 1), crit, t: 0, life: H.life });
+        b.shots.push({ x: me.x, y: me.y, z: me.z + 10, dx, dy, dz: a.z, straight: true, d: BLAST.gun.dmg * p.dmgNow * (crit ? p.critMul : 1), crit, t: 0, life: H.life });
       }
       b.events.push({ type: 'shoot' });
     }
   } else if (!gunOff && p.gunT <= 0) p.gunT = blastFire(b, { x: me.x, y: me.y, z: me.z + 10 }, 0, 1) ? blastGunEvery(b) : 0.05;
   if (p.pounce && !gunOff && !huntNow) { blastFire(b, { x: me.x, y: me.y, z: me.z + 10 }, 0, p.up.pounce); b.events.push({ type: 'pounce' }); }   // (Pounce: a free volley as you jump)
   p.pounce = false;
-  const sp = c.summon;
-  if (sp && sp.id === 'drone' && !gunOff) { p.droneT -= dt; if (p.droneT <= 0) { const dp = { x: me.x - fwd.ty * 35, y: me.y + fwd.tx * 35, z: me.z + 45 }; p.droneT = blastFire(b, dp, 0, 0.8, false) ? blastSp.droneEvery(p.sS) : 0.05; } }
-  if (sp && sp.id === 'fairy') { p.fairyT = (p.fairyT ?? blastSp.fairyCd(p.sS)) - dt; if (p.fairyT <= 0) { p.fairyT = blastSp.fairyCd(p.sS); const before = c.hp; c.hp = Math.min(blastMaxHp(b), c.hp + blastSp.fairyHeal(p.sS)); if (c.hp > before) b.events.push({ type: 'fairy', n: c.hp - before }); } }
-  if (sp && sp.id === 'storm') {
+  // summons (two can stack), the Sword's slashes and burning monsters
+  const crit = () => rng() < p.up.crit;
+  if (p.up.drone > 0 && !gunOff) { p.droneT -= dt; if (p.droneT <= 0) { const dp = { x: me.x - fwd.ty * 35, y: me.y + fwd.tx * 35, z: me.z + 45 }; p.droneT = blastFire(b, dp, 0, 0.8, false) ? blastSp.droneEvery(p.up.drone) : 0.05; } }
+  if (p.up.fairy > 0) { p.fairyT = (p.fairyT ?? blastSp.fairyCd(p.up.fairy)) - dt; if (p.fairyT <= 0) { p.fairyT = blastSp.fairyCd(p.up.fairy); const before = c.hp; c.hp = Math.min(blastMaxHp(b), c.hp + blastSp.fairyHeal(p.up.fairy)); if (c.hp > before) b.events.push({ type: 'fairy', n: c.hp - before }); } }
+  if (p.up.storm > 0) {
     p.novaT -= dt;
     if (p.novaT <= 0) {
-      const R = blastSp.novaR(p.sS), hit = b.foes.filter(f => blastDist(blastFoePos(b, f), me) < R + f.r);
-      if (hit.length) { p.novaT = blastSp.novaCd(p.sS); b.events.push({ type: 'nova', r: R }); for (const f of hit) { const cr = rng() < p.up.crit; blastDamage(b, f, blastSp.novaDmg(p.sS) * p.dmgAll * (cr ? 2 : 1), cr); } }
+      const R = blastSp.novaR(p.up.storm), hit = b.foes.filter(f => blastDist(blastFoePos(b, f), me) < R + f.r);
+      if (hit.length) { p.novaT = blastSp.novaCd(p.up.storm); b.events.push({ type: 'nova', r: R }); for (const f of hit) { const cr = crit(); blastDamage(b, f, blastSp.novaDmg(p.up.storm) * p.dmgNow * (cr ? p.critMul : 1), cr); } }
       else p.novaT = 0.2;
     }
   }
-  if (sp && sp.id === 'orbit') {
-    const n = blastSp.blades(p.sS);
+  if (p.up.orbit > 0) {
+    const n = blastSp.blades(p.up.orbit);
     for (let k = 0; k < n; k++) {
       const a = b.time * 3.2 + k * 6.283 / n, bp = { x: me.x + Math.cos(a) * 55, y: me.y + Math.sin(a) * 55, z: me.z + 8 };
-      for (const f of b.foes.slice()) { const q = blastFoePos(b, f); if (f.kind !== 'boss' && Math.hypot(q.x - bp.x, q.y - bp.y) < f.r + 12 && Math.abs(q.z - bp.z) < 80 && !(b.time < (p.bladeHit[f.id] || 0))) { p.bladeHit[f.id] = b.time + 0.4; const cr = rng() < p.up.crit; blastDamage(b, f, blastSp.bladeDmg(p.sS) * p.dmgAll * (cr ? 2 : 1), cr); } }
+      for (const f of b.foes.slice()) { const q = blastFoePos(b, f); if (f.kind !== 'boss' && Math.hypot(q.x - bp.x, q.y - bp.y) < f.r + 12 && Math.abs(q.z - bp.z) < 80 && !(b.time < (p.bladeHit[f.id] || 0))) { p.bladeHit[f.id] = b.time + 0.4; const cr = crit(); blastDamage(b, f, blastSp.bladeDmg(p.up.orbit) * p.dmgNow * (cr ? p.critMul : 1), cr); } }
+    }
+  }
+  if (p.up.sword > 0 && !gunOff && !huntNow) {               // the Sword: the dog slashes what's close (an open arena boss too)
+    p.swordT = (p.swordT ?? 0) - dt;
+    if (p.swordT <= 0) {
+      p.swordT = 1 / blastSp.slashes(p.up.sword);
+      const near = b.foes.filter(f => (f.kind === 'boss' ? blastBossOpen(b) && !f.ranged : blastDist(blastFoePos(b, f), me) < blastSp.swordR + f.r)).slice(0, blastSp.swordHits);
+      for (const f of near) { const cr = crit(); b.events.push({ type: 'slash', id: f.id }); blastShotHits(b, f, BLAST.gun.dmg * p.dmgNow * p.wMul * (cr ? p.critMul : 1), cr); }
+      if (!near.length) p.swordT = 0.05;
+    }
+  }
+  p.burnT = (p.burnT || 0) + dt;
+  if (p.burnT >= 0.25) {                                     // burning (the Flamethrower): damage 4 times a second; it spreads once a second
+    const k = p.burnT; p.burnT = 0; const spread = (p.spreadT = (p.spreadT || 0) + k) >= 1; if (spread) p.spreadT = 0;
+    for (const f of b.foes.slice()) if (f.burn > 0) {
+      f.burnT -= k; const dps = f.burn;
+      if (spread) { const q = blastFoePos(b, f); let best = null, bd = blastSp.burnSpread; for (const o of b.foes) if (o !== f && !(o.burn > 0)) { const d = blastDist(blastFoePos(b, o), q); if (d < bd) { bd = d; best = o; } } if (best) { best.burn = dps; best.burnT = blastSp.burnT; } }
+      if (f.burnT <= 0) f.burn = 0;
+      blastDamage(b, f, dps * k, false);
     }
   }
   for (let i = b.shots.length - 1; i >= 0; i--) {
@@ -4643,7 +4678,7 @@ function blastStep(b, inp, dt) {
   if (!b.choice && b.pending > 0) {
     b.pending--;
     const cards = blastCards(b);
-    if (cards.length) b.choice = cards;
+    if (cards.length) { b.choice = cards; b.rerolls = BLAST.rerolls; }
     else { c.coins += 25; b.events.push({ type: 'maxed' }); }   // nothing left to grow: coins instead
   }
 }
@@ -5062,6 +5097,8 @@ window.addEventListener('keydown', e => {
   if (e.repeat) return;
   if (state === 'menu' || state === 'building' || state === 'title' || state === 'garage' || state === 'settings') return;
   if (mode === 'blast' && state === 'levelup' && ['1', '2', '3', '4', '5'].includes(key)) { pickBlastCard(+key - 1); return; }
+  if (mode === 'blast' && state === 'levelup') { if (key === 'r' && blastReroll(blast)) { SFX.play('coin'); showBlastCards(); } return; }   // (no other keys while picking)
+  if (state === 'build') { if ((key === 'enter' || key === ' ') && e.target.tagName !== 'BUTTON') ovActions.firstChild?.click(); return; }
   if (mode === 'run' || mode === 'mad' || mode === 'race' || mode === 'blast') {        // Coin Run, Hunt, Madness, Race, Blast Ride: ← → lean (or jump across), ↑ / Space jumps
     if ((key === ' ' || key === 'enter') && !overlay.hidden) { if (e.target.tagName !== 'BUTTON') ovActions.firstChild?.click(); }
     else if (key === 'arrowup' || key === 'w' || key === ' ') runPress.jump = true;
@@ -6940,7 +6977,7 @@ const GUIDE = {
     'Tracks: tap ← → / ◀ ▶ to jump across (walls), Jump (↑) over blocks, hold ← or → to lean away from bars, Brake (↓) when rocks fall. Monsters cling on: a jump shakes them off.',
     'Bosses: on the inner (cyan) track the dog hits it, but over 3 s there and it bites. Jump its sweeps; go across from volleys and rain. In Sky City and space: grab 3 fuel cans, then Jump to glide out to it.',
     'Stages: Maze = find the finish fast; Glide\'n\'dive = smash the monster cars (a crash costs 50); Hunt = you aim, survive a minute.',
-    'Health 100; anything that isn\'t a monster costs 50. Each level up: 3 cards, +1 max health and 5% speed. Up to 10 augments, plus one weapon type (Shotgun, Bazooka, Sword, Staff) and one summon.',
+    'Health 100; anything that isn\'t a monster costs 50. Each level up: 3 cards, +1 max health and 5% speed. Up to 10 augments, at most 2 of each tag (weapon, damage, crit, attack rate, health, shield, defense, summon, jump, brake, utility); the 3 cards are always of 3 different tags, and you can reroll them once a level up. The Augments tab lists them all.',
     'After every segment: full health, the shop and a save. Knocked out: back to the checkpoint (before and after each boss).']],
   maze: ['Maze', [
     'A maze of one-way looping tracks: find a route from your start loop to the finish.',
@@ -6976,12 +7013,13 @@ const GUIDE = {
     'Stuck behind a coaster? Jump over it if you\'re faster (more coins, turbo, or it got bumped). Lean and jump at once to jump sideways onto the next track.',
     'Power boxes (gifts on every track): 🚀 Rocket flies at the coaster ahead (it can jump it), 📦 Crate lands on the track in front of it (or behind you if you lead), ⚡ Turbo. Fire with ↓ / Use. Further back, better powers.',
     'A track\'s coins come back a second after they\'re taken. 7 maps, one per zone; your best place and time are kept.']],
+  aug: ['Augments', []],                                  // (built from BLAST_UP, one tag at a time)
   controls: ['Controls', [
     'Phone: the buttons at the bottom (Lean ◀ ▶, Brake, Jump). In Settings, Steering: Tilt phone lets you turn the phone like a wheel to lean.',
     'Keyboard: ← → lean, ↑ / Space jump, ↓ brake, V seat view, R restart, T main menu, M full map (maze), Enter starts.',
     'Settings: graphics (lower it if the game is slow), day or night sky, sound, camera, and your coaster’s colours (Customize).']],
 };
-function showGuide(tab = 'blast') {
+function showGuide(tab = 'blast', tag = 'weapon') {
   leaveRun(); closeGarage();
   mode = 'maze'; huntLevel = null;
   document.body.dataset.mode = mode; delete document.body.dataset.hunt; delete document.body.dataset.mad;
@@ -6998,9 +7036,20 @@ function showGuide(tab = 'blast') {
     const body = document.createElement('div');
     body.className = 'guide';
     const ul = document.createElement('ul');
-    for (const t of GUIDE[tab][1]) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); }
-    body.appendChild(ul);
-    el.replaceChildren(row, body);
+    const items = tab !== 'aug' ? GUIDE[tab][1] : Object.values(BLAST_UP).filter(U => U.tag === tag).map(U => `${U.icon} ${U.name}: ${U.text(U.vals[0])}` + (U.from ? ` (from level ${U.from})` : ''));
+    for (const t of items) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); }
+    const parts = [row];
+    if (tab === 'aug') {                                    // a row of tags, and that tag's augments (so it fits a phone)
+      const tr = document.createElement('div'); tr.className = 'seg wrap';
+      for (const [k, name] of Object.entries(BLAST_TAGS)) {
+        const b = document.createElement('button'); b.textContent = name; b.setAttribute('aria-pressed', String(k === tag));
+        b.addEventListener('click', () => showGuide('aug', k)); tr.appendChild(b);
+      }
+      const intro = document.createElement('p'); intro.textContent = `Values for a silver card at level 1 (gold and diamond give more; Power boosts them all). At most ${BLAST.perTag} augments of a tag, ${BLAST.slots} in all.`;
+      parts.push(tr); body.appendChild(intro);
+    }
+    body.appendChild(ul); parts.push(body);
+    el.replaceChildren(...parts);
   } });
 }
 const FEEDBACK_URL = 'https://github.com/darthpsykoz/Roller-coaster-racer/issues';
@@ -8056,7 +8105,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_19', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_20', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
@@ -9881,8 +9930,8 @@ function drawRaceHud() {
 
 /* ----- Blast Ride (browser): the runs and arenas, monsters, shots, level-up cards and HUD ----- */
 // test builds: the characters a bot had at the start of each area's stages (tools/adventure-snapshots.js fills this in)
-const ADV_TEST_CHARS = /*ADV_TEST_CHARS*/{"normal":[[{"hp":100,"shield":0,"xp":0,"level":1,"coins":0,"items":{"dmg":0,"hp":0,"power":0,"cap":0},"aug":{},"weapon":null,"summon":null},{"hp":104,"shield":0,"xp":0,"level":5,"coins":37,"items":{"dmg":0,"hp":0,"power":0,"cap":0},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":1,"val":0.08},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"sword","lvl":1,"n":1},"summon":null},{"hp":146,"shield":0,"xp":24,"level":7,"coins":98,"items":{"dmg":0,"hp":0,"power":0,"cap":0},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":1,"val":0.08},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":1,"val":40}},"weapon":{"id":"sword","lvl":1,"n":1},"summon":null},{"hp":148,"shield":0,"xp":24,"level":9,"coins":44,"items":{"dmg":1,"hp":0,"power":0,"cap":0},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":1,"val":0.08},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":1,"val":40},"dmg":{"lvl":1,"val":0.1}},"weapon":{"id":"sword","lvl":2,"n":2},"summon":null}],[{"hp":189,"shield":0,"xp":92,"level":10,"coins":79,"items":{"dmg":1,"hp":1,"power":0,"cap":0},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":1,"val":0.08},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":1,"val":0.1}},"weapon":{"id":"sword","lvl":2,"n":2},"summon":null},{"hp":199.25,"shield":0,"xp":65,"level":12,"coins":2,"items":{"dmg":1,"hp":1,"power":1,"cap":0},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":2,"val":0.22},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":2,"val":0.28}},"weapon":{"id":"sword","lvl":2,"n":2},"summon":null},{"hp":201.25,"shield":0,"xp":24,"level":14,"coins":48,"items":{"dmg":1,"hp":1,"power":1,"cap":0},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":2,"val":0.22},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":2,"val":0.28}},"weapon":{"id":"sword","lvl":3,"n":3},"summon":null},{"hp":202.25,"shield":0,"xp":115,"level":15,"coins":79,"items":{"dmg":1,"hp":1,"power":1,"cap":0},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":2,"val":0.22},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":2,"val":0.28}},"weapon":{"id":"sword","lvl":3,"n":3},"summon":{"id":"banner","lvl":1,"n":1}}],[{"hp":204.25,"shield":0,"xp":31,"level":17,"coins":25,"items":{"dmg":2,"hp":1,"power":1,"cap":0},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":2,"val":0.22},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":2,"val":0.28},"range":{"lvl":1,"val":0.24}},"weapon":{"id":"sword","lvl":3,"n":3},"summon":{"id":"banner","lvl":1,"n":1}},{"hp":205.25,"shield":0,"xp":155,"level":18,"coins":63,"items":{"dmg":2,"hp":1,"power":1,"cap":0},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":2,"val":0.22},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":2,"val":0.28},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6}},"weapon":{"id":"sword","lvl":3,"n":3},"summon":{"id":"banner","lvl":1,"n":1}},{"hp":207.25,"shield":0,"xp":74,"level":20,"coins":102,"items":{"dmg":2,"hp":1,"power":1,"cap":0},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":2,"val":0.22},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":2,"val":0.28},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":1,"val":0.4}},"weapon":{"id":"sword","lvl":3,"n":3},"summon":{"id":"banner","lvl":1,"n":1}},{"hp":208.25,"shield":0,"xp":172,"level":21,"coins":48,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":2,"val":0.22},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":3,"val":0.46},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":1,"val":0.4}},"weapon":{"id":"sword","lvl":3,"n":3},"summon":{"id":"banner","lvl":1,"n":1}}],[{"hp":210.25,"shield":0,"xp":18,"level":23,"coins":175,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.36},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":3,"val":0.46},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":1,"val":0.4}},"weapon":{"id":"sword","lvl":3,"n":3},"summon":{"id":"banner","lvl":1,"n":1}},{"hp":211.25,"shield":0,"xp":109,"level":24,"coins":198,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.36},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":4,"val":0.56},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":1,"val":0.4}},"weapon":{"id":"sword","lvl":3,"n":3},"summon":{"id":"banner","lvl":1,"n":1}},{"hp":212.25,"shield":0,"xp":225,"level":25,"coins":63,"items":{"dmg":2,"hp":1,"power":1,"cap":2},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.36},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":4,"val":0.56},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":2,"val":0.8}},"weapon":{"id":"sword","lvl":3,"n":3},"summon":{"id":"banner","lvl":1,"n":1}},{"hp":213.25,"shield":0,"xp":244,"level":26,"coins":94,"items":{"dmg":2,"hp":1,"power":1,"cap":2},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.36},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":5,"val":0.74},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":2,"val":0.8}},"weapon":{"id":"sword","lvl":3,"n":3},"summon":{"id":"banner","lvl":1,"n":1}}],[{"hp":240.25,"shield":0,"xp":3,"level":28,"coins":46,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.36},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":5,"val":0.74},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":3,"val":1.05}},"weapon":{"id":"sword","lvl":3,"n":3},"summon":{"id":"banner","lvl":1,"n":1}},{"hp":241.25,"shield":0,"xp":71,"level":29,"coins":69,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.36},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":5,"val":0.74},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":3,"val":1.05}},"weapon":{"id":"sword","lvl":4,"n":4},"summon":{"id":"banner","lvl":1,"n":1}},{"hp":242.25,"shield":0,"xp":187,"level":30,"coins":113,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.36},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":5,"val":0.74},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":4,"val":1.3}},"weapon":{"id":"sword","lvl":4,"n":4},"summon":{"id":"banner","lvl":1,"n":1}},{"hp":243.25,"shield":0,"xp":186,"level":31,"coins":161,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.36},"shield":{"lvl":1,"val":0.5},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":5,"val":0.74},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":4,"val":1.3}},"weapon":{"id":"sword","lvl":4,"n":4},"summon":{"id":"banner","lvl":2,"n":2}}],[{"hp":252.5,"shield":0,"xp":181,"level":32,"coins":98,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.36},"shield":{"lvl":2,"val":1},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":5,"val":0.74},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":4,"val":1.3}},"weapon":{"id":"sword","lvl":4,"n":4},"summon":{"id":"banner","lvl":2,"n":2}},{"hp":253.5,"shield":0,"xp":283,"level":33,"coins":117,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":4,"val":0.44},"shield":{"lvl":2,"val":1},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":5,"val":0.74},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":4,"val":1.3}},"weapon":{"id":"sword","lvl":4,"n":4},"summon":{"id":"banner","lvl":2,"n":2}},{"hp":255.5,"shield":0,"xp":54,"level":35,"coins":161,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":4,"val":0.44},"shield":{"lvl":2,"val":1},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":5,"val":0.74},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":4,"val":1.3}},"weapon":{"id":"sword","lvl":5,"n":5},"summon":{"id":"banner","lvl":2,"n":2}},{"hp":256.5,"shield":0,"xp":20,"level":36,"coins":200,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":4,"val":0.44},"shield":{"lvl":2,"val":1},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":5,"val":0.74},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":4,"val":1.3}},"weapon":{"id":"sword","lvl":5,"n":5},"summon":{"id":"banner","lvl":3,"n":3}}],[{"hp":257.5,"shield":0,"xp":28,"level":37,"coins":44,"items":{"dmg":2,"hp":2,"power":2,"cap":3},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":4,"val":0.44},"shield":{"lvl":2,"val":1},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":5,"val":0.74},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":4,"val":1.3}},"weapon":{"id":"sword","lvl":5,"n":5},"summon":{"id":"banner","lvl":3,"n":3}},{"hp":258.5,"shield":0,"xp":130,"level":38,"coins":88,"items":{"dmg":2,"hp":2,"power":2,"cap":3},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":4,"val":0.44},"shield":{"lvl":2,"val":1},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":6,"val":0.92},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":4,"val":1.3}},"weapon":{"id":"sword","lvl":5,"n":5},"summon":{"id":"banner","lvl":3,"n":3}},{"hp":259.5,"shield":0,"xp":263,"level":39,"coins":159,"items":{"dmg":2,"hp":2,"power":2,"cap":3},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":5,"val":0.52},"shield":{"lvl":2,"val":1},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":6,"val":0.92},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":4,"val":1.3}},"weapon":{"id":"sword","lvl":5,"n":5},"summon":{"id":"banner","lvl":3,"n":3}},{"hp":260.5,"shield":0,"xp":226,"level":40,"coins":198,"items":{"dmg":2,"hp":2,"power":2,"cap":3},"aug":{"crit":{"lvl":1,"val":0.15},"rate":{"lvl":5,"val":0.52},"shield":{"lvl":2,"val":1},"maxhp":{"lvl":2,"val":55},"dmg":{"lvl":6,"val":0.92},"range":{"lvl":1,"val":0.24},"jumpheal":{"lvl":1,"val":1.6},"regen":{"lvl":4,"val":1.3}},"weapon":{"id":"sword","lvl":5,"n":5},"summon":{"id":"banner","lvl":6,"n":4}}]],"hard":[[{"hp":100,"shield":0,"xp":0,"level":1,"coins":0,"items":{"dmg":0,"hp":0,"power":0,"cap":0},"aug":{},"weapon":null,"summon":null},{"hp":128,"shield":0,"xp":26,"level":4,"coins":28,"items":{"dmg":0,"hp":0,"power":0,"cap":0},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":1,"val":25}},"weapon":null,"summon":{"id":"storm","lvl":1,"n":1}},{"hp":130,"shield":0,"xp":56,"level":6,"coins":73,"items":{"dmg":0,"hp":0,"power":0,"cap":0},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":1,"val":25},"dmg":{"lvl":1,"val":0.18}},"weapon":{"id":"staff","lvl":1,"n":1},"summon":{"id":"storm","lvl":1,"n":1}},{"hp":132,"shield":0,"xp":56,"level":8,"coins":7,"items":{"dmg":1,"hp":0,"power":0,"cap":0},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":1,"val":25},"dmg":{"lvl":1,"val":0.18},"crit":{"lvl":1,"val":0.09}},"weapon":{"id":"staff","lvl":1,"n":1},"summon":{"id":"storm","lvl":3,"n":2}}],[{"hp":199,"shield":0,"xp":58,"level":10,"coins":34,"items":{"dmg":1,"hp":1,"power":0,"cap":0},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":2,"val":65},"dmg":{"lvl":1,"val":0.18},"crit":{"lvl":1,"val":0.09}},"weapon":{"id":"staff","lvl":2,"n":2},"summon":{"id":"storm","lvl":3,"n":2}},{"hp":201,"shield":0,"xp":22,"level":12,"coins":57,"items":{"dmg":1,"hp":1,"power":0,"cap":0},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":2,"val":65},"dmg":{"lvl":1,"val":0.18},"crit":{"lvl":1,"val":0.09},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15}},"weapon":{"id":"staff","lvl":2,"n":2},"summon":{"id":"storm","lvl":3,"n":2}},{"hp":202,"shield":0,"xp":110,"level":13,"coins":95,"items":{"dmg":1,"hp":1,"power":0,"cap":0},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":2,"val":65},"dmg":{"lvl":1,"val":0.18},"crit":{"lvl":1,"val":0.09},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15}},"weapon":{"id":"staff","lvl":5,"n":3},"summon":{"id":"storm","lvl":3,"n":2}},{"hp":213.75,"shield":0,"xp":34,"level":15,"coins":21,"items":{"dmg":1,"hp":1,"power":1,"cap":0},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":2,"val":65},"dmg":{"lvl":1,"val":0.18},"crit":{"lvl":1,"val":0.09},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":1,"val":0.08},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":5,"n":3},"summon":{"id":"storm","lvl":3,"n":2}}],[{"hp":214.75,"shield":0,"xp":86,"level":16,"coins":173,"items":{"dmg":1,"hp":1,"power":1,"cap":0},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":2,"val":65},"dmg":{"lvl":1,"val":0.18},"crit":{"lvl":1,"val":0.09},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":2,"val":0.16},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":5,"n":3},"summon":{"id":"storm","lvl":3,"n":2}},{"hp":245.5,"shield":0,"xp":3,"level":18,"coins":93,"items":{"dmg":1,"hp":1,"power":1,"cap":1},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":1,"val":0.18},"crit":{"lvl":1,"val":0.09},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.4},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":5,"n":3},"summon":{"id":"storm","lvl":3,"n":2}},{"hp":246.5,"shield":0,"xp":103,"level":19,"coins":137,"items":{"dmg":1,"hp":1,"power":1,"cap":1},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":1,"val":0.18},"crit":{"lvl":1,"val":0.09},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.4},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":5,"n":3},"summon":{"id":"storm","lvl":3,"n":2}},{"hp":247.5,"shield":0,"xp":190,"level":20,"coins":177,"items":{"dmg":1,"hp":1,"power":1,"cap":1},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":1,"val":0.18},"crit":{"lvl":1,"val":0.09},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.4},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":3,"n":2}}],[{"hp":249.5,"shield":0,"xp":33,"level":22,"coins":113,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":2,"val":0.28},"crit":{"lvl":1,"val":0.09},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.4},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":3,"n":2}},{"hp":250.5,"shield":0,"xp":127,"level":23,"coins":129,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":2,"val":0.28},"crit":{"lvl":2,"val":0.18},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.4},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":3,"n":2}},{"hp":252.5,"shield":0,"xp":0,"level":25,"coins":196,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":2,"val":0.28},"crit":{"lvl":2,"val":0.18},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.4},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":5,"n":3}},{"hp":278.5,"shield":0,"xp":71,"level":26,"coins":24,"items":{"dmg":2,"hp":2,"power":1,"cap":1},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":3,"val":0.58},"crit":{"lvl":2,"val":0.18},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":3,"val":0.4},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":5,"n":3}}],[{"hp":279.5,"shield":0,"xp":134,"level":27,"coins":161,"items":{"dmg":2,"hp":2,"power":1,"cap":1},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":3,"val":0.58},"crit":{"lvl":2,"val":0.18},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":4,"val":0.54},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":5,"n":3}},{"hp":280.5,"shield":0,"xp":248,"level":28,"coins":183,"items":{"dmg":2,"hp":2,"power":1,"cap":1},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":3,"val":0.58},"crit":{"lvl":3,"val":0.27},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":4,"val":0.54},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":5,"n":3}},{"hp":282.5,"shield":0,"xp":79,"level":30,"coins":36,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":4,"val":0.68},"crit":{"lvl":3,"val":0.27},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":4,"val":0.54},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":5,"n":3}},{"hp":283.5,"shield":0,"xp":138,"level":31,"coins":74,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":5,"val":0.86},"crit":{"lvl":3,"val":0.27},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":4,"val":0.54},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":5,"n":3}}],[{"hp":298,"shield":0,"xp":180,"level":32,"coins":16,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":5,"val":0.86},"crit":{"lvl":3,"val":0.27},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":5,"val":0.78},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":5,"n":3}},{"hp":299,"shield":0,"xp":304,"level":33,"coins":54,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":5,"val":0.86},"crit":{"lvl":3,"val":0.27},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":1,"val":0.15},"rate":{"lvl":5,"val":0.78},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":6,"n":4}},{"hp":301,"shield":0,"xp":116,"level":35,"coins":108,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":5,"val":0.86},"crit":{"lvl":3,"val":0.27},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":2,"val":0.3},"rate":{"lvl":5,"val":0.78},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":8,"n":4},"summon":{"id":"storm","lvl":6,"n":4}},{"hp":302,"shield":0,"xp":181,"level":36,"coins":152,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"armor":{"lvl":1,"val":0.05},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":5,"val":0.86},"crit":{"lvl":3,"val":0.27},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":2,"val":0.3},"rate":{"lvl":5,"val":0.78},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":9,"n":5},"summon":{"id":"storm","lvl":6,"n":4}}],[{"hp":303,"shield":0,"xp":200,"level":37,"coins":286,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"armor":{"lvl":2,"val":0.14},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":5,"val":0.86},"crit":{"lvl":3,"val":0.27},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":2,"val":0.3},"rate":{"lvl":5,"val":0.78},"shield":{"lvl":1,"val":0.5}},"weapon":{"id":"staff","lvl":9,"n":5},"summon":{"id":"storm","lvl":6,"n":4}},{"hp":304,"shield":0,"xp":339,"level":38,"coins":3,"items":{"dmg":2,"hp":2,"power":2,"cap":3},"aug":{"armor":{"lvl":2,"val":0.14},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":5,"val":0.86},"crit":{"lvl":3,"val":0.27},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":2,"val":0.3},"rate":{"lvl":5,"val":0.78},"shield":{"lvl":2,"val":1}},"weapon":{"id":"staff","lvl":9,"n":5},"summon":{"id":"storm","lvl":6,"n":4}},{"hp":306,"shield":0,"xp":97,"level":40,"coins":59,"items":{"dmg":2,"hp":2,"power":2,"cap":3},"aug":{"armor":{"lvl":2,"val":0.14},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":6,"val":1.04},"crit":{"lvl":3,"val":0.27},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":2,"val":0.3},"rate":{"lvl":5,"val":0.78},"shield":{"lvl":2,"val":1}},"weapon":{"id":"staff","lvl":9,"n":5},"summon":{"id":"storm","lvl":6,"n":4}},{"hp":307,"shield":0,"xp":158,"level":41,"coins":90,"items":{"dmg":2,"hp":2,"power":2,"cap":3},"aug":{"armor":{"lvl":2,"val":0.14},"maxhp":{"lvl":3,"val":90},"dmg":{"lvl":6,"val":1.04},"crit":{"lvl":3,"val":0.27},"dbljump":{"lvl":1,"val":0.6},"regen":{"lvl":2,"val":0.3},"rate":{"lvl":5,"val":0.78},"shield":{"lvl":2,"val":1}},"weapon":{"id":"staff","lvl":11,"n":6},"summon":{"id":"storm","lvl":6,"n":4}}]]}/*/ADV_TEST_CHARS*/;
-const BLAST_VERSION = 'Adventure test 11 (boss attack sounds; Test screen: jump to any stage)';
+const ADV_TEST_CHARS = /*ADV_TEST_CHARS*/{"normal":[[{"hp":100,"shield":0,"xp":0,"level":1,"coins":0,"items":{"dmg":0,"hp":0,"power":0,"cap":0},"aug":{}},{"hp":103,"shield":0,"xp":41,"level":4,"coins":43,"items":{"dmg":0,"hp":0,"power":0,"cap":0},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":1,"val":2},"drone":{"lvl":1,"val":1}}},{"hp":131,"shield":0,"xp":16,"level":7,"coins":4,"items":{"dmg":1,"hp":0,"power":0,"cap":0},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":1,"val":2},"drone":{"lvl":1,"val":1},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":1,"val":1}}},{"hp":133,"shield":0,"xp":32,"level":9,"coins":49,"items":{"dmg":1,"hp":0,"power":0,"cap":0},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":2,"val":4},"drone":{"lvl":1,"val":1},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":1,"val":1},"rate":{"lvl":1,"val":0.14}}}],[{"hp":160,"shield":0,"xp":8,"level":11,"coins":85,"items":{"dmg":1,"hp":1,"power":0,"cap":0},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":2,"val":4},"drone":{"lvl":1,"val":1},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":1,"val":1},"rate":{"lvl":1,"val":0.14},"dmg":{"lvl":1,"val":0.1}}},{"hp":164.75,"shield":0,"xp":104,"level":12,"coins":8,"items":{"dmg":1,"hp":1,"power":1,"cap":0},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":2,"val":4},"drone":{"lvl":1,"val":1},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":1,"val":1},"rate":{"lvl":1,"val":0.14},"dmg":{"lvl":1,"val":0.1},"shield":{"lvl":1,"val":0.5}}},{"hp":166.75,"shield":0,"xp":74,"level":14,"coins":48,"items":{"dmg":1,"hp":1,"power":1,"cap":0},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":2,"val":4},"drone":{"lvl":1,"val":1},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":1,"val":1},"rate":{"lvl":1,"val":0.14},"dmg":{"lvl":1,"val":0.1},"shield":{"lvl":1,"val":0.5},"crit":{"lvl":1,"val":0.05}}},{"hp":168.75,"shield":0,"xp":9,"level":16,"coins":74,"items":{"dmg":1,"hp":1,"power":1,"cap":0},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":1,"val":1},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":1,"val":1},"rate":{"lvl":1,"val":0.14},"dmg":{"lvl":1,"val":0.1},"shield":{"lvl":1,"val":0.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}}],[{"hp":169.75,"shield":0,"xp":77,"level":17,"coins":120,"items":{"dmg":1,"hp":1,"power":1,"cap":1},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":1,"val":1},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":1,"val":1},"rate":{"lvl":1,"val":0.14},"dmg":{"lvl":2,"val":0.2},"shield":{"lvl":1,"val":0.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":170.75,"shield":0,"xp":180,"level":18,"coins":158,"items":{"dmg":1,"hp":1,"power":1,"cap":1},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":1,"val":1},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":1,"val":1},"rate":{"lvl":2,"val":0.22},"dmg":{"lvl":2,"val":0.2},"shield":{"lvl":1,"val":0.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":172.75,"shield":0,"xp":83,"level":20,"coins":7,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":1,"val":1},"rate":{"lvl":2,"val":0.22},"dmg":{"lvl":2,"val":0.2},"shield":{"lvl":1,"val":0.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":173.75,"shield":0,"xp":161,"level":21,"coins":53,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":1,"val":1},"rate":{"lvl":2,"val":0.22},"dmg":{"lvl":3,"val":0.3},"shield":{"lvl":1,"val":0.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}}],[{"hp":174.75,"shield":0,"xp":213,"level":22,"coins":164,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":1,"val":1},"rate":{"lvl":3,"val":0.36},"dmg":{"lvl":3,"val":0.3},"shield":{"lvl":1,"val":0.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":176.75,"shield":0,"xp":56,"level":24,"coins":187,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":2,"val":3},"rate":{"lvl":3,"val":0.36},"dmg":{"lvl":3,"val":0.3},"shield":{"lvl":2,"val":1},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":202.75,"shield":0,"xp":164,"level":25,"coins":42,"items":{"dmg":2,"hp":2,"power":1,"cap":1},"aug":{"jumpshock":{"lvl":1,"val":2},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":2,"val":3},"rate":{"lvl":3,"val":0.36},"dmg":{"lvl":3,"val":0.3},"shield":{"lvl":3,"val":1.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":203.75,"shield":0,"xp":224,"level":26,"coins":74,"items":{"dmg":2,"hp":2,"power":1,"cap":1},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":2,"val":3},"rate":{"lvl":3,"val":0.36},"dmg":{"lvl":3,"val":0.3},"shield":{"lvl":3,"val":1.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}}],[{"hp":204.75,"shield":0,"xp":267,"level":27,"coins":26,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":2,"val":3},"rate":{"lvl":4,"val":0.6},"dmg":{"lvl":3,"val":0.3},"shield":{"lvl":3,"val":1.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":206.75,"shield":0,"xp":61,"level":29,"coins":50,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":2,"val":3},"rate":{"lvl":4,"val":0.6},"dmg":{"lvl":5,"val":0.5},"shield":{"lvl":3,"val":1.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":207.75,"shield":0,"xp":167,"level":30,"coins":93,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":2,"val":3},"rate":{"lvl":4,"val":0.6},"dmg":{"lvl":5,"val":0.5},"shield":{"lvl":3,"val":1.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":208.75,"shield":0,"xp":163,"level":31,"coins":140,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":3,"val":4},"rate":{"lvl":4,"val":0.6},"dmg":{"lvl":5,"val":0.5},"shield":{"lvl":3,"val":1.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}}],[{"hp":213.5,"shield":0,"xp":171,"level":32,"coins":73,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":4,"val":7},"rate":{"lvl":4,"val":0.6},"dmg":{"lvl":5,"val":0.5},"shield":{"lvl":3,"val":1.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":214.5,"shield":0,"xp":277,"level":33,"coins":92,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":4,"val":7},"rate":{"lvl":5,"val":0.74},"dmg":{"lvl":5,"val":0.5},"shield":{"lvl":3,"val":1.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":216.5,"shield":0,"xp":62,"level":35,"coins":136,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":2,"val":3},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":4,"val":7},"rate":{"lvl":5,"val":0.74},"dmg":{"lvl":5,"val":0.5},"shield":{"lvl":4,"val":2.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":217.5,"shield":0,"xp":72,"level":36,"coins":170,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":3,"val":4},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":4,"val":7},"rate":{"lvl":5,"val":0.74},"dmg":{"lvl":5,"val":0.5},"shield":{"lvl":4,"val":2.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}}],[{"hp":218.5,"shield":0,"xp":67,"level":37,"coins":14,"items":{"dmg":2,"hp":2,"power":2,"cap":3},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":4,"val":7},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":4,"val":7},"rate":{"lvl":5,"val":0.74},"dmg":{"lvl":5,"val":0.5},"shield":{"lvl":4,"val":2.5},"crit":{"lvl":1,"val":0.05},"armor":{"lvl":1,"val":0.05}}},{"hp":219.5,"shield":0,"xp":162,"level":38,"coins":58,"items":{"dmg":2,"hp":2,"power":2,"cap":3},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":4,"val":7},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":4,"val":7},"rate":{"lvl":5,"val":0.74},"dmg":{"lvl":5,"val":0.5},"shield":{"lvl":4,"val":2.5},"crit":{"lvl":2,"val":0.1},"armor":{"lvl":1,"val":0.05}}},{"hp":220.5,"shield":0,"xp":288,"level":39,"coins":129,"items":{"dmg":2,"hp":2,"power":2,"cap":3},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":4,"val":7},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":4,"val":7},"rate":{"lvl":5,"val":0.74},"dmg":{"lvl":6,"val":0.6},"shield":{"lvl":4,"val":2.5},"crit":{"lvl":2,"val":0.1},"armor":{"lvl":1,"val":0.05}}},{"hp":221.5,"shield":0,"xp":258,"level":40,"coins":165,"items":{"dmg":2,"hp":2,"power":2,"cap":3},"aug":{"jumpshock":{"lvl":2,"val":7},"bazooka":{"lvl":3,"val":5},"drone":{"lvl":5,"val":8},"maxhp":{"lvl":1,"val":25},"sword":{"lvl":4,"val":7},"rate":{"lvl":5,"val":0.74},"dmg":{"lvl":6,"val":0.6},"shield":{"lvl":4,"val":2.5},"crit":{"lvl":2,"val":0.1},"armor":{"lvl":1,"val":0.05}}}]],"hard":[[{"hp":100,"shield":0,"xp":0,"level":1,"coins":0,"items":{"dmg":0,"hp":0,"power":0,"cap":0},"aug":{}},{"hp":103,"shield":0,"xp":29,"level":4,"coins":28,"items":{"dmg":0,"hp":0,"power":0,"cap":0},"aug":{"dmg":{"lvl":1,"val":0.1},"overshield":{"lvl":1,"val":4},"regen":{"lvl":1,"val":0.4}}},{"hp":105,"shield":0,"xp":54,"level":6,"coins":73,"items":{"dmg":0,"hp":0,"power":0,"cap":0},"aug":{"dmg":{"lvl":1,"val":0.1},"staff":{"lvl":1,"val":1},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":1,"val":0.05}}},{"hp":107,"shield":0,"xp":53,"level":8,"coins":8,"items":{"dmg":1,"hp":0,"power":0,"cap":0},"aug":{"dmg":{"lvl":1,"val":0.1},"staff":{"lvl":1,"val":1},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":1,"val":0.05},"rate":{"lvl":2,"val":0.28}}}],[{"hp":134,"shield":0,"xp":25,"level":10,"coins":34,"items":{"dmg":1,"hp":1,"power":0,"cap":0},"aug":{"dmg":{"lvl":1,"val":0.1},"staff":{"lvl":1,"val":1},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":2,"val":0.14},"rate":{"lvl":2,"val":0.28}}},{"hp":135,"shield":0,"xp":105,"level":11,"coins":62,"items":{"dmg":1,"hp":1,"power":0,"cap":0},"aug":{"dmg":{"lvl":2,"val":0.28},"staff":{"lvl":1,"val":1},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":2,"val":0.14},"rate":{"lvl":2,"val":0.28}}},{"hp":137,"shield":0,"xp":61,"level":13,"coins":3,"items":{"dmg":1,"hp":1,"power":1,"cap":0},"aug":{"dmg":{"lvl":2,"val":0.28},"staff":{"lvl":1,"val":1},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":2,"val":0.14},"rate":{"lvl":2,"val":0.28},"orbit":{"lvl":1,"val":2}}},{"hp":138,"shield":0,"xp":124,"level":14,"coins":34,"items":{"dmg":1,"hp":1,"power":1,"cap":0},"aug":{"dmg":{"lvl":2,"val":0.28},"staff":{"lvl":1,"val":1},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":2,"val":0.14},"rate":{"lvl":2,"val":0.28},"orbit":{"lvl":1,"val":2},"rage":{"lvl":1,"val":0.4}}}],[{"hp":140,"shield":0,"xp":15,"level":16,"coins":82,"items":{"dmg":1,"hp":1,"power":1,"cap":1},"aug":{"dmg":{"lvl":3,"val":0.38},"staff":{"lvl":1,"val":1},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":2,"val":0.14},"rate":{"lvl":2,"val":0.28},"orbit":{"lvl":1,"val":2},"rage":{"lvl":1,"val":0.4}}},{"hp":141,"shield":0,"xp":116,"level":17,"coins":101,"items":{"dmg":1,"hp":1,"power":1,"cap":1},"aug":{"dmg":{"lvl":3,"val":0.38},"staff":{"lvl":1,"val":1},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":2,"val":0.14},"rate":{"lvl":2,"val":0.28},"orbit":{"lvl":1,"val":2},"rage":{"lvl":1,"val":0.4},"frenzy":{"lvl":1,"val":2}}},{"hp":143,"shield":0,"xp":38,"level":19,"coins":146,"items":{"dmg":1,"hp":1,"power":1,"cap":1},"aug":{"dmg":{"lvl":3,"val":0.38},"staff":{"lvl":1,"val":1},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":2,"val":0.14},"rate":{"lvl":2,"val":0.28},"orbit":{"lvl":1,"val":2},"rage":{"lvl":1,"val":0.4},"frenzy":{"lvl":1,"val":2},"sword":{"lvl":1,"val":1}}},{"hp":144,"shield":0,"xp":120,"level":20,"coins":186,"items":{"dmg":1,"hp":1,"power":1,"cap":1},"aug":{"dmg":{"lvl":3,"val":0.38},"staff":{"lvl":1,"val":1},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":2,"val":0.28},"orbit":{"lvl":1,"val":2},"rage":{"lvl":1,"val":0.4},"frenzy":{"lvl":1,"val":2},"sword":{"lvl":1,"val":1}}}],[{"hp":145,"shield":0,"xp":138,"level":21,"coins":26,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"dmg":{"lvl":3,"val":0.38},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":2,"val":0.28},"orbit":{"lvl":1,"val":2},"rage":{"lvl":1,"val":0.4},"frenzy":{"lvl":1,"val":2},"sword":{"lvl":1,"val":1}}},{"hp":147,"shield":0,"xp":0,"level":23,"coins":46,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"dmg":{"lvl":4,"val":0.48},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":2,"val":0.28},"orbit":{"lvl":2,"val":3},"rage":{"lvl":1,"val":0.4},"frenzy":{"lvl":1,"val":2},"sword":{"lvl":1,"val":1}}},{"hp":148,"shield":0,"xp":138,"level":24,"coins":104,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"dmg":{"lvl":4,"val":0.48},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":2,"val":0.28},"orbit":{"lvl":1,"val":2},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":1,"val":2},"sword":{"lvl":1,"val":1}}},{"hp":149,"shield":0,"xp":237,"level":25,"coins":133,"items":{"dmg":2,"hp":1,"power":1,"cap":1},"aug":{"dmg":{"lvl":4,"val":0.48},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":1,"val":2},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":1,"val":2},"sword":{"lvl":1,"val":1}}}],[{"hp":151,"shield":0,"xp":26,"level":27,"coins":69,"items":{"dmg":2,"hp":1,"power":1,"cap":2},"aug":{"dmg":{"lvl":4,"val":0.48},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":1,"val":2},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":2,"val":6.5},"sword":{"lvl":1,"val":1}}},{"hp":152,"shield":0,"xp":138,"level":28,"coins":84,"items":{"dmg":2,"hp":1,"power":1,"cap":2},"aug":{"dmg":{"lvl":4,"val":0.48},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":2,"val":3},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":2,"val":6.5},"sword":{"lvl":1,"val":1}}},{"hp":154,"shield":0,"xp":4,"level":30,"coins":138,"items":{"dmg":2,"hp":1,"power":1,"cap":2},"aug":{"dmg":{"lvl":4,"val":0.48},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":3,"val":4},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":2,"val":6.5},"sword":{"lvl":1,"val":1}}},{"hp":155,"shield":0,"xp":3,"level":31,"coins":175,"items":{"dmg":2,"hp":1,"power":1,"cap":2},"aug":{"dmg":{"lvl":5,"val":0.78},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":3,"val":4},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":2,"val":6.5},"sword":{"lvl":1,"val":1}}}],[{"hp":180,"shield":0,"xp":317,"level":31,"coins":26,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"dmg":{"lvl":5,"val":0.78},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":3,"val":4},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":2,"val":6.5},"sword":{"lvl":1,"val":1}}},{"hp":182,"shield":0,"xp":125,"level":33,"coins":65,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"dmg":{"lvl":5,"val":0.78},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":3,"val":4},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":3,"val":9.5},"sword":{"lvl":2,"val":2}}},{"hp":183,"shield":0,"xp":272,"level":34,"coins":109,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"dmg":{"lvl":5,"val":0.78},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":4,"val":0.24},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":3,"val":4},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":3,"val":8.5},"sword":{"lvl":2,"val":2}}},{"hp":184,"shield":0,"xp":277,"level":35,"coins":162,"items":{"dmg":2,"hp":2,"power":1,"cap":2},"aug":{"dmg":{"lvl":5,"val":0.78},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":4,"val":7},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":3,"val":8.5},"sword":{"lvl":3,"val":4}}}],[{"hp":185,"shield":0,"xp":273,"level":36,"coins":0,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"dmg":{"lvl":5,"val":0.78},"staff":{"lvl":2,"val":2},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":4,"val":7},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":3,"val":8.5},"sword":{"lvl":4,"val":6}}},{"hp":187,"shield":0,"xp":24,"level":38,"coins":26,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"dmg":{"lvl":5,"val":0.78},"staff":{"lvl":3,"val":3},"bumper":{"lvl":1,"val":9},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":4,"val":0.44},"orbit":{"lvl":4,"val":7},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":3,"val":8.5},"sword":{"lvl":4,"val":6}}},{"hp":188,"shield":0,"xp":250,"level":39,"coins":84,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"dmg":{"lvl":5,"val":0.78},"staff":{"lvl":3,"val":4},"bumper":{"lvl":2,"val":15},"regen":{"lvl":1,"val":0.25},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":5,"val":9},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":3,"val":8.5},"sword":{"lvl":4,"val":6}}},{"hp":189,"shield":0,"xp":267,"level":40,"coins":115,"items":{"dmg":2,"hp":2,"power":2,"cap":2},"aug":{"dmg":{"lvl":5,"val":0.78},"staff":{"lvl":3,"val":4},"bumper":{"lvl":2,"val":15},"regen":{"lvl":2,"val":0.65},"crit":{"lvl":3,"val":0.19},"rate":{"lvl":3,"val":0.36},"orbit":{"lvl":5,"val":9},"rage":{"lvl":2,"val":1.5},"frenzy":{"lvl":3,"val":8.5},"sword":{"lvl":4,"val":6}}}]]}/*/ADV_TEST_CHARS*/;
+const BLAST_VERSION = 'Adventure test 12 (augment tags, rerolls, new augments, My build)';
 const BLAST_TIER = [['Silver', '#c7ced8', '#20263a'], ['Gold', '#ffcf3f', '#2a1f00'], ['Diamond', '#7fe6ff', '#062a38']];
 const BLAST_STAGE_NAME = { run: 'Ride', arena: 'Elite arena', boss: 'Boss', hunt: 'Hunt', glide: 'Glide\'n\'dive arena', maze: 'Maze' };
 // the hunt: you look round (drag, or hold ← →) and the gun fires through the crosshair in the middle of the screen
@@ -10085,6 +10134,7 @@ function showBlastReady() {
   };
   const acts = saved ? [{ label: 'Continue', run: () => begin(false) }, { label: 'New run', run: () => { if (confirm('Start a new run? Your saved run (and its augments, items and coins) will be lost.')) begin(true); } }]
     : [{ label: 'Start', run: () => begin(true) }];
+  if (saved) acts.push({ label: '📋 My build', run: () => showAdvBuild(advNorm(advCopy(saved.ch)), showBlastReady), cls: 'secondary' });
   if (TEST_BUILD && ADV_TEST_CHARS) acts.push({ label: 'Test…', run: showAdvTest, cls: 'secondary' });   // (testing: jump to any stage)
   showOverlay('Adventure', 'Ride from the plains to space with one coaster and its dog. Each area: a maze, a Glide\'n\'dive and a hunt, each after a ride, then the boss. More in the Guide.',
     [...acts, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. T goes to the main menu.', custom: el => {
@@ -10110,7 +10160,7 @@ function showAdvTest() {
         segRow('Stage', [[0, 'Maze'], [1, "Glide'n'dive"], [2, 'Hunt'], [3, 'Boss']], T.seg, v => set('seg', v)),
         segRow('Start at', [['ride', 'The ride'], ['stage', 'The stage']], T.at, v => set('at', v)),
         segRow('Difficulty', [[false, 'Normal'], [true, 'Hard']], !!advSave.hard, v => { advSave.hard = v; saveAdv(); showAdvTest(); }),
-        p(`Level ${ch.level}, ${ch.items.dmg} Gun · ${ch.items.hp} Armour · ${ch.items.power} Power, ${blastAbilities(advNorm(advCopy(ch)))} augments` + (ch.weapon ? `, ${BLAST_WEAPON[ch.weapon.id].name}` : '') + (ch.summon ? `, ${BLAST_SUMMON[ch.summon.id].name}` : '')));
+        p(`Level ${ch.level}, ${ch.items.dmg} Gun · ${ch.items.hp} Armour · ${ch.items.power} Power, ${blastAbilities(advNorm(advCopy(ch)))} augments`));
     } });
 }
 function advTestGo() {
@@ -10159,18 +10209,20 @@ function showBlastCards() {
   state = 'levelup';
   const b = blast, c = b.c, cap = blastCap(c);
   const used = blastAbilities(c), full = used >= BLAST.slots;
-  showOverlay(`Level ${b.level - b.pending}!`, `Augments ${used} of ${BLAST.slots}, each up to level ${cap}` + (full ? ': all slots used, so only what you have can grow' : ''), [], { hint: coarse ? '' : `Keys 1-${b.choice.length} pick a card.`, custom: el => {
+  const rr = blastCanReroll(b), acts = [];
+  if (rr) acts.push({ label: `🎲 Reroll all 3 (${b.rerolls} left)`, run: () => { if (blastReroll(b)) { SFX.play('coin'); showBlastCards(); } } });
+  acts.push({ label: '📋 My build', run: () => showAdvBuild(c, showBlastCards) });
+  showOverlay(`Level ${b.level - b.pending}!`, `Augments ${used} of ${BLAST.slots}, each up to level ${cap}, at most ${BLAST.perTag} of a tag` + (full ? ': all slots used, so only what you have can grow' : ''), acts, { hint: coarse ? '' : `Keys 1-${b.choice.length} pick a card` + (rr ? ', R rerolls.' : '.'), custom: el => {
     const grid = document.createElement('div'); grid.className = 'blast-cards'; grid.style.setProperty('--n', b.choice.length);
     b.choice.forEach((k, i) => {
-      const sp = k.id.includes(':'), [pre, id] = sp ? k.id.split(':') : ['', k.id], d = sp ? (pre === 'wp' ? BLAST_WEAPON : BLAST_SUMMON)[id] : BLAST_UP[id], [tn, col, ink] = BLAST_TIER[k.tier];
-      const mine = sp ? c[pre === 'wp' ? 'weapon' : 'summon'] : null, had = sp ? (mine && mine.id === id ? mine : null) : c.aug[id], lv = had ? (sp ? had.n : had.lvl) : 0;
+      const id = k.id, d = BLAST_UP[id], [tn, col, ink] = BLAST_TIER[k.tier], had = c.aug[id], lv = had ? had.lvl : 0;
       const btn = document.createElement('button'); btn.className = 'blast-card';
       btn.style.borderColor = col; btn.style.background = `linear-gradient(160deg, ${col}55, transparent 70%)`;
       btn.innerHTML = '<em></em><b></b><strong></strong><span></span>';
-      btn.children[0].textContent = (coarse ? '' : `${i + 1} · `) + tn + ` · Lv ${lv + 1}/${cap}` + (sp ? (pre === 'wp' ? ' · weapon' : ' · summon') : '');
+      btn.children[0].textContent = (coarse ? '' : `${i + 1} · `) + tn + ` · Lv ${lv + 1}/${cap} · ` + BLAST_TAGS[d.tag] + (had ? '' : ` ${advTagCount(c, d.tag)}/${BLAST.perTag}`);
       btn.children[0].style.background = col; btn.children[0].style.color = ink;
       btn.children[1].textContent = d.icon; btn.children[2].textContent = d.name;
-      btn.children[3].textContent = (sp && !had && pre === 'wp' ? 'Replaces the basic gun. ' : '') + d.text(blastCardAfter(c, k)) + (had && !sp ? ` (now: ${d.text(advUp(c, id)).replace(/^./, ch => ch.toLowerCase())})` : '');   // (what you'll have after picking it)
+      btn.children[3].textContent = d.text(blastCardAfter(c, k)) + (had ? ` (now: ${d.text(advUp(c, id)).replace(/^./, ch => ch.toLowerCase())})` : '');   // (what you'll have after picking it)
       btn.addEventListener('click', () => pickBlastCard(i));
       grid.appendChild(btn);
     });
@@ -10283,7 +10335,7 @@ function showBlastOver() {
   if (adv.seg >= BLAST.segs) { adv.zi++; adv.seg = 0; }
   if (adv.zi >= BLAST.zones.length) {                       // space's boss down: the run is won
     if (!adv.test) { advSave.wins[advDiff()] = (advSave.wins[advDiff()] || 0) + 1; advSave.runs[advDiff()] = null; saveAdv(); }
-    showOverlay('You beat the Adventure!', `From the plains to space: level ${adv.ch.level}, ${Object.keys(adv.ch.aug).length} augments${adv.ch.weapon ? ', the ' + BLAST_WEAPON[adv.ch.weapon.id].name : ''}${adv.ch.summon ? ', the ' + BLAST_SUMMON[adv.ch.summon.id].name : ''}.`,
+    showOverlay('You beat the Adventure!', `From the plains to space: level ${adv.ch.level}, ${Object.keys(adv.ch.aug).length} augments: ${Object.keys(adv.ch.aug).map(k => BLAST_UP[k].icon).join('')}.`,
       [{ label: 'Adventure', run: showBlastReady }, { label: 'Main menu', run: showTitle }]);
     return;
   }
@@ -10411,7 +10463,7 @@ function advHuntStep(now) {
       c.hp -= d;
     } else if (ev.type === 'kill') {
       A.ups += advGainXp(c, BLAST.foes.walker.xp * (1 + advUp(c, 'xp')) * (b.hard ? BLAST.hard.xp : 1));
-      c.shield = Math.min(BLAST.shieldMax, c.shield + advUp(c, 'shield'));
+      c.shield = Math.min(advShieldMax(c), c.shield + advUp(c, 'shield'));
     }
   }
   H.hearts = H.maxHearts; if (run.p.dead === 'hunt') run.p.dead = null;   // (your health is the run's, not hearts)
@@ -10495,11 +10547,32 @@ function advGlideEnd(won) {
   advBackToRun(b, won, ups);
 }
 // the shop: spend coins on items for the rest of the run; then on to the next segment
+// your build (test 12, the user): every augment you have with its level and what it does now, your shop items and the
+// totals they add up to. From the level-up cards, the shop and the Adventure screen; `back` returns there
+function showAdvBuild(c, back) {
+  const prev = state; state = 'build';
+  const P = advPower(c.items), crit = advUp(c, 'crit'), cm = advCritMul(c);
+  const dmgMul = advDmgMul(c) * advWpMul(c);
+  showOverlay('My build', `Level ${c.level} · ${blastAbilities(c)}/${BLAST.slots} augments, up to level ${blastCap(c)} · Power ×${P.toFixed(2)}`,
+    [{ label: 'Back', run: () => { state = prev; back(); } }], { hint: 'Enter goes back.', custom: el => {
+      const body = document.createElement('div'); body.className = 'guide';
+      const ul = document.createElement('ul');
+      const li = t => { const e = document.createElement('li'); e.textContent = t; ul.appendChild(e); };
+      const ids = Object.keys(c.aug).sort((a, b) => Object.keys(BLAST_TAGS).indexOf(BLAST_UP[a].tag) - Object.keys(BLAST_TAGS).indexOf(BLAST_UP[b].tag));
+      if (!ids.length) li('No augments yet: level up to pick some.');
+      for (const id of ids) { const U = BLAST_UP[id]; li(`${U.icon} ${U.name} Lv ${c.aug[id].lvl} (${BLAST_TAGS[U.tag].replace(/^\S+ /, '')}): ${U.text(advUp(c, id))}`); }
+      const p = document.createElement('p');
+      p.textContent = `Shop: Gun ${c.items.dmg || 0}, Armour ${c.items.hp || 0}, Power ${c.items.power || 0}, Mastery ${c.items.cap || 0}. ` +
+        `Totals: damage ×${dmgMul.toFixed(2)}, max health ${Math.round(advMaxHp(c))}, shield up to ${Math.round(advShieldMax(c))}, crits ${Math.round(crit * 100)}% for ×${cm.toFixed(1)}, monster damage −${Math.round(advUp(c, 'armor') * 100)}%, crashes ${Math.max(BLAST.envMin, BLAST.env - advUp(c, 'bumper'))}.`;
+      body.append(ul, p);
+      el.replaceChildren(body);
+    } });
+}
 function showAdvShop(title) {
   state = 'shop';
   const c = adv.ch, next = advPlan(adv.seed, adv.zi)[adv.seg];
   showOverlay(title, `🪙 ${Math.floor(c.coins)} coins · health full (${Math.round(advMaxHp(c))}) · saved` + (advIsCheckpoint(adv) ? ' (a checkpoint)' : '') + `. Next: ${advAt(adv)} (a ride, then ${next === 'boss' ? 'the boss' : BLAST_STAGE_NAME[next].toLowerCase()}).`,
-    [{ label: 'Ride on', run: startBlast }, { label: 'Main menu', run: showTitle }], { hint: 'Enter rides on.', custom: el => {
+    [{ label: 'Ride on', run: startBlast }, { label: '📋 My build', run: () => showAdvBuild(c, () => showAdvShop(title)) }, { label: 'Main menu', run: showTitle }], { hint: 'Enter rides on.', custom: el => {
       const grid = document.createElement('div'); grid.className = 'blast-cards'; grid.style.setProperty('--n', Object.keys(BLAST.shop).length);
       for (const [id, S] of Object.entries(BLAST.shop)) {
         const have = c.items[id] || 0, btn = document.createElement('button'); btn.className = 'blast-card';
@@ -10512,7 +10585,7 @@ function showAdvShop(title) {
         grid.appendChild(btn);
       }
       const p = document.createElement('p'); p.className = 'run-best';
-      p.textContent = `Augments (${blastAbilities(c)}/${BLAST.slots}, up to level ${blastCap(c)}): ` + (Object.entries(c.aug).map(([k, a]) => `${BLAST_UP[k].icon}${a.lvl}`).join(' ') || 'none yet') + (c.weapon ? ` ${BLAST_WEAPON[c.weapon.id].icon}${c.weapon.n}` : '') + (c.summon ? ` ${BLAST_SUMMON[c.summon.id].icon}${c.summon.n}` : '');
+      p.textContent = `Augments (${blastAbilities(c)}/${BLAST.slots}, up to level ${blastCap(c)}): ` + (Object.entries(c.aug).map(([k, a]) => `${BLAST_UP[k].icon}${a.lvl}`).join(' ') || 'none yet');
       el.replaceChildren(grid, p);
     } });
 }
@@ -10684,7 +10757,7 @@ function syncBlastScene() {
     if (W.can.visible) { const q = blastPt(BT, b.can.s, blastLaneLat(BT, b.can.s, b.can.lane), 16); W.can.position.set(q.x, q.z + 3 * Math.sin(t * 4), q.y); W.can.rotation.y = t * 2; }
   }
   // special powers
-  const sp = b.c.summon, special = b.stage === 1 && !p.fly ? b.tracks[1].kind : null;
+  const hasS = id => advUp(b.c, id) > 0, special = b.stage === 1 && !p.fly ? b.tracks[1].kind : null;
   W.dog.visible = W.deck.visible = !(special === 'hunt' || special === 'glide');   // knocked off in a hunt; no dog in the Glide'n'dive arena
   if (b.cars) {
     const live = new Set();
@@ -10706,15 +10779,15 @@ function syncBlastScene() {
     if (now - d.t0 > (BLAST.drop.fall + BLAST.drop.win + 0.6) * 1000) { d.fall.visible = false; d.ring.visible = false; }
   }
   if (!W.fairy) { W.fairy = new THREE.Mesh(new THREE.SphereGeometry(5, 12, 10), new THREE.MeshBasicMaterial({ color: 0xff9ee8, toneMapped: false })); W.g.add(W.fairy); }
-  W.fairy.visible = !!(sp && sp.id === 'fairy');
+  W.fairy.visible = hasS('fairy');
   if (!W.banner) { W.banner = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 40, 6), new THREE.MeshStandardMaterial({ color: 0x8a6a3a }));
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(18, 11), new THREE.MeshBasicMaterial({ color: 0xff3b30, side: THREE.DoubleSide, toneMapped: false })); flag.position.set(9, 14, 0); pole.position.y = 0; W.banner.add(pole, flag); W.banner.flag = flag; W.g.add(W.banner); }
-  W.banner.visible = !!(sp && sp.id === 'banner');
+  W.banner.visible = hasS('banner');
   if (W.banner.visible) { W.banner.position.copy(ps.pos).addScaledVector(ps.up, 30).addScaledVector(ps.f, -14); W.banner.rotation.y = Math.atan2(ps.f.x, ps.f.z); /* (the flag faces back at the camera) */ W.banner.flag.rotation.y = 0.25 * Math.sin(t * 6); }
   if (W.fairy.visible) { W.fairy.position.copy(ps.pos).add(new THREE.Vector3(Math.cos(t * 2.2) * 30, 38 + Math.sin(t * 5) * 5, Math.sin(t * 2.2) * 30)); W.fairy.scale.setScalar(1 + 0.25 * Math.sin(t * 12)); }
-  W.drone.visible = !!(sp && sp.id === 'drone');
+  W.drone.visible = hasS('drone');
   if (W.drone.visible) { W.drone.position.copy(ps.pos).addScaledVector(ps.right, 35).add(new THREE.Vector3(0, 45 + Math.sin(t * 3) * 4, 0)); W.drone.scale.setScalar(1.5); W.drone.lookAt(cam.look); }
-  const nb = sp && sp.id === 'orbit' ? blastSp.blades(advStr(b.c, 'summon')) : 0;
+  const nb = hasS('orbit') ? blastSp.blades(advUp(b.c, 'orbit')) : 0;
   W.blades.forEach((m, k) => {
     m.visible = k < nb;
     if (m.visible) { const a = b.time * 3.2 + k * 6.283 / nb; m.position.set(me.x + Math.cos(a) * 55, me.z + 8, me.y + Math.sin(a) * 55); m.rotation.set(0, -a + t * 20, 0); }
@@ -10761,12 +10834,12 @@ function drawBlastHud() {
   ctx.textAlign = 'right'; ctx.fillText(`Lv ${b.level}  🪙 ${Math.floor(c.coins)}`, x + w - 10, y + 20); ctx.textAlign = 'left';
   roundRect(x + 10, y + 27, w - 20, 10, 5); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
   roundRect(x + 10, y + 27, (w - 20) * clamp(c.hp / mx, 0, 1), 10, 5); ctx.fillStyle = c.hp / mx < 0.35 ? '#ff3b30' : '#3ecf5a'; ctx.fill();
-  if (c.shield > 0) { roundRect(x + 10, y + 27, (w - 20) * clamp(c.shield / BLAST.shieldMax, 0, 1) * 0.4, 10, 5); ctx.fillStyle = '#5fd0ff'; ctx.fill(); }
+  if (c.shield > 0) { roundRect(x + 10, y + 27, (w - 20) * clamp(c.shield / advShieldMax(c), 0, 1) * 0.4, 10, 5); ctx.fillStyle = '#5fd0ff'; ctx.fill(); }
   roundRect(x + 10, y + 43, w - 20, 7, 3.5); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
   roundRect(x + 10, y + 43, (w - 20) * clamp(c.xp / BLAST.xpNeed(b.level), 0, 1), 7, 3.5); ctx.fillStyle = '#2f9cf5'; ctx.fill();
   ctx.font = '600 12px Fredoka, system-ui, sans-serif'; ctx.fillStyle = C.muted;
   const brk = p.brakeCool > 0 ? `brake ${p.brakeCool.toFixed(1)} s` : 'brake ready';
-  ctx.fillText(`💀 ${b.kills}  ·  ${blastAbilities(c)}/${BLAST.slots} augments  ·  ${brk}` + (c.summon && c.summon.id === 'guardian' && p.spT > 0 ? `  🫧 ${Math.ceil(p.spT)} s` : ''), x + 10, y + 64);
+  ctx.fillText(`💀 ${b.kills}  ·  ${blastAbilities(c)}/${BLAST.slots} augments  ·  ${brk}` + (advUp(c, 'guardian') > 0 && p.spT > 0 ? `  🫧 ${Math.ceil(p.spT)} s` : ''), x + 10, y + 64);
   // the area's segments: maze, Glide'n'dive, hunt (each after a ride) and the boss; and what's left of this one
   const phone = Wd < 600, cw = phone ? 24 : 32, sx = phone ? x : (Wd - cw * BLAST.segs - 10) / 2, sy = phone ? y + 82 : y + 4, plan = adv ? advPlan(adv.seed, b.zi) : [];
   plan.forEach((k, i) => {

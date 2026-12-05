@@ -8,10 +8,10 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newBlast, blastStep, blastBot, blastPick, blastCards, newSwarm, swarmStep, advGainXp, advUp, advNewChar, advChar, advPlan, advSegSeed, advBuy, advCanBuy, advMaxHp, blastCap, blastSpawn, blastPt, mulberry32, BLAST };')();
+const G = new Function(src + 'return { advStats, newBlast, blastStep, blastBot, blastPick, blastCards, newSwarm, swarmStep, advGainXp, advUp, advNewChar, advChar, advPlan, advSegSeed, advBuy, advCanBuy, advMaxHp, blastCap, blastSpawn, blastPt, mulberry32, BLAST };')();
 const { BLAST } = G, STEP = 1 / 120;
 // a sensible card picker: the gun first, then a weapon type and a summon, then staying alive
-const RANK = ['dmg', 'rate', 'wp:staff', 'wp:shotgun', 'wp:bazooka', 'wp:sword', 'sm:banner', 'sm:orbit', 'sm:drone', 'sm:storm', 'sm:fairy', 'sm:guardian', 'shield', 'regen', 'bumper', 'maxhp', 'armor', 'crit', 'range', 'pounce', 'airdmg', 'jumpshock', 'jumpheal', 'brakeshock', 'brakeguard', 'dbljump', 'xp', 'greed', 'jump', 'jumpcd', 'brakecd', 'magnet'];
+const RANK = ['dmg', 'rate', 'staff', 'shotgun', 'flame', 'bazooka', 'sword', 'banner', 'orbit', 'drone', 'frenzy', 'crit', 'brutal', 'storm', 'fairy', 'guardian', 'rage', 'shield', 'overshield', 'regen', 'bumper', 'maxhp', 'armor', 'range', 'pounce', 'airdmg', 'jumpshock', 'jumpheal', 'brakeshock', 'brakeguard', 'dbljump', 'xp', 'greed', 'jump', 'jumpcd', 'brakecd', 'magnet'];
 // PICK=random: a careless player (any card); PICK=bad: the least useful card each time
 const PICK = process.env.PICK || 'smart', pickRng = G.mulberry32(99);
 const pick = b => PICK === 'random' ? Math.floor(pickRng() * b.choice.length) : PICK === 'bad' ? worst(b) : smart(b);
@@ -63,7 +63,7 @@ function campaign(seed, { hard = false, skill = 0.9, maxTries = 12, log = false 
     cur.ch = G.advChar(b); shop(cur.ch);
     cur.seg++; if (cur.seg >= BLAST.segs) { cur.zi++; cur.seg = 0; }
     if (cur.seg === 0 || cur.seg === BLAST.segs - 1) { cp = JSON.parse(JSON.stringify(cur)); tries = 0; }
-    if (log && cur.seg === 0) console.log(`   ${BLAST.zones[cur.zi - 1]} cleared: level ${cur.ch.level}, hp ${Math.round(cur.ch.hp)}/${Math.round(G.advMaxHp(cur.ch))}, items ${JSON.stringify(cur.ch.items)}, coins ${Math.round(cur.ch.coins)}, dps ${dps(cur.ch).toFixed(1)}, augs ${Object.entries(cur.ch.aug).map(([k, a]) => k + a.lvl).join(' ')} ${cur.ch.weapon ? cur.ch.weapon.id + cur.ch.weapon.n : ''} ${cur.ch.summon ? cur.ch.summon.id + cur.ch.summon.n : ''}`);
+    if (log && cur.seg === 0) console.log(`   ${BLAST.zones[cur.zi - 1]} cleared: level ${cur.ch.level}, hp ${Math.round(cur.ch.hp)}/${Math.round(G.advMaxHp(cur.ch))}, items ${JSON.stringify(cur.ch.items)}, coins ${Math.round(cur.ch.coins)}, dps ${dps(cur.ch).toFixed(1)}, augs ${Object.entries(cur.ch.aug).map(([k, a]) => k + a.lvl).join(' ')}`);
   }
   return { reached: BLAST.zones.length * BLAST.segs, done: true, triesBy, deaths, ch: cur.ch };
 }
