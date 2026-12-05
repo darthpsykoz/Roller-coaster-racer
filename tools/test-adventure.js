@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Adventure checks: every area's rides (close tracks, one track, two far tracks; never underground; every wall with a
-// free track beside it; one gate per far split, the other branch open; falling things only on one track), the dodges
-// (walls need a jump across, blocks a jump, bars a lean away, falling things a brake, gates the right branch), the
+// Adventure checks: every area's rides (always close tracks you can jump across, no far splits; ~90 s; never
+// underground; every wall and bar row with a free track beside it; walls, blocks, bars and rockfalls in every ride),
+// the dodges (walls need a jump across, blocks a jump, bars a lean away, rockfalls a brake), the
 // health rules (crashes 50, Bumpers down to 30; shield only stops monsters and holds 10; repairs capped at 2 a second),
 // augments (10 slots, levels up to the cap, Mastery to 6, no vampire), double jump, Stomp wave and Brake blast, the shop,
-// the arena and the boss ending a segment, the plan of an area, balance (whole runs, tools/adventure-sim.js) and determinism.
+// the stages and the bosses ending a segment, the plan of an area (maze, glide, hunt, boss), balance (whole runs, tools/adventure-sim.js) and determinism.
 // Usage: node tools/test-adventure.js
 'use strict';
 const S = require('./adventure-sim.js'), G = S.G;
@@ -15,32 +15,31 @@ const X = new Function(src + 'return { blastCarPos, blastCarTop, blastPt, blastL
 const { BLAST } = G, STEP = 1 / 120;
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) { fails++; process.exitCode = 1; } };
-const seg = (zi, k, opt = {}) => G.newBlast(5000 + zi * 13 + k, zi, opt.ch || G.advNewChar(), { seg: k, kind: opt.kind || (k === 5 ? 'boss' : 'arena'), hard: !!opt.hard });
+const seg = (zi, k, opt = {}) => G.newBlast(5000 + zi * 13 + k, zi, opt.ch || G.advNewChar(), { seg: k, kind: opt.kind || G.advPlan(0, zi)[k], hard: !!opt.hard });
 const quiet = b => { b.spawnAcc = -1e9; b.eliteT = 1e9; b.chargeT = 1e9; };
 const step = (b, inp, secs, each) => { for (let k = 0; k < secs * 120 && !b.dead && !b.won; k++) { if (b.choice) G.blastPick(b, 0); G.blastStep(b, typeof inp === 'function' ? inp(b) : inp, STEP); if (each) each(b); } };
 const none = { jump: false, hop: 0, lean: 0, brake: false };
 // ---- courses ----
 {
-  let kinds = new Set(), minZ = 1e9, wallsOk = true, gatesOk = true, dropsOk = true, sorted = true, rides = 0;
-  for (let zi = 0; zi < 7; zi++) for (const k of [0, 3, 5]) for (const hard of [false, true]) {
-    const b = seg(zi, k, { hard }), T = b.tracks[0]; rides++;
-    T.layouts.forEach(l => kinds.add(l.kind));
+  let kinds = new Set(), minZ = 1e9, wallsOk = true, sorted = true, rides = 0, every = true, lens = [];
+  for (let zi = 0; zi < 7; zi++) for (const k of [0, 1, 2, 3]) for (const hard of [false, true]) {
+    const b = seg(zi, k, { hard }), T = b.tracks[0]; rides++; lens.push(T.L / (BLAST.v * 1.05 ** 1));
+    T.layouts.forEach(l => kinds.add(l.kind + l.n));
     for (let s = 0; s <= T.L; s += 30) for (let j = 0; j < X.blastN(T, s); j++) minZ = Math.min(minZ, X.blastPt(T, s, X.blastLaneLat(T, s, j), 0).z);
     const rows = {};
-    for (const o of T.obs) if (o.kind === 'wall') (rows[o.s] = rows[o.s] || []).push(o.lane);
-    for (const [s, ls] of Object.entries(rows)) { const n = X.blastN(T, +s); if (!ls.every(j => [j - 1, j + 1].some(q => q >= 0 && q < n && !ls.includes(q)))) wallsOk = false; }
-    for (const l of T.layouts.filter(l => l.kind === 'far')) { const g = T.obs.filter(o => o.kind === 'gate' && o.s >= l.s0 && o.s < l.s1); if (g.length !== 1) gatesOk = false; }
-    for (const o of T.obs) if (o.kind === 'drop' && X.blastLy(T, o.s).kind !== 'single') dropsOk = false;
+    for (const o of T.obs) if (o.kind === 'wall' || o.kind === 'beam') (rows[o.kind + o.s] = rows[o.kind + o.s] || { s: o.s, ls: [] }).ls.push(o.lane);
+    for (const { s, ls } of Object.values(rows)) { const n = X.blastN(T, s); if (!ls.every(j => [j - 1, j + 1].some(q => q >= 0 && q < n && !ls.includes(q)))) wallsOk = false; }
     for (let i = 1; i < T.obs.length; i++) if (T.obs[i].s < T.obs[i - 1].s) sorted = false;
-    if (!T.layouts.some(l => l.kind === 'single') || !T.layouts.some(l => l.kind === 'far')) kinds.add('MISSING in a ride');
+    if (!['wall', 'block', 'beam', 'drop'].every(kd => T.obs.some(o => o.kind === kd))) every = false;
   }
-  ok(kinds.has('near') && kinds.has('single') && kinds.has('far') && !kinds.has('MISSING in a ride'), `${rides} rides: close tracks, one track and two far tracks in every ride (${[...kinds].join(', ')})`);
+  ok([...kinds].every(k => /^near[234]$/.test(k)) && !kinds.has('near1'), `${rides} rides: only close tracks you can jump across, 2-4 of them (${[...kinds].sort().join(', ')})`);
+  ok(Math.min(...lens) > 80 && Math.max(...lens) < 100, `a ride lasts about 90 s (${Math.min(...lens).toFixed(0)}-${Math.max(...lens).toFixed(0)} s at its speed)`);
+  ok(every, 'every ride has walls, blocks, bars and rockfalls');
   ok(minZ > 5, `tracks never underground (lowest ${minZ.toFixed(0)})`);
-  ok(wallsOk, 'every wall has a free track next to it');
-  ok(gatesOk, 'every far split has exactly one gate (the other branch is open)');
-  ok(dropsOk && sorted, 'falling things only where there is one track; obstacles in order');
+  ok(wallsOk, 'every wall and bar has a free track next to it');
+  ok(sorted, 'obstacles in order');
   const plan = G.advPlan(7, 2);
-  ok(plan.length === BLAST.segs && plan[5] === 'boss' && plan.slice(0, 5).every(k => BLAST.specials.includes(k)), `an area: 5 segments with a special stage, then the boss (${plan.join(', ')})`);
+  ok(plan.join() === 'maze,glide,hunt,boss' && BLAST.segs === 4, `an area: ${plan.join(', ')}`);
 }
 // ---- the dodges ----
 const find = (b, kind, pred = () => true) => b.tracks[0].obs.find(o => o.kind === kind && pred(o));
@@ -60,17 +59,13 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   const b2 = seg(0, 0); b2.p.s = bl.s - 400; b2.p.lane = bl.lane; b2.p.v = BLAST.v; ride(b2, bl.s + 20, bb => ({ ...none, jump: bl.s - bb.p.s < 60 && bl.s - bb.p.s > 40 }));
   ok(hits(b, 'block').length === 1 && !hits(b2, 'block').length, 'a block: a crash unless you jump it');
   // a bar: hit unless you lean away (a jump doesn't help)
-  let bar = null, bz = 0; for (let zi = 0; zi < 7 && !bar; zi++) { bar = find(seg(zi, 0), 'beam'); bz = zi; }
-  const lean = (l, j) => { const bb = seg(bz, 0); bb.p.s = bar.s - 400; bb.p.lane = 0; bb.p.v = BLAST.v; ride(bb, bar.s + 20, b3 => ({ ...none, lean: l, jump: j && bar.s - b3.p.s < 60 })); return hits(bb, 'beam').length; };
+  let bar = null, bz = 0; for (let zi = 0; zi < 7 && !bar; zi++) { bar = find(seg(zi, 0), 'beam', o => X.blastN(seg(zi, 0).tracks[0], o.s - 400) === X.blastN(seg(zi, 0).tracks[0], o.s)); bz = zi; }
+  const lean = (l, j) => { const bb = seg(bz, 0); bb.p.s = bar.s - 400; bb.p.lane = bar.lane; bb.p.v = BLAST.v; ride(bb, bar.s + 20, b3 => ({ ...none, lean: l, jump: j && bar.s - b3.p.s < 60 })); return hits(bb, 'beam').length; };
   ok(lean(0) === 1 && lean(-bar.side) === 0 && lean(bar.side) === 1 && lean(0, true) === 1, 'a bar: a crash unless you lean away from it (leaning into it or jumping doesn\'t help)');
   // a falling thing: hits at full speed, missed by braking when it starts to fall
-  let dr = null, dz = 0; for (let zi = 0; zi < 7 && !dr; zi++) { dr = find(seg(zi, 1), 'drop'); dz = zi; }
-  const drop = brake => { const bb = seg(dz, 1); bb.p.s = dr.s - 700; bb.p.lane = 0; bb.p.v = BLAST.v; ride(bb, dr.s + 60, b3 => ({ ...none, brake: brake && b3.drops.has(dr.id) })); return hits(bb, 'drop').length; };
-  ok(drop(false) === 1 && drop(true) === 0, 'a falling rock: hits you at full speed, misses if you brake as it starts to fall');
-  // a far split: the gate's branch crashes, leaning the other way is clear
-  let gt = null, gz = 0; for (let zi = 0; zi < 7 && !gt; zi++) { gt = find(seg(zi, 0), 'gate'); gz = zi; }
-  const split = l => { const bb = seg(gz, 0), sp = bb.tracks[0].trans.find(t => t.split && t.s0 < gt.s && t.s1 > gt.s - 1500); bb.p.s = sp.s0 - 300; bb.p.lane = 0; bb.p.v = BLAST.v; ride(bb, gt.s + 20, { ...none, lean: l }); return hits(bb, 'gate').length; };
-  ok(split(gt.lane === 0 ? -1 : 1) === 1 && split(gt.lane === 0 ? 1 : -1) === 0, 'a far split: lean towards the gate and you crash, lean the other way and you\'re clear');
+  let dr = null, dz = 0; for (let zi = 0; zi < 7 && !dr; zi++) { dr = find(seg(zi, 1), 'drop', o => X.blastN(seg(zi, 1).tracks[0], o.s - 700) === X.blastN(seg(zi, 1).tracks[0], o.s)); dz = zi; }
+  const drop = brake => { const bb = seg(dz, 1); bb.p.s = dr.s - 700; bb.p.lane = dr.lane; bb.p.v = BLAST.v; ride(bb, dr.s + 60, b3 => ({ ...none, brake: brake && b3.drops.has(dr.id) })); return hits(bb, 'drop').length; };
+  ok(drop(false) === 1 && drop(true) === 0, 'a rockfall: hits you at full speed, misses if you brake as it starts to fall');
 }
 // ---- health rules ----
 {
@@ -113,20 +108,44 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   ok(!shock({}, { ...none, jump: true }) && shock({ jumpshock: { lvl: 1, val: 2 } }, { ...none, jump: true }), 'Stomp wave: landing a jump hits monsters near you');
   ok(!shock({}, { ...none, brake: true }) && shock({ brakeshock: { lvl: 1, val: 3 } }, { ...none, brake: true }), 'Brake blast: braking hits monsters near you');
 }
-// ---- the special stage ends the segment ----
+// ---- the bosses ----
 {
-  const b = seg(0, 0); quiet(b); b.p.s = b.tracks[0].L - 1; G.blastStep(b, none, STEP);
-  for (let k = 0; k < 600 && b.p.fly; k++) G.blastStep(b, none, STEP);
-  for (const f of b.foes.slice()) X.blastKill(b, f);
-  step(b, none, 30);
-  ok(b.won && !b.dead, 'an elite arena: kill them all, ride into the updraft, segment cleared');
-  const c = seg(0, 5); quiet(c); c.p.s = c.tracks[0].L - 1; G.blastStep(c, none, STEP); for (let k = 0; k < 600 && c.p.fly; k++) G.blastStep(c, none, STEP);
-  X.blastKill(c, c.boss); ok(c.won, 'the boss: killing it clears the segment');
+  const X2 = new Function(src + 'return { blastBossOpen, blastBossStep, blastLaneNow };')();
+  const boss = (zi, lvl = 12) => { const ch = G.advNewChar(); ch.level = lvl; ch.hp = G.advMaxHp(ch); const b = G.newBlast(321 + zi, zi, ch, { seg: 3, kind: 'boss' }); quiet(b); b.p.s = b.tracks[0].L - 1; G.blastStep(b, none, STEP); for (let k = 0; k < 900 && b.p.fly; k++) G.blastStep(b, none, STEP); return b; };
+  let b = boss(0); const B = BLAST.boss;
+  ok(b.boss && !b.boss.ranged && b.tracks[1].kind === 'boss', 'plains: the boss stands in the middle of its loop');
+  b.p.lane = (b.inner + 1) % 3 === 1 ? 1 : 1; b.p.lane = 1; const open1 = X2.blastBossOpen(b); b.p.lane = b.inner; const open2 = X2.blastBossOpen(b);
+  ok(!open1 && open2, 'only the dog on the innermost track can hit it');
+  // a bite: on the inner track over 3 s; not if you leave in time
+  const bite = leave => { const bb = boss(0); bb.boss.next = 1e9; bb.p.lane = bb.inner; bb.events.length = 0; for (let k = 0; k < 120 * 5; k++) { if (leave && Math.abs(bb.innerT - 2) < 0.01 && bb.p.jump < 0) G.blastStep(bb, { ...none, hop: 1 - bb.p.lane }, STEP); else G.blastStep(bb, none, STEP); } return bb.events.filter(e => e.type === 'hurt' && e.why === 'bite').length; };
+  ok(bite(false) >= 1 && bite(true) === 0, `staying on the inner track over ${B.innerFor} s gets you bitten; moving out in time doesn't`);
+  // a sweep over all three tracks: jump it
+  const sweep = jump => { const bb = boss(0); bb.boss.next = 0; bb.boss.last = null; bb.rng = () => 0; bb.p.lane = 1; bb.events.length = 0;
+    for (let k = 0; k < 120 * 3; k++) { const a = bb.atk; G.blastStep(bb, { ...none, jump: jump && a && a.kind === 'sweep' && a.T - a.t < 0.2 }, STEP); } return bb.events.filter(e => e.type === 'hurt' && e.why === 'sweep').length; };
+  ok(sweep(false) === 1 && sweep(true) === 0, 'a sweep over the tracks hits unless you jump as it lands');
+  // its monsters give no experience; beating it gives 100 coins
+  b = boss(0); const xp0 = b.c.xp, lv0 = b.level; b.c.hp = 1e6; for (let k = 0; k < 120 * 8; k++) { b.p.gunT = 1e9; G.blastStep(b, none, STEP); }
+  const harass = b.foes.filter(f => f.noXp); for (const f of harass) X.blastKill(b, f);
+  ok(harass.length > 0 && b.c.xp === xp0 && b.level === lv0, `monsters keep coming (${harass.length} in 8 s) and give no experience`);
+  const c0 = b.c.coins; X.blastKill(b, b.boss); ok(b.won && b.c.coins - c0 === B.coins, `beating the boss clears the segment and gives ${B.coins} coins`);
+  // a ranged boss (Sky City, space): far out; fuel cans; the powered jump; only hit while gliding
+  b = boss(5, 30); const T = b.tracks[1];
+  ok(b.boss.ranged && Math.hypot(b.boss.x - T.cx, b.boss.y - T.cy) > T.R + 400, 'Sky City: a ranged boss far out of reach of the tracks');
+  let first = null, n = 0; b.boss.next = 1e9;
+  for (let k = 0; k < 120 * 40 && b.fuel < B.fuel.need; k++) { if (b.can) { b.p.lane = b.can.lane; } G.blastStep(b, none, STEP); if (b.fuel && first === null) first = b.time; }
+  ok(b.fuel === B.fuel.need && b.time - first >= (B.fuel.need - 1) * B.fuel.gap - 0.1, `${B.fuel.need} fuel cans, one at a time (${(b.time - first).toFixed(1)} s from the first to the last)`);
+  ok(!X2.blastBossOpen(b), 'on the tracks your gun can\'t reach it');
+  G.blastStep(b, { ...none, jump: true }, STEP);
+  ok(!!b.p.glide && b.fuel === 0 && X2.blastBossOpen(b), 'with a full tank, Jump launches a powered glide (and now it can be hit)');
+  // the test bot beats the first boss and a ranged one
+  const fight = zi => { const ch = G.advNewChar(); ch.level = 8 + 5 * zi; ch.items.dmg = Math.min(8, zi + 1); ch.items.hp = Math.min(8, zi); ch.aug = { rate: { lvl: 2, val: 0.25 + 0.03 * zi }, dmg: { lvl: 2, val: 0.3 + 0.04 * zi } }; ch.hp = G.advMaxHp(ch);
+    const bb = G.newBlast(77 + zi, zi, ch, { seg: 3, kind: 'boss' }); bb.botRng = G.mulberry32(5); bb.p.s = bb.tracks[0].L - 400;
+    for (let k = 0; k < 120 * 400 && !bb.dead && !bb.won; k++) { if (bb.choice) G.blastPick(bb, 0); G.blastStep(bb, G.blastBot(bb, 1), STEP); } return bb; };
+  const f0 = fight(0), f6 = fight(6);
+  ok(f0.won && f6.won, `the test bot beats the T-rex (${f0.time.toFixed(0)} s) and the mothership (${f6.time.toFixed(0)} s)`);
 }
-// ---- the special stages: each kind once or twice an area; hunt, Glide'n'dive arena, maze ----
+// ---- the special stages: hunt, Glide'n'dive arena, maze ----
 {
-  let ok1 = true; for (let sd = 1; sd < 60; sd++) for (let zi = 0; zi < 7; zi++) { const pl = G.advPlan(sd, zi).slice(0, 5); for (const k of BLAST.specials) { const n = pl.filter(x => x === k).length; if (n < 1 || n > 2) ok1 = false; } }
-  ok(ok1, 'every area has each special stage (elite arena, hunt, Glide\'n\'dive arena, maze) once or twice');
   const into = (kind, zi = 0) => { const ch = G.advNewChar(); ch.level = 10; ch.hp = G.advMaxHp(ch); const b = G.newBlast(900 + zi, zi, ch, { seg: 1, kind }); quiet(b); b.p.s = b.tracks[0].L - 1; G.blastStep(b, none, STEP); for (let k = 0; k < 900 && b.p.fly; k++) G.blastStep(b, none, STEP); return b; };
   // hunt: the dog's off (no shots without aiming), a minute to survive, then the way out
   let b = into('hunt'); let shots = 0; for (let k = 0; k < 120 * 3; k++) { G.blastStep(b, none, STEP); shots += b.shots.length; }
@@ -158,7 +177,7 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
 // ---- coins: about 300 an area if you take them all ----
 {
   let tot = 0;
-  for (let k = 0; k < 6; k++) { const b = seg(2, k); tot += b.tracks[0].coins.length; }
+  for (let k = 0; k < BLAST.segs; k++) { const b = seg(2, k); tot += b.tracks[0].coins.length; }
   ok(tot >= 200 && tot <= 330, `coins on the rides of an area: ${tot} (plus a few from elites, brutes and the boss)`);
   const b = seg(0, 0); quiet(b); b.c.hp = 20; b.won = true; ok(G.advChar(b).hp === G.advMaxHp(G.advChar(b)), 'a cleared segment ends with full health');
 }

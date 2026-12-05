@@ -414,13 +414,12 @@ wrapper that shows that file offline.
   **One run goes plains → space with one character** (`adv` = { seed, zi, seg, ch, hard }). **A dog with a gun rides on
   the back of the coaster** (`dogMesh`, turns to what it shoots) and **shoots the nearest monsters by itself** (`gun`:
   every 0.5 s, range 430, homing; an elite in range first, a boss every other volley); you keep the coaster alive.
-  **An area = 6 segments** (`BLAST.segs`): segments 1-5 = a ride of about a minute (`runT`) + a special stage picked at
-  random from `BLAST.specials` (`advPlan(seed, zi)`), segment 6 = a ride + the area's boss. Each segment is its own
+  **An area = 4 segments** (`BLAST.segs`; test 5, the user's call: the run was too long and the elite arena did
+  nothing, so it's gone): each a ride of about 90 s (`runT`) and then, always in this order (`advPlan`), a **maze**, a
+  **Glide'n'dive**, a **hunt** and the **boss** (`BLAST.specials` + 'boss'). Each segment is its own
   course (`blastCourse(zi, seg, kind, seed, hard)`: the ride, then the stage's loop), seeded by `advSegSeed`, so a retry
-  rides the same course. **The special stages** (`BLAST.specials`; the user: every kind at least once an area, at most
-  twice: `advPlan` = all four + one again, shuffled):
-  **elite arena** (a loop of 3 tracks full of monsters and elites; kill them all).
-  **Transitions** (test 4, the user's call): you glide in only to the elite arena, the boss and the Glide'n'dive stage
+  rides the same course. Saves from the 6-segment version are moved on to the area's boss when loaded.
+  **Transitions** (test 4, the user's call): you glide in only to the boss and the Glide'n'dive stage
   (a climb to a cliff at the end of the ride); a ride into a maze or a hunt stays level and goes straight in
   (`blastRun(.., cliff = false)`); **a cleared stage goes straight to the shop** (no updraft to ride into).
   **hunt** (`kind 'hunt'`, the user's design: the dog is knocked off and you aim yourself; survive `hunt.time` 60 s);
@@ -449,24 +448,38 @@ wrapper that shows that file offline.
   `b.mazeDue` (event 'maze') and the browser hands over to the maze mode (`startAdvMaze`: `mazeLoops` =
   `maze.loops(zi)` = 8 + 2 × area (overrides `LOOPS_PER_LEVEL × level`; the fixed levels are untouched); **flat (2D) until
   the mountains, 2 floors from there** (the user's call); **hold ← → (or tap ◀ ▶) to pick that side** at the switches,
-  kept until you pick the other (`readInput` / the lean buttons; the same in the special Maze mode); a crash says so ('back to the start of the maze'); a maze that fails to build tries another seed; no
+  kept until you pick the other (`readInput` / the lean buttons; the same in the special Maze mode); a crash says so ('back to the start of the maze'); a maze that fails to build tries another seed; T / the back gesture go to the main menu, never the maze levels (`showMenu` refuses while `advMaze` is set: that left a half-ended maze), and reaching the finish always ends it (a safety net in `simStep`); no
   traffic, the run's world hidden, not disposed); the swarm (`newSwarm` / `swarmStep`, core: flyers from all round homing
   on you, `every0` → `everyMin` s apart, damage × (1 + t × `ramp`), the dog shoots them) runs in the maze's step
   (`advMazeStep`); a crash costs 50 and the maze starts again; the finish: `advMazeEnd(true)` = `advGainXp(maze.xp)`
   and the segment is cleared; knocked out (health 0): back to the checkpoint. Cards still due carry into the next
   segment (`adv.pending`).
-  The boss's loop: the zone's Monster Hunt boss hovers far out (`boss.far`) and swoops in now and then; jump on a blue
-  updraft pad to glide out to it (← → steer, hold Jump to dive, the HUD shows air left / TURN BACK NOW); missing the
-  tracks is a crash.
-  **Rides** (`blastRun`): stretches drawn from a bag (every ride has each; the first bag deals a far split early):
-  **close tracks** (2-4 lines `gap` 60 apart that split and merge, corkscrew twists; rows of striped **walls** (jump
-  across: ← → / ◀ ▶ tap; every wall has a free line beside it) or **blocks** (Jump), coins on a free line), **one track**
-  (a block (Jump), a **bar** on one side (`beam`, hold ← or → to lean away: hit unless `tilt × side < −0.5`; a jump doesn't
-  help) or a **falling rock** (`drop`: starts falling when you're `drop.fall` 1.8 s away at your speed, so at full speed
-  it lands on you; brake to arrive after; drops ≥ 1.2 brake cooldowns apart)) and **two far tracks** (`far`, `farGap`
-  320: from one track; the lean you hold (or your last tap) at the split picks the branch; one branch has a **gate**,
-  the other a row of coins; no jumping across). Obstacle rows every `obs.gap` 1.3-2.1 s × `obs.area` (sparser early:
-  plains 1.9 → space 0.82). **Coins** (the user: about 200-300 an area, at most ~300 if you take them all): rows of 5
+  **Bosses** (test 5, the user's design; `BLAST.boss`, `BLAST.bossMoves` (each area's names for its attacks),
+  `blastBossStep`, `blastBossOpen`): the zone's Monster Hunt boss model on a loop of 3 tracks (`blastArena`, R 380),
+  health `hp` 200 × `zoneHp` (tankier than before), **monsters keep coming** (`harass`, flagged `noXp`: no experience,
+  no coins), beating it gives `coins` 100. **Plains to mountains** (`zi < rangedFrom` 5): it stands in the middle;
+  **only the dog on the innermost track can hit it** (`b.inner`; the dog shoots an open boss first); every `every`
+  2.5-3.3 s (30% sooner under 40% health; a quick follow-up now and then, `combo`) a telegraphed attack (`b.atk`, a
+  toast with its name, the HUD counts down): **sweep** over all three tracks (`sweepT` 1.4 s, a red band on the loop:
+  Jump as it lands; a jump across counts), **volley** at two of the three tracks (jump or go across), **rain** from
+  above on your track and sometimes the next (`high` blobs: a jump doesn't help: go across or brake); and the **bite**:
+  stay on the inner track over `innerFor` 3 s and it bites (`biteT` 0.8 s warning, the inner track's cyan glow turns
+  red) unless you've moved out: the trade-off between hitting it and staying safe. The camera turns over half way
+  towards it (`blastW.bossCam`) so you see its attacks coming. **Sky City and space**: ranged bosses circling far out
+  (`far` 1050, never near the tracks), attacking with the same moves plus homing bolts; **fuel cans** (`b.can`, one at
+  a time, `fuel.gap` 3.4 s apart, so ≥ 10 s on the tracks for `fuel.need` 3) charge a **powered jump**: Jump launches a
+  glide aimed at the boss (`fuel.launch`); only then can it be hit (× `glideMul` 4), it shoots bolts at you, and you
+  glide back down onto the tracks (missing them is a crash; the HUD shows air left / TURN BACK NOW). Health ×
+  `rangedHp` 0.3 (a few flights). The test bot (`blastBot`) beats them: it jumps sweeps (or hops out if it's been on the
+  inner track a while), leaves the inner track a second before the bite, hops back in, collects fuel and flies.
+  **Rides** (`blastRun`; test 5, the user: the far split with a blocked branch was hard to spot and its warning too long,
+  so it's gone): **always 2-4 close tracks** (`gap` 60 apart that split and merge, corkscrew twists; jump across with
+  ← → / ◀ ▶ taps). Obstacle rows dealt from a bag (`obs.bag`, so every ride has each): striped **walls** (jump across;
+  every wall has a free line beside it), **blocks** (Jump), **bars** on some lines (`beam`, hold ← or → to lean away:
+  hit unless `tilt × side < −0.5`; a jump doesn't help; a free line beside), a **rockfall** over the lines, sometimes
+  sparing one (`drop`: starts falling when you're `drop.fall` 1.8 s away at your speed, so at full speed it lands on
+  you; brake to arrive after; ≥ 1.2 brake cooldowns apart). Rows every `obs.gap` 1.3-2.1 s × `obs.area` (plains 1.8 →
+  space 0.74; busier than test 4, the user wanted more going on). **Coins** (the user: about 200-300 an area, at most ~300 if you take them all): rows of 5
   after a share of the obstacle rows (`coin.rows` × `obs.area`, so the same coins an area however sparse; `taken`), one
   row on the open branch of a far split, and a few from elites, brutes and the boss (`coin.kill`).
   Monsters as in Blast Ride (walkers, flyers, chargers down a line, spitters (a red ring: jump, switch or brake), brutes,
@@ -475,7 +488,7 @@ wrapper that shows that file offline.
   on (`f.latch`, circling you) and bite `dps` a second (`blastBite`: monster damage through shield and plating, no
   invulnerability) until they're shot, so they pile up if the gun can't keep up; a jump or a jump across shakes them all
   off for `shook` 0.7 s (event 'shake'); walkers can't reach you high up; brutes (big, slow) still just hit and get knocked
-  back. Spawns `spawn.rate` 0.8 → 1.3 a second. **Targeting** (`blastFire`): elites first, then whatever is on you or
+  back. Spawns `spawn.rate` 1.05 → 1.65 a second (by segment). **Targeting** (`blastFire`): elites first, then whatever is on you or
   within 220 with the least health, then the nearest.
   **Controls:** ← → tap = jump across to the next close track, hold = lean (bars, far splits); ↑ / Space / Jump = jump
   (`jumpCool` 0.35 s); ↓ / Brake = a hard brake for `brakeT` 1 s at 35% speed, then `brakeCool` 3 s.
@@ -506,27 +519,30 @@ wrapper that shows that file offline.
   augment, max 5), Mastery (augment level cap +1, max 3). No repairs (every segment ends with full health).
   **Saves and checkpoints** (`rollercoasterracer.adventure`, `advSave`: one run per difficulty `runs.normal/hard` =
   { seed, zi, seg, ch, cp }, wins, furthest; `advStore(checkpoint)`): **saved after every segment** (and after each
-  buy), so Continue resumes there; `cp` = the checkpoint: after an area's 5th segment (before the last ride + boss) and
-  after its boss (= the next area's start). **Knocked out: back to the checkpoint** (that becomes the resume point too).
+  buy), so Continue resumes there; `cp` = the checkpoint: before an area's boss segment and after its boss (= the next area's start). **Knocked out: back to the checkpoint** (that becomes the resume point too).
   The Adventure screen: Continue / New run (erases the saved run, asks first), Difficulty Normal/Hard.
   **Hard** (`BLAST.hard`): monsters' health ×1.6, damage ×1.45, numbers ×1.35 and obstacles 0.85× as far apart, each
   ramped in over the areas (`blastHardK`: 15% of the extra in the plains, all of it in space; obstacles 30% → 100%),
   experience and coins ×0.85.
-  HUD: health (shield over it), level, coins, kills, augments n/10, brake cooldown; the area's 6 segments; seconds to
-  the stage; one hint (falling rock: BRAKE NOW / which way to lean at a far split / bar side / wall / spit / charger /
-  block / split or merge / glide). Top bar: Area (area·segment), speed, Coins.
+  HUD: health (shield over it), level, coins, kills, augments n/10, brake cooldown; the area's 4 segments; seconds to
+  the stage; one hint (falling rock: BRAKE NOW / bar side / wall / spit / charger / block / split or merge / glide; in a
+  boss fight: the bite, the sweep's countdown, a volley or rain on your track, the inner track's seconds left, fuel). Top bar: Area (area·segment), speed, Coins.
   **Balance** (`node tools/adventure-sim.js [runs] [skill] [maxTries]`, `HARD=1`, `LOG=1`: whole runs by a bot that reacts
   in time with probability `skill`, picks cards sensibly, shops (mends to 85%, then gun/armour, Mastery when augments are
   at the cap) and retries from checkpoints with fresh luck; it doesn't feel the shorter view at speed, so real players
-  find the late areas harder than it does): runs end around level 45; Normal at skill 0.85 finishes ~5 in 6 runs, mostly in 0-3 tries an area; Hard at
-  0.9-0.95 finishes about a third, the rest get stuck (mostly at bosses) with a locked-in build. The maze is simulated
+  find the late areas harder than it does): runs end around level 42; Normal at skill 0.85 finishes ~3-4 in 4 runs with
+  0-5 tries an area (more later, mostly at the bosses); at 0.8 the plains or a later boss can be a wall; Hard at 0.92
+  finishes about 1 in 4, the rest get stuck in the mountains or Sky City. The maze is simulated
   roughly (the swarm for ~5 s a loop, a crash now and then).
-  `node tools/test-adventure.js` must pass (every ride has close / one / far tracks, never underground, walls with a free
-  track beside, one gate per far split, drops only on one track; the dodges: wall/jump across, block/jump, bar/lean away
-  (not into it, not a jump), falling rock/brake, far split/lean; crash 50 → 30 with Bumpers; shield only vs monsters,
+  `node tools/test-adventure.js` must pass (every ride only close tracks (2-4), ~90 s, walls/blocks/bars/rockfalls in
+  each, never underground, walls and bars with a free track beside; an area = maze, glide, hunt, boss; the dodges:
+  wall/jump across, block/jump, bar/lean away (not into it, not a jump), rockfall/brake; the bosses: in the middle, hit
+  only from the inner track, the bite after 3 s (not if you move out), the sweep unless jumped, monsters with no
+  experience, 100 coins, a ranged boss far out, 3 fuel cans ≥ 10 s, the powered glide, the bot beats the T-rex and the
+  mothership; crash 50 → 30 with Bumpers; shield only vs monsters,
   max 10; regen ≤ 2/s; no vampire; 10 slots, level cap 3, Mastery to 6; upgrades cost 100, 200, 300; 200-330 coins on
   an area's rides; full health after a segment; double jump, Stomp wave, Brake
-  blast; arena and boss end a segment; each special stage once or twice an area; hunt: aim-only gun, survive 60 s; Glide'n'dive arena: no gun, a car on the rails 50, a fast dive smashes, a slow one 50, all smashed = experience, the bot clears one; maze: the hand-over, 8 → 20 loops, its monsters give no experience and get worse; Normal finishes runs; doing nothing loses; determinism).
+  blast; hunt: aim-only gun, survive 60 s; Glide'n'dive arena: no gun, a car on the rails 50, a fast dive smashes, a slow one 50, all smashed = experience, the bot clears one; maze: the hand-over, 8 → 20 loops, its monsters give no experience and get worse; Normal finishes runs; doing nothing loses; determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
