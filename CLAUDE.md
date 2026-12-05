@@ -659,6 +659,10 @@ wrapper that shows that file offline.
   pickers and no "Start at: Boss"; picking a level gives the upgrades a campaign player would have by then
   (`huntLevelUps`: Gun ⌈(L−1)/2⌉, Life ⌊(L−1)/2⌋). Levels stay pickable for testing. Put any new testing-only option
   behind `TEST_BUILD`.
+- **Build label** (the user's rule, every build from now on): the foot of the main menu (`studio()`, `.build-label`)
+  shows `buildLabel()`: on side branches `BUILD_TEST` = 'internal-test-<branch>v_<n>' (e.g. 'internal-test-adventurev_4'),
+  **bump n with every push** (set the branch name when working on another branch); on main (TEST_BUILD off)
+  `BUILD_BETA` = 'Beta version x.y' (raise it with each release to main).
 
 ## Repository layout
 
