@@ -159,8 +159,14 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   ok(bite(false) >= 1 && bite(true) === 0, `staying on the inner track over ${B.innerFor} s gets you bitten; moving out in time doesn't`);
   // a sweep over all three tracks: jump it
   const sweep = jump => { const bb = boss(0); bb.boss.next = 0; bb.boss.last = null; bb.rng = () => 0; bb.p.lane = 1; bb.events.length = 0;
-    for (let k = 0; k < 120 * 3; k++) { const a = bb.atk; G.blastStep(bb, { ...none, jump: jump && a && a.kind === 'sweep' && a.T - a.t < 0.2 }, STEP); } return bb.events.filter(e => e.type === 'hurt' && e.why === 'sweep').length; };
+    for (let k = 0; k < 120 * (BLAST.boss.sweepT + 2); k++) { const a = bb.atk; G.blastStep(bb, { ...none, jump: jump && a && a.kind === 'sweep' && a.T - a.t < 0.2 }, STEP); } return bb.events.filter(e => e.type === 'hurt' && e.why === 'sweep').length; };
   ok(sweep(false) === 1 && sweep(true) === 0, 'a sweep over the tracks hits unless you jump as it lands');
+  ok(BLAST.boss.sweepT >= 5, `the sweep is announced ${BLAST.boss.sweepT} s ahead`);
+  // knocked out in a boss fight: Normal gets back up in the arena (the boss keeps its wounds); Hard is out
+  const ko = hard => { const ch = G.advNewChar(); ch.level = 12; ch.hp = G.advMaxHp(ch); const bb = G.newBlast(321, 0, ch, { seg: 3, kind: 'boss', hard }); quiet(bb); bb.p.s = bb.tracks[0].L - 1; G.blastStep(bb, none, STEP); for (let k = 0; k < 900 && bb.p.fly; k++) G.blastStep(bb, none, STEP);
+    bb.boss.hp *= 0.5; const hp0 = bb.boss.hp; bb.c.hp = 1; bb.p.inv = 0; X.blastHurt(bb, 50, 'bite'); return { dead: bb.dead, full: bb.c.hp === G.advMaxHp(bb.c), boss: bb.boss && bb.boss.hp === bb.boss.max && hp0 < bb.boss.max }; };
+  const kn = ko(false), kh = ko(true);
+  ok(!kn.dead && kn.full && kn.boss && kh.dead, 'knocked out by a boss: Normal gets back up in the arena with full health, the boss too; Hard is out');
   // its monsters give no experience; beating it gives 100 coins
   b = boss(0); const xp0 = b.c.xp, lv0 = b.level; b.c.hp = 1e6; for (let k = 0; k < 120 * 8; k++) { b.p.gunT = 1e9; G.blastStep(b, none, STEP); }
   const harass = b.foes.filter(f => f.noXp); for (const f of harass) X.blastKill(b, f);

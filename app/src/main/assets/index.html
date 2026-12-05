@@ -3596,7 +3596,7 @@ const BLAST = {
   // Monsters keep coming (`harass`, no experience). Beating a boss: `coins` coins.
   boss: { hp: 170, rangedHp: 0.3, h: 55, r: 42, xp: 40, coins: 100, rangedFrom: 5,
           every: [3.3, 3.1, 2.9, 2.7, 2.5, 2.7, 2.5], enrage: 0.4, combo: zi => 0.12 * zi,   // seconds between attacks; under 40% health 30% sooner; a quick follow-up
-          innerFor: 3, biteT: 0.8, sweepT: 1.4, rainT: 1.6, volleyT: 1.15,
+          innerFor: 3, biteT: 0.8, sweepT: 5, rainT: 1.6, volleyT: 1.15, respawnInv: 3, hardHp: 1.4, hardEvery: 0.75,   // (sweepT: announced 5 s ahead, the user's call; respawnInv: unhurtable after getting back up)
           dmg: { sweep: 30, bite: 36, volley: 15, rain: 22, bolt: 3.5 },   // (the user: telegraphed attacks should hurt)
           harass: { every: 2.6, max: 7 },
           far: 1050, farH: 150, orbit: 0.08, boltEvery: 1.6, glideMul: 4,
@@ -4045,7 +4045,7 @@ function blastHurt(b, dmg, why, env) {
   }
   c.hp -= d; p.inv = BLAST.inv;
   b.events.push({ type: 'hurt', d, sh, why, env: !!env });
-  if (c.hp <= 0) { c.hp = 0; b.dead = true; b.events.push({ type: 'dead', why }); }
+  if (c.hp <= 0) { c.hp = 0; if (!blastBossRespawn(b)) { b.dead = true; b.events.push({ type: 'dead', why }); } }
   return true;
 }
 // a monster on you bites: monster damage (zone, Hard, shield first, then plating), every step it's on you
@@ -4055,7 +4055,7 @@ function blastBite(b, d, why) {
   const sh = Math.min(c.shield, d); c.shield -= sh; d -= sh; c.hp -= d;
   b.biteAcc = (b.biteAcc || 0) + d;
   if (b.time - (b.biteT || -9) > 0.4 && b.biteAcc > 0.5) { b.events.push({ type: 'hurt', d: b.biteAcc, sh: 0, why, bite: true }); b.biteAcc = 0; b.biteT = b.time; }
-  if (c.hp <= 0) { c.hp = 0; b.dead = true; b.events.push({ type: 'dead', why }); }
+  if (c.hp <= 0) { c.hp = 0; if (!blastBossRespawn(b)) { b.dead = true; b.events.push({ type: 'dead', why }); } }
 }
 // a monster: near you (rides: ahead and to the sides; arenas: round the loop), or given where
 function blastSpawn(b, kind, opt = {}) {
@@ -4197,7 +4197,7 @@ function blastStage(b, st) {
       blastSpawn(b, kind, { arena: true, at });
     }
     if (T.kind === 'boss') {
-      const B = BLAST.boss, ranged = b.zi >= B.rangedFrom, hp = B.hp * BLAST.zoneHp[b.zi] * blastHardK(b, 'hp') * (ranged ? B.rangedHp : 1);
+      const B = BLAST.boss, ranged = b.zi >= B.rangedFrom, hp = B.hp * BLAST.zoneHp[b.zi] * blastHardK(b, 'hp') * (ranged ? B.rangedHp : 1) * (b.hard ? B.hardHp : 1);
       b.boss = { id: b.nid++, kind: 'boss', ranged, x: T.cx + (ranged ? B.far : 0), y: T.cy, z: T.z + (ranged ? B.farH : B.h), hp, max: hp, r: B.r, t: 0, a: 0,
                  next: 3, boltT: B.boltEvery, harassT: 2, moves: BLAST.bossMoves[b.zone] };
       b.foes.push(b.boss);
@@ -4226,6 +4226,17 @@ function advHuntTune(b) {
   const H = BLAST.hunt, base = HUNT_FOES[b.zone][0].hp;
   const hk = b.hard ? 0.3 + 0.7 * b.zi / 6 : 0, mix = a => a[0] + (a[1] - a[0]) * hk;
   return { hp: H.hp * BLAST.zoneHp[b.zi] ** H.hpPow * (1 + BLAST.segHp * b.seg) * blastHardK(b, 'hp') / base, dmg: advDmgMul(b.c) * advWpMul(b.c), spawn: mix(H.spawn) * H.spawnArea[b.zi] / Math.sqrt(blastMore(b)), more: Math.round(mix(H.more)), hit: mix(H.hit) };
+}
+// knocked out in a boss fight on Normal (the user: the bosses were too hard): back up in the arena with full health,
+// and so is the boss (the user: else it's too easy); its attacks and monsters cleared, a moment unhurtable. Hard: no
+// (back to the checkpoint)
+function blastBossRespawn(b) {
+  const p = b.p, T = b.tracks[p.track];
+  if (b.hard || !b.boss || T.kind !== 'boss') return false;
+  b.c.hp = blastMaxHp(b); p.inv = BLAST.boss.respawnInv; p.glide = null; p.fall = 0; p.jump = -1; p.hop = null; p.lane = 1;
+  b.boss.hp = b.boss.max; b.foes = [b.boss]; b.blobs = []; b.bolts = []; b.atk = null; b.bite = null; b.innerT = 0; b.boss.next = 3; b.fuel = 0; b.can = null;
+  b.respawns = (b.respawns || 0) + 1; b.events.push({ type: 'respawn', n: b.respawns });
+  return true;
 }
 // the boss is open to your gun: on the innermost track (a ranged boss: only while you glide)
 function blastBossOpen(b) {
@@ -4262,14 +4273,14 @@ function blastBossStep(b, T, dt) {
       if (hit) blastHurt(b, D.sweep, 'sweep');
     }
     if (a.t >= a.T + 0.3) b.atk = null;
-    return;
+    if (!b.hard) return;                                     // (Normal: nothing else while a sweep winds up; Hard: it keeps attacking)
   }
   bs.next -= dt * (bs.hp < bs.max * B.enrage ? 1 / 0.7 : 1);
   if (bs.next > 0 || up) return;
-  const kinds = bs.ranged ? ['sweep', 'volley', 'rain', 'bolt'] : ['sweep', 'volley', 'rain'];
+  const kinds = (bs.ranged ? ['sweep', 'volley', 'rain', 'bolt'] : ['sweep', 'volley', 'rain']).filter(k => !(b.atk && k === 'sweep'));
   let kind; do kind = kinds[Math.floor(rng() * kinds.length)]; while (kind === bs.last && rng() < 0.7);
   bs.last = kind;
-  bs.next = rng() < B.combo(b.zi) ? 0.9 : B.every[b.zi] * (0.8 + 0.4 * rng());
+  bs.next = rng() < B.combo(b.zi) ? 0.9 : B.every[b.zi] * (0.8 + 0.4 * rng()) * (b.hard ? B.hardEvery : 1);
   const v = Math.max(p.v, 60), from = { x: bs.x, y: bs.y, z: bs.z };
   if (kind === 'sweep') { b.atk = { id: b.nid++, kind, t: 0, T: B.sweepT }; }
   else if (kind === 'volley') {                            // at two of the three tracks: jump or go across
@@ -4715,7 +4726,7 @@ function blastBot(b, skill = 1) {
   };
   const d = danger(p.lane), w = danger(p.lane, true);
   if (d.t > 0.75) {
-    if (T.kind === 'boss' && b.boss && p.cool <= 0 && !(b.atk && b.atk.kind === 'sweep' && !b.atk.done)) {        // where to be (not while a sweep is coming): in on the inner track to hit it, out before it bites (fuel cans: go and get them)
+    if (T.kind === 'boss' && b.boss && p.cool <= 0 && !(b.atk && b.atk.kind === 'sweep' && !b.atk.done && b.atk.T - b.atk.t < 1.3)) {        // where to be (not just before a sweep lands): in on the inner track to hit it, out before it bites (fuel cans: go and get them)
       const safeL = l => l >= 0 && l < 3 && danger(l).t > 1.2;
       if (b.boss.ranged) { if (b.can && b.can.lane !== p.lane) { const ds = ((b.can.s - p.s) % T.L + T.L) % T.L; const to = p.lane + Math.sign(b.can.lane - p.lane); if (ds > v * 0.4 && ds < v * 2.8 && safeL(to) && ok('can' + b.can.id)) out.hop = to - p.lane; } }
       else if (p.lane === b.inner) { if ((b.innerT > BLAST.boss.innerFor - 1 || b.bite) && safeL(1) && ok('out' + Math.floor(b.time))) { out.hop = 1 - p.lane; b.botOff = b.time; } }
@@ -8029,7 +8040,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_17', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_18', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
@@ -9853,7 +9864,7 @@ function drawRaceHud() {
 }
 
 /* ----- Blast Ride (browser): the runs and arenas, monsters, shots, level-up cards and HUD ----- */
-const BLAST_VERSION = 'Adventure test 9 (a tail you can time; no Twin guns; a hunt with teeth)';
+const BLAST_VERSION = 'Adventure test 10 (the tail warns 5 s ahead; Normal: get back up in the boss arena)';
 const BLAST_TIER = [['Silver', '#c7ced8', '#20263a'], ['Gold', '#ffcf3f', '#2a1f00'], ['Diamond', '#7fe6ff', '#062a38']];
 const BLAST_STAGE_NAME = { run: 'Ride', arena: 'Elite arena', boss: 'Boss', hunt: 'Hunt', glide: 'Glide\'n\'dive arena', maze: 'Maze' };
 // the hunt: you look round (drag, or hold ← →) and the gun fires through the crosshair in the middle of the screen
@@ -10154,6 +10165,7 @@ function blastSimStep(input, now) {
     else if (ev.type === 'boom') for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; particles.push({ x: ev.pos.x, y: ev.pos.y, h: ev.pos.z, vx: Math.cos(a) * ev.r * 3, vy: Math.sin(a) * ev.r * 3, vh: 20, life: 0.3, max: 0.3, c: '#ffb52e' }); }
     else if (ev.type === 'zap') W.fx.push({ kind: 'zap', from: ev.from, to: ev.to, t0: now });
     else if (ev.type === 'nova' || ev.type === 'jumpshock' || ev.type === 'brakeshock') { SFX.play('boom'); W.novaT = now; W.novaR = ev.r; }
+    else if (ev.type === 'respawn') { SFX.play('rise'); cam.shake = 0; pop('KNOCKED OUT! Back up with full health, and so is the boss: try again', 2600, true); }
     else if (ev.type === 'fairy') { SFX.play('gift'); pop(`🧚 +${Math.round(ev.n)}`, 700, true); }
     else if (ev.type === 'slash') { const f = blast.foes.find(o => o.id === ev.id); if (f) { const q = blastFoePos(blast, f); for (let i = 0; i < 6; i++) { const a = Math.random() * 6.283; particles.push({ x: q.x, y: q.y, h: q.z + 10, vx: Math.cos(a) * 120, vy: Math.sin(a) * 120, vh: 40, life: 0.25, max: 0.25, c: '#e8f4ff' }); } } }
     else if (ev.type === 'shield') { SFX.play('fly'); W.bubbleUntil = now + (ev.t || 2) * 1000; pop('BUBBLE SHIELD!', 1000, true); }
@@ -10174,7 +10186,7 @@ function blastSimStep(input, now) {
     else if (ev.type === 'elite') { SFX.play('monster'); if (!ev.boss) pop('ELITE! Its bolts always hit: it\'s shot first', 1600); }
     else if (ev.type === 'bolt') SFX.play('pew');
     else if (ev.type === 'boss') { SFX.play('monster'); pop(ev.ranged ? `${HUNT_BOSS[blast.zone].name.toUpperCase()}! Pick up ${BLAST.boss.fuel.need} fuel cans, then Jump to fly to it` : `${HUNT_BOSS[blast.zone].name.toUpperCase()}! The inner track hits it: never stay there over ${BLAST.boss.innerFor} s`, 3200); }
-    else if (ev.type === 'bossatk') { SFX.play(ev.kind === 'bite' || ev.kind === 'sweep' ? 'monster' : 'whistle'); pop(`${ev.name}! ${{ sweep: 'JUMP when it lands', volley: 'jump or go across', rain: 'go across or brake', bolt: 'incoming', bite: 'off the inner track!' }[ev.kind]}`, Math.max(900, ev.T * 1000), true); }
+    else if (ev.type === 'bossatk') { SFX.play(ev.kind === 'bite' || ev.kind === 'sweep' ? 'monster' : 'whistle'); pop(`${ev.name}! ${{ sweep: 'JUMP when it lands', volley: 'jump or go across', rain: 'go across or brake', bolt: 'incoming', bite: 'off the inner track!' }[ev.kind]}`, Math.max(900, Math.min(2, ev.T) * 1000), true); }
     else if (ev.type === 'sweep') { SFX.play('boom'); cam.shake = Math.max(cam.shake, ev.hit ? 1 : 0.5); W.sweepT = now; }
     else if (ev.type === 'bossbite') { SFX.play('smash'); cam.shake = Math.max(cam.shake, 1); }
     else if (ev.type === 'fuel') { SFX.play('gift'); pop(ev.n >= BLAST.boss.fuel.need ? `FUEL FULL! ${coarse ? 'Jump' : 'Jump (↑)'} to fly to the boss` : `FUEL ${ev.n}/${BLAST.boss.fuel.need}`, 1300, true); }
@@ -10606,9 +10618,10 @@ function syncBlastScene() {
           W.tailLast = { at: now, a: { hit, dir, k } };
           // (the user couldn't dodge it: it used to reach you just as it hit, too late to react. Now it swings in raised and is
           // over you `hold` s before it hits, then slams down onto the rails in the last `slam` s: jump when it's over you)
-          const hold = 0.45, slam = 0.2, ks = clamp(A.t / Math.max(0.1, A.T - hold), 0, 1), left = A.T - A.t;
+          // (test 10, announced 5 s ahead: it rears up high first, swings in over `swing` s, waits over the track ahead)
+          const hold = 0.45, slam = 0.2, swing = 1.4, left = A.T - A.t, ks = clamp(1 - (left - hold) / swing, 0, 1);
           W.tail.rotation.y = -(hit + dir * 2.2 * (1 - ks) * (1 - ks));   // (from ahead of you, faster as it comes)
-          W.tail.position.y = BT.z + 14 + 70 * (left > slam ? 1 : left / slam) ** 2;   // (raised, then slammed down)
+          W.tail.position.y = BT.z + 14 + (left > hold + swing ? 70 + 110 * clamp((left - hold - swing) / 0.6, 0, 1) : 70 * (left > slam ? 1 : left / slam) ** 2);   // (reared up, raised, then slammed down)
         } else { const L = W.tailLast.a; L.k = Math.min(1.4, L.k + 0.03); W.tail.rotation.y = -(L.hit - L.dir * 0.8 * (L.k - 1)); }
       }
     }
@@ -10769,7 +10782,7 @@ function drawBlastHud() {
     const BB = BLAST.boss, A = b.atk && !b.atk.done ? b.atk : null, v2 = Math.max(p.v, 1), lat = blastLat(b);
     const blob = b.blobs.find(o => o.boss && Math.abs(o.lat - lat) < 25 && Math.abs(blastWrap(T, o.s) - blastWrap(T, p.s + v2 * (o.T - o.t))) < 50);
     if (b.bite) hint = [`${B.moves.bite}! Off the inner track NOW`, '#ff3b30', '#ffffff'];
-    else if (A) hint = [`${B.moves.sweep}: JUMP in ${Math.max(0, A.T - A.t).toFixed(1)} s`, '#ff3b30', '#ffffff'];
+    else if (A) { const left = Math.max(0, A.T - A.t); hint = [left > 1 ? `${B.moves.sweep} in ${left.toFixed(1)} s: get ready to jump` : `${B.moves.sweep}: JUMP as it reaches you! ${left.toFixed(1)} s`, left > 1 ? '#ff8a3d' : '#ff3b30', '#ffffff']; }
     else if (blob) hint = [blob.high ? `${B.moves.rain} on your track: go across or brake` : `${B.moves.volley} on your track: jump or go across`, '#ff3b30', '#ffffff'];
     else if (B.ranged) hint = b.fuel >= BB.fuel.need ? [coarse ? 'FUEL FULL: Jump to fly to the boss!' : 'FUEL FULL: Jump (↑) to fly to the boss!', '#3ecf5a', '#ffffff'] : [`Pick up fuel cans to fly to the boss (${b.fuel}/${BB.fuel.need})`, '#ffb020', '#2a1f00'];
     else hint = blastLaneNow(b) === b.inner ? [`Inner track: hitting it! Out in ${Math.max(0, BB.innerFor - b.innerT).toFixed(1)} s`, '#ffd23f', '#2a1f00'] : [coarse ? 'Get on the inner track (◀ ▶) to hit the boss' : 'Get on the inner track (← →) to hit the boss', '#b44bff', '#ffffff'];

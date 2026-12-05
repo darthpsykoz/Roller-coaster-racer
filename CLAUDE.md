@@ -467,13 +467,18 @@ wrapper that shows that file offline.
   no coins), beating it gives `coins` 100. **Plains to mountains** (`zi < rangedFrom` 5): it stands in the middle;
   **only the dog on the innermost track can hit it** (`b.inner`; the dog shoots an open boss first); every `every`
   2.5-3.3 s (30% sooner under 40% health; a quick follow-up now and then, `combo`) a telegraphed attack (`b.atk`, a
-  toast with its name, the HUD counts down): **sweep** over all three tracks (`sweepT` 1.4 s, a red band on the loop and
+  toast with its name, the HUD counts down): **sweep** over all three tracks (`sweepT` 5 s: test 10, the user: announced
+  at least 5 s ahead, the tail rears up, swings in over the last 1.9 s; on Normal the boss does nothing else meanwhile, on
+  Hard it keeps attacking; a red band on the loop and
   a **giant tail** (`W.tail`; a red laser beam for the ranged bosses) swinging round from ahead of you, lifted, then
   down onto the rails where you'll be; test 9, the user couldn't dodge it: it now arrives over the tracks ahead of you
   0.45 s before the hit and slams down in the last 0.2 s, so you jump as you reach it; Jump as it lands; a jump across counts), **volley** at two of the three tracks (jump or go across), **rain** from
   above on your track and sometimes the next (`high` blobs: a jump doesn't help: go across or brake); and the **bite**:
   stay on the inner track over `innerFor` 3 s and it bites (`biteT` 0.8 s warning, the inner track's cyan glow turns
-  red) unless you've moved out: the trade-off between hitting it and staying safe. The camera turns over half way
+  red) unless you've moved out: the trade-off between hitting it and staying safe. **Knocked out in a boss fight on Normal**
+  (test 10, the user: the bosses were too hard; `blastBossRespawn`): back up in the arena with full health, and the boss
+  too (the user: else it's too easy), its attacks and monsters cleared, `respawnInv` 3 s unhurtable. Hard: back to the
+  checkpoint; Hard bosses have `hardHp` 1.4× health and attack `hardEvery` 0.75× as far apart. The camera turns over half way
   towards it (`blastW.bossCam`) so you see its attacks coming. **Sky City and space**: ranged bosses circling far out
   (`far` 1050, never near the tracks), attacking with the same moves plus homing bolts; **fuel cans** (`b.can`, one at
   a time, `fuel.gap` 3.4 s apart, so ≥ 10 s on the tracks for `fuel.need` 3) charge a **powered jump**: Jump launches a
@@ -743,6 +748,9 @@ wrapper that shows that file offline.
   installs over the last one and keeps its saves (GitHub used to make a new key per build, which forced an uninstall
   that wiped all progress). Never replace it; the Google Play upload key stays in the repository secrets.
 - `README.md`: build and install instructions.
+- **Fast test link** (the user: the APK is slow to install and GitHub Pages often serves an old build): after each push
+  give `https://raw.githack.com/darthpsykoz/Roller-coaster-racer/<full commit SHA>/app/src/main/assets/index.html`: it's
+  that exact commit, never stale, ready at once (the repo is public). Its saves are its own (another address).
 - `tools/pick-fixed-seeds.js`: Node script that checks/picks the fixed 3D level seeds.
 - `tools/hunt-reaction.js [seconds]`: Monster Hunt balance report with a human-like player (decisions
   reach its aim 0.3 s late, then it turns its view at `TURN` rad/s): each level without upgrades, and whole campaigns.
