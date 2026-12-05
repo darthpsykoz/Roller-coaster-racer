@@ -10,9 +10,9 @@ let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
 const G = new Function(src + 'return { newBlast, blastStep, blastBot, blastPick, blastCards, newSwarm, swarmStep, advGainXp, advUp, advNewChar, advChar, advPlan, advSegSeed, advBuy, advCanBuy, advMaxHp, blastCap, mulberry32, BLAST };')();
 const { BLAST } = G, STEP = 1 / 120;
-// a sensible card picker: the gun first, then a special, then staying alive
-const RANK = ['dmg', 'rate', 'multi', 'sp:nova', 'sp:chain', 'sp:orbit', 'sp:drone', 'sp:shield', 'shield', 'regen', 'bumper', 'maxhp', 'armor', 'splash', 'crit', 'range', 'jumpshock', 'brakeshock', 'dbljump', 'xp', 'greed', 'jump', 'jumpcd', 'brakecd', 'magnet'];
-const smart = b => { let best = 0, bs = -1e9; b.choice.forEach((c, i) => { const r = RANK.indexOf(c.id.startsWith('sp:') && b.c.special ? 'sp:' + b.c.special.id : c.id); const sc = (r < 0 ? 0 : 30 - r) + c.tier * 6; if (sc > bs) { bs = sc; best = i; } }); return best; };
+// a sensible card picker: the gun first, then a weapon type and a summon, then staying alive
+const RANK = ['dmg', 'rate', 'wp:staff', 'wp:shotgun', 'wp:bazooka', 'wp:sword', 'multi', 'sm:orbit', 'sm:drone', 'sm:storm', 'sm:fairy', 'sm:guardian', 'shield', 'regen', 'bumper', 'maxhp', 'armor', 'crit', 'range', 'pounce', 'airdmg', 'jumpshock', 'jumpheal', 'brakeshock', 'brakeguard', 'dbljump', 'xp', 'greed', 'jump', 'jumpcd', 'brakecd', 'magnet'];
+const smart = b => { let best = 0, bs = -1e9; b.choice.forEach((c, i) => { const r = RANK.indexOf(c.id); const sc = (r < 0 ? 0 : 30 - r) + c.tier * 6; if (sc > bs) { bs = sc; best = i; } }); return best; };
 // shopping: Mastery once augments reach the cap, else gun and armour by turns, then power
 function shop(c) {
   for (let guard = 0; guard < 40; guard++) {
@@ -51,7 +51,7 @@ function campaign(seed, { hard = false, skill = 0.9, maxTries = 12, log = false 
     cur.ch = G.advChar(b); shop(cur.ch);
     cur.seg++; if (cur.seg >= BLAST.segs) { cur.zi++; cur.seg = 0; }
     if (cur.seg === 0 || cur.seg === BLAST.segs - 1) { cp = JSON.parse(JSON.stringify(cur)); tries = 0; }
-    if (log && cur.seg === 0) console.log(`   ${BLAST.zones[cur.zi - 1]} cleared: level ${cur.ch.level}, hp ${Math.round(cur.ch.hp)}/${Math.round(G.advMaxHp(cur.ch))}, items ${JSON.stringify(cur.ch.items)}, coins ${Math.round(cur.ch.coins)}, augs ${Object.entries(cur.ch.aug).map(([k, a]) => k + a.lvl).join(' ')} ${cur.ch.special ? cur.ch.special.id + cur.ch.special.n : ''}`);
+    if (log && cur.seg === 0) console.log(`   ${BLAST.zones[cur.zi - 1]} cleared: level ${cur.ch.level}, hp ${Math.round(cur.ch.hp)}/${Math.round(G.advMaxHp(cur.ch))}, items ${JSON.stringify(cur.ch.items)}, coins ${Math.round(cur.ch.coins)}, augs ${Object.entries(cur.ch.aug).map(([k, a]) => k + a.lvl).join(' ')} ${cur.ch.weapon ? cur.ch.weapon.id + cur.ch.weapon.n : ''} ${cur.ch.summon ? cur.ch.summon.id + cur.ch.summon.n : ''}`);
   }
   return { reached: BLAST.zones.length * BLAST.segs, done: true, triesBy, deaths, ch: cur.ch };
 }

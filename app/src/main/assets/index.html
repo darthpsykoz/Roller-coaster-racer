@@ -3592,11 +3592,11 @@ const BLAST = {
   // `fuel.gap` s, so at least ~10 s on the tracks while it bombards you), then Jump = a powered jump into a glide:
   // fly near it (the gun hits it ×`glideMul` while you're up there) and come back down onto the tracks.
   // Monsters keep coming (`harass`, no experience). Beating a boss: `coins` coins.
-  boss: { hp: 200, rangedHp: 0.3, h: 55, r: 42, xp: 40, coins: 100, rangedFrom: 5,
+  boss: { hp: 240, rangedHp: 0.3, h: 55, r: 42, xp: 40, coins: 100, rangedFrom: 5,
           every: [3.3, 3.1, 2.9, 2.7, 2.5, 2.7, 2.5], enrage: 0.4, combo: zi => 0.12 * zi,   // seconds between attacks; under 40% health 30% sooner; a quick follow-up
           innerFor: 3, biteT: 0.8, sweepT: 1.4, rainT: 1.6, volleyT: 1.15,
           dmg: { sweep: 16, bite: 26, volley: 9, rain: 14, bolt: 3.5 },
-          harass: { every: 3, max: 6 },
+          harass: { every: 2.6, max: 7 },
           far: 1050, farH: 150, orbit: 0.08, boltEvery: 1.6, glideMul: 4,
           fuel: { need: 3, gap: 3.4, ahead: 3, launch: 300 } },
   bossMoves: {                                             // what each area's boss calls its attacks
@@ -3610,7 +3610,7 @@ const BLAST = {
   },
   glide: { pads: 3, launch: 280, v: 300, sink: 42, dive: 220, turn: 2.3, fallT: 1 },   // missing the tracks: a crash (50)
   fly: { v: 330, arc: 140 },                                // the glide into the special stage
-  hard: { hp: 1.6, dmg: 1.45, more: 1.35, gap: 0.85, xp: 0.85, coins: 0.85 },
+  hard: { hp: 1.45, dmg: 1.35, more: 1.3, gap: 0.85, xp: 0.85, coins: 0.85 },
   // the shop (after every segment): an item's first upgrade costs 100, its second 200, and so on
   shop: {
     dmg:    { icon: '🔫', name: 'Gun',     step: 0.25, max: 8, text: s => `Base damage +${Math.round(s * 100)}%` },
@@ -3624,9 +3624,8 @@ const BLAST = {
 const BLAST_UP = {
   rate:       { name: 'Rapid fire',      icon: '🔫', vals: [0.08, 0.14, 0.24], text: v => `Fire rate +${Math.round(v * 100)}%` },
   dmg:        { name: 'Heavy rounds',    icon: '💥', vals: [0.1, 0.18, 0.3],   text: v => `Damage +${Math.round(v * 100)}%` },
-  multi:      { name: 'Twin guns',       icon: '🎯', vals: [1, 1, 2], min: 1,   text: v => `Shoot ${v} more target${v > 1 ? 's' : ''} at once` },
+  multi:      { name: 'Twin guns',       icon: '🎯', vals: [0.2, 0.4, 0.6],     text: v => blastMultiText(v) },   // (the user: strength Y = floor(Y) more targets at full damage, and one more at what's left)
   range:      { name: 'Long barrel',     icon: '🔭', vals: [0.08, 0.14, 0.24], text: v => `Range +${Math.round(v * 100)}%` },
-  splash:     { name: 'Explosive shots', icon: '🧨', vals: [20, 30, 45],       text: v => `Shots explode: blast radius +${Math.round(v)}` },
   crit:       { name: 'Sharpshooter',    icon: '✴️', vals: [0.05, 0.09, 0.15], text: v => `+${Math.round(v * 100)}% chance of a double-damage hit` },
   maxhp:      { name: 'Tough frame',     icon: '❤️', vals: [15, 25, 40],       text: v => `Max health +${Math.round(v)}, and mend ${Math.round(v)}` },
   armor:      { name: 'Monster plating', icon: '🛡', vals: [0.05, 0.09, 0.14], top: 0.6, text: v => `Monster damage −${Math.round(v * 100)}%` },
@@ -3637,23 +3636,40 @@ const BLAST_UP = {
   dbljump:    { name: 'Double jump',     icon: '⏫', vals: [0.6, 0.8, 1],  top: 1.6, text: v => `Jump again in mid-air (${Math.round(v * 100)}% as high)` },
   jumpcd:     { name: 'Quick springs',   icon: '⏱', vals: [0.12, 0.2, 0.32], top: 0.8, text: v => `Jump cooldown −${Math.round(v * 100)}%` },
   brakecd:    { name: 'Quick brakes',    icon: '🛑', vals: [0.3, 0.5, 0.8], top: 2, text: v => `Brake cooldown −${v.toFixed(1)} s` },
-  jumpshock:  { name: 'Stomp wave',      icon: '💫', vals: [2, 3, 5],          text: v => `Landing a jump hits monsters near you (${Math.round(v)} damage)` },
-  brakeshock: { name: 'Brake blast',     icon: '🔥', vals: [3, 5, 8],          text: v => `Braking blasts monsters near you (${Math.round(v)} damage)` },
+  jumpshock:  { name: 'Stomp wave',      icon: '💫', vals: [2, 3, 5],          text: v => `Landing a jump (or a jump across) hits monsters near you (${v.toFixed(1)} damage)` },
+  jumpheal:   { name: 'Bounce back',     icon: '🌱', vals: [1, 1.6, 2.5],      text: v => `Landing a jump (or a jump across) mends ${v.toFixed(1)} health` },
+  pounce:     { name: 'Pounce',          icon: '🐾', vals: [0.4, 0.6, 1],      text: v => `Every jump (or jump across) fires a free volley at ${Math.round(v * 100)}% damage` },
+  airdmg:     { name: 'Sky shooter',     icon: '🦅', vals: [0.12, 0.2, 0.32],  text: v => `+${Math.round(v * 100)}% damage while you're in the air` },
+  brakeguard: { name: 'Brake guard',     icon: '🧷', vals: [1.5, 2.5, 4],      text: v => `Braking gives ${v.toFixed(1)} shield (up to ${BLAST.shieldMax})` },
+  brakeshock: { name: 'Brake blast',     icon: '🔥', vals: [3, 5, 8],          text: v => `Braking blasts monsters near you (${v.toFixed(1)} damage)` },
   xp:         { name: 'Fast learner',    icon: '📘', vals: [0.08, 0.14, 0.24], text: v => `Experience +${Math.round(v * 100)}%` },
   greed:      { name: 'Lucky dog',       icon: '🪙', vals: [0.1, 0.18, 0.3],   text: v => `Coins +${Math.round(v * 100)}%` },
   magnet:     { name: 'Coin magnet',     icon: '🧲', vals: [25, 40, 60],       text: v => `Pick up coins ${Math.round(v)} further to the side` },
 };
-// special powers: one per run, it takes an augment slot (picking it again makes it stronger: silver +1, gold +2, diamond +3)
-const BLAST_SPECIAL = {
-  shield: { name: 'Bubble shield',   icon: '🫧', text: l => `When something would hurt you, a bubble makes you unhurtable for ${(2 + 0.6 * l).toFixed(1)} s (every ${blastSp.shieldCd(l)} s)` },
-  drone:  { name: 'Attack drone',    icon: '🛸', text: l => `A drone flies with you and shoots too (${(1 / blastSp.droneEvery(l)).toFixed(1)} shots a second)` },
-  nova:   { name: 'Shock nova',      icon: '⚡', text: l => `Every ${blastSp.novaCd(l)} s a shock wave hits everything within ${blastSp.novaR(l)} (${blastSp.novaDmg(l)} damage)` },
-  orbit:  { name: 'Spinning blades', icon: '🌀', text: l => `${blastSp.blades(l)} blades spin round you, cutting what they touch` },
-  chain:  { name: 'Chain lightning', icon: '🌩', text: l => `Every shot jumps on to ${blastSp.jumps(l)} more monsters` },
+const blastMultiText = Y => { const n = Math.floor(Y + 1e-9), f = Y - n;   // Twin guns: whole extra targets at full damage, and one more at the rest
+  return (n ? `Shoot ${n} more target${n > 1 ? 's' : ''} at full damage` : '') + (f > 0.005 ? `${n ? ', and one more' : 'Shoot one more target'} at ${Math.round(f * 100)}% damage` : '') || 'No extra targets'; };
+// the user's design (test 6): two build-defining picks, one of each per run, each taking a slot; picking it again makes
+// it stronger (silver +1, gold +2, diamond +3 = its strength l). A weapon type replaces the dog's basic gun:
+const BLAST_WEAPON = {
+  shotgun: { name: 'Shotgun', icon: '💥', text: l => `Each volley also fires ${blastSp.pellets(l)} pellets at ${Math.round(blastSp.pelletDmg * 100)}% damage; range −${Math.round((1 - blastSp.shotgunRange) * 100)}%` },
+  bazooka: { name: 'Bazooka', icon: '🚀', text: l => `Shots explode ${blastSp.boomR(l)} wide (${Math.round(blastSp.boomDmg(l) * 100)}% damage round the target); fires ${Math.round((blastSp.bazookaSlow - 1) * 100)}% slower` },
+  sword:   { name: 'Sword',   icon: '🗡', text: l => `Slashes ${blastSp.slashes(l).toFixed(1)} times a second at up to ${blastSp.swordHits} monsters within ${blastSp.swordR} (no shooting)` },
+  staff:   { name: 'Staff',   icon: '🪄', text: l => `Lightning: ${Math.round(blastSp.zap(l) * 100)}% damage to the first, jumping on to ${blastSp.jumps(l)} more (−25% a jump)` },
+};
+// ... and a summon fights or helps beside you
+const BLAST_SUMMON = {
+  orbit:    { name: 'Chakrams',        icon: '🌀', text: l => `${blastSp.blades(l)} chakrams spin round you, cutting what they touch (${blastSp.bladeDmg(l).toFixed(1)} damage)` },
+  drone:    { name: 'Attack drone',    icon: '🛸', text: l => `A drone flies with you and shoots too (${(1 / blastSp.droneEvery(l)).toFixed(1)} shots a second)` },
+  fairy:    { name: 'Healing fairy',   icon: '🧚', text: l => `A fairy mends ${blastSp.fairyHeal(l)} health every ${blastSp.fairyCd(l)} s` },
+  guardian: { name: 'Guardian bubble', icon: '🫧', text: l => `When something would hurt you, a bubble makes you unhurtable for ${(2 + 0.6 * l).toFixed(1)} s (every ${blastSp.shieldCd(l)} s)` },
+  storm:    { name: 'Storm cloud',     icon: '⚡', text: l => `Every ${blastSp.novaCd(l)} s a shock wave hits everything within ${blastSp.novaR(l)} (${blastSp.novaDmg(l)} damage)` },
 };
 const blastSp = {
   shieldCd: l => Math.max(8, 24 - 3 * l), droneEvery: l => 0.9 / (1 + 0.3 * (l - 1)), novaCd: l => Math.max(3, 8 - l),
-  novaR: l => 120 + 20 * l, novaDmg: l => 2 + 1.5 * l, blades: l => Math.min(6, 1 + l), bladeDmg: l => 1 + 0.4 * l, jumps: l => 1 + l,
+  novaR: l => 120 + 20 * l, novaDmg: l => 2 + 1.5 * l, blades: l => Math.min(6, 1 + l), bladeDmg: l => 1 + 0.4 * l,
+  fairyHeal: l => 6 + 3 * l, fairyCd: l => Math.max(4, 7 - 0.5 * l),
+  pellets: l => 1 + Math.floor(0.75 * l), pelletDmg: 0.45, shotgunRange: 0.8, boomR: l => 50 + 10 * l, boomDmg: l => 0.45 + 0.07 * l, bazookaSlow: 1.3,
+  slashes: l => 2 + 0.5 * l, swordR: 190, swordHits: 2, zap: l => 1 + 0.08 * l, jumps: l => 1 + Math.floor(0.75 * l), fall: 0.75,
 };
 // ---- the course: a ride (one track, two far apart, or 2-4 close ones that split and merge; turns, twists) and a special stage ----
 const blastLatN = (n, j, g = BLAST.gap) => (j - (n - 1) / 2) * g;
@@ -3804,7 +3820,18 @@ function blastPos(b) {
 }
 const blastDist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 // ---- the character: what carries over from segment to segment (and is saved at checkpoints) ----
-function advNewChar() { return { hp: BLAST.hp, shield: 0, xp: 0, level: 1, coins: 0, items: { dmg: 0, hp: 0, power: 0, cap: 0 }, aug: {}, special: null }; }
+function advNewChar() { return { hp: BLAST.hp, shield: 0, xp: 0, level: 1, coins: 0, items: { dmg: 0, hp: 0, power: 0, cap: 0 }, aug: {}, weapon: null, summon: null }; }
+// a character from an older save: its special power becomes a summon (chain lightning: the Staff), Explosive shots the Bazooka
+function advNorm(c) {
+  if (c.weapon === undefined) c.weapon = null;
+  if (c.summon === undefined) c.summon = null;
+  if (c.special) { const sp = c.special, to = { shield: 'guardian', drone: 'drone', nova: 'storm', orbit: 'orbit' }[sp.id];
+    if (to && !c.summon) c.summon = { id: to, lvl: sp.lvl, n: sp.n }; else if (sp.id === 'chain' && !c.weapon) c.weapon = { id: 'staff', lvl: sp.lvl, n: sp.n }; }
+  delete c.special;
+  if (c.aug.splash) { if (!c.weapon) c.weapon = { id: 'bazooka', lvl: c.aug.splash.lvl, n: c.aug.splash.lvl }; delete c.aug.splash; }
+  for (const k of Object.keys(c.aug)) if (!BLAST_UP[k]) delete c.aug[k];
+  return c;
+}
 const advCopy = o => JSON.parse(JSON.stringify(o));
 const advPower = items => 1 + (items.power || 0) * BLAST.shop.power.step;
 // an augment's strength: its picked values × your Power items, up to its top
@@ -3812,7 +3839,7 @@ const advUp = (c, id) => { const a = c.aug[id]; if (!a) return 0; const v = a.va
 const advMaxHp = c => BLAST.hp + (c.level - 1) * BLAST.lvl.hp + (c.items.hp || 0) * BLAST.shop.hp.step + advUp(c, 'maxhp');
 const advSpeed = level => 1 + BLAST.lvl.speed * (level - 1);   // × base speed
 const blastCap = c => BLAST.cap.base + (c.items.cap || 0);
-const blastAbilities = c => Object.keys(c.aug).length + (c.special ? 1 : 0);
+const blastAbilities = c => Object.keys(c.aug).length + (c.weapon ? 1 : 0) + (c.summon ? 1 : 0);
 const advPrice = (c, id) => 100 * ((c.items[id] || 0) + 1);
 function advCanBuy(c, id) {
   const S = BLAST.shop[id];
@@ -3836,7 +3863,7 @@ function advStats(b) {
 }
 // one segment: seed, area, the character coming in, { seg, kind, hard }
 function newBlast(seed, zi, ch = advNewChar(), opt = {}) {
-  const seg = opt.seg || 0, kind = opt.kind || (seg >= BLAST.segs - 1 ? 'boss' : 'arena'), hard = !!opt.hard, c = advCopy(ch);
+  const seg = opt.seg || 0, kind = opt.kind || (seg >= BLAST.segs - 1 ? 'boss' : 'arena'), hard = !!opt.hard, c = advNorm(advCopy(ch));
   const C = blastCourse(zi, seg, kind, seed, hard, advSpeed(Math.min(BLAST.lvl.cap, c.level + 1)));   // laid out for your speed (a level up's worth ahead)
   const p = { track: 0, s: 30, lane: 1, v: BLAST.v * advSpeed(c.level) * 0.5, jump: -1, jBase: 0, dbl: false, jumpT: BLAST.jumpT, jumpH: BLAST.jumpH, jumpH2: 0, cool: 0, hop: null, fly: null,
               tilt: 0, lastLean: 1, brakeT: 0, brakeCool: 0, inv: 0, gunT: 0.5, tFrom: undefined, up: {}, gunMul: 1,
@@ -3883,23 +3910,53 @@ function swarmStep(sw, me, c, dt) {
     if (d < f.r + 14) {
       sw.foes.splice(sw.foes.indexOf(f), 1); sw.events.push({ type: 'pop', pos: { x: f.x, y: f.y, z: f.z } });
       if (sw.inv > 0) continue;
+      if (c.summon && c.summon.id === 'guardian' && !(sw.gT > sw.t)) { sw.inv = 2 + 0.6 * c.summon.lvl; sw.gT = sw.t + blastSp.shieldCd(c.summon.lvl); sw.events.push({ type: 'shield' }); continue; }   // (the guardian bubble)
       let h = dmg * (1 - up('armor')); const sh = Math.min(c.shield, h); c.shield -= sh; h -= sh;
       c.hp -= h; sw.inv = 0.5; sw.events.push({ type: 'hurt', d: h, sh });
     }
   }
   sw.gunT -= dt;
   if (sw.gunT <= 0) {                                       // the dog: the nearest in range (and more with Twin guns)
-    const range = S.range * (1 + up('range')), list = sw.foes.map(f => [Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z), f]).filter(([d]) => d < range).sort((a, b) => a[0] - b[0]);
+    const w = c.weapon, wl = w ? w.lvl : 0, wid = w ? w.id : 'basic';   // (the same weapon types as on the rides)
+    const range = (wid === 'sword' ? blastSp.swordR : S.range * (wid === 'shotgun' ? blastSp.shotgunRange : 1)) * (1 + up('range'));
+    const list = sw.foes.map(f => [Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z), f]).filter(([d]) => d < range).sort((a, b) => a[0] - b[0]);
     if (list.length) {
-      for (const [, f] of list.slice(0, 1 + up('multi'))) { const crit = rng() < up('crit'); sw.shots.push({ x: me.x, y: me.y, z: me.z + 10, to: f.id, d: BLAST.gun.dmg * (1 + c.items.dmg * BLAST.shop.dmg.step) * (1 + up('dmg')) * (crit ? 2 : 1), t: 0 }); }
-      sw.gunT = BLAST.gun.every / (1 + up('rate'));
+      const Y = up('multi'), full = 1 + Math.floor(Y + 1e-9), mults = Array(full).fill(1); if (Y + 1 - full > 0.005) mults.push(Y + 1 - full);
+      const base = BLAST.gun.dmg * (1 + c.items.dmg * BLAST.shop.dmg.step) * (1 + up('dmg')), tg = list.slice(0, wid === 'sword' ? Math.max(blastSp.swordHits, mults.length) : mults.length).map(([, f]) => f);
+      tg.forEach((f, i) => { const crit = rng() < up('crit'), d = base * (mults[i] ?? 1) * (crit ? 2 : 1);
+        if (wid === 'sword') { f.hp -= d; return; }
+        sw.shots.push({ x: me.x, y: me.y, z: me.z + 10, to: f.id, d: d * (wid === 'staff' ? blastSp.zap(wl) : 1), t: 0, boom: wid === 'bazooka' ? blastSp.boomR(wl) : 0, boomK: blastSp.boomDmg(wl), chain: wid === 'staff' ? blastSp.jumps(wl) : 0 }); });
+      if (wid === 'shotgun') for (let k = 0; k < blastSp.pellets(wl); k++) sw.shots.push({ x: me.x, y: me.y, z: me.z + 10, to: tg[k % tg.length].id, d: base * blastSp.pelletDmg, t: 0 });
+      for (const f of tg) if (f.hp <= 0 && sw.foes.includes(f)) { sw.foes.splice(sw.foes.indexOf(f), 1); sw.events.push({ type: 'kill', pos: { x: f.x, y: f.y, z: f.z } }); }
+      sw.gunT = wid === 'sword' ? 1 / (blastSp.slashes(wl) * (1 + up('rate'))) : BLAST.gun.every / (1 + up('rate')) * (wid === 'bazooka' ? blastSp.bazookaSlow : 1);
     } else sw.gunT = 0.05;
+  }
+  // the summon helps in the maze too: the drone shoots, chakrams and the storm cloud hit what's close, the fairy mends
+  const sm = c.summon;
+  if (sm) {
+    sw.smT = (sw.smT ?? 0) - dt;
+    const near = R => sw.foes.filter(f => Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z) < R);
+    const hurt = (f, d) => { f.hp -= d; if (f.hp <= 0 && sw.foes.includes(f)) { sw.foes.splice(sw.foes.indexOf(f), 1); sw.events.push({ type: 'kill', pos: { x: f.x, y: f.y, z: f.z } }); } };
+    const mul = (1 + c.items.dmg * BLAST.shop.dmg.step) * (1 + up('dmg'));
+    if (sm.id === 'drone' && sw.smT <= 0) { const f = near(S.range)[0]; sw.smT = f ? blastSp.droneEvery(sm.lvl) : 0.1; if (f) hurt(f, 0.8 * BLAST.gun.dmg * mul); }
+    else if (sm.id === 'orbit' && sw.smT <= 0) { sw.smT = 0.4; for (const f of near(75).slice(0, blastSp.blades(sm.lvl))) hurt(f, blastSp.bladeDmg(sm.lvl) * mul); }
+    else if (sm.id === 'storm' && sw.smT <= 0) { const hit = near(blastSp.novaR(sm.lvl)); sw.smT = hit.length ? blastSp.novaCd(sm.lvl) : 0.2; for (const f of hit) hurt(f, blastSp.novaDmg(sm.lvl) * mul); if (hit.length) sw.events.push({ type: 'nova', r: blastSp.novaR(sm.lvl) }); }
+    else if (sm.id === 'fairy' && sw.smT <= 0) { sw.smT = blastSp.fairyCd(sm.lvl); c.hp = Math.min(advMaxHp(c), c.hp + blastSp.fairyHeal(sm.lvl)); }
   }
   for (let i = sw.shots.length - 1; i >= 0; i--) {
     const s = sw.shots[i], f = sw.foes.find(o => o.id === s.to); s.t += dt;
     if (!f || s.t > 0.6) { sw.shots.splice(i, 1); continue; }
     const dx = f.x - s.x, dy = f.y - s.y, dz = f.z - s.z, d = Math.hypot(dx, dy, dz) || 1, step = BLAST.gun.v * dt;
-    if (d <= step + f.r) { sw.shots.splice(i, 1); f.hp -= s.d; if (f.hp <= 0) { sw.foes.splice(sw.foes.indexOf(f), 1); sw.events.push({ type: 'kill', pos: { x: f.x, y: f.y, z: f.z } }); } continue; }
+    if (d <= step + f.r) {
+      sw.shots.splice(i, 1);
+      const hits = [[f, s.d]];
+      if (s.boom) for (const o of sw.foes) if (o !== f && Math.hypot(o.x - f.x, o.y - f.y, o.z - f.z) < s.boom + o.r) hits.push([o, s.d * s.boomK]);
+      if (s.chain) { let from = f, k2 = s.d; const seen = new Set([f.id]);
+        for (let k = 0; k < s.chain; k++) { let best = null, bd = 190; for (const o of sw.foes) if (!seen.has(o.id)) { const dd = Math.hypot(o.x - from.x, o.y - from.y, o.z - from.z); if (dd < bd) { bd = dd; best = o; } }
+          if (!best) break; seen.add(best.id); k2 *= blastSp.fall; hits.push([best, k2]); from = best; } }
+      for (const [o, dd] of hits) { o.hp -= dd; if (o.hp <= 0 && sw.foes.includes(o)) { sw.foes.splice(sw.foes.indexOf(o), 1); sw.events.push({ type: 'kill', pos: { x: o.x, y: o.y, z: o.z } }); } }
+      continue;
+    }
     s.x += dx / d * step; s.y += dy / d * step; s.z += dz / d * step;
   }
   if (up('regen') > 0) c.hp = Math.min(advMaxHp(c), c.hp + Math.min(BLAST.regenMax, up('regen')) * dt);
@@ -3922,21 +3979,22 @@ function blastBackT(b) {
   return da / G.turn + off / G.v;
 }
 // the cards to pick from (3): augments you have below the level cap, or new ones while you have free slots; now and
-// then the special power (a new one only while you have none). Nothing left to grow: no cards (coins instead)
+// then a weapon type or a summon (a new one only while you have none). Nothing left to grow: no cards (coins instead)
 function blastCards(b) {
-  const c = b.c, rng = b.rng, out = [], cap = blastCap(c), full = blastAbilities(c) >= BLAST.slots, sps = Object.keys(BLAST_SPECIAL);
+  const c = b.c, rng = b.rng, out = [], cap = blastCap(c), full = blastAbilities(c) >= BLAST.slots;
   const ids = Object.keys(BLAST_UP).filter(k => c.aug[k] ? c.aug[k].lvl < cap && !(BLAST_UP[k].top && advUp(c, k) >= BLAST_UP[k].top) : !full);
-  const spOk = c.special ? c.special.n < cap : !full && b.level >= 2;
-  const n = Math.min(3, ids.length + (spOk ? (c.special ? 1 : sps.length) : 0));
+  const kinds = [['wp', 'weapon', BLAST_WEAPON, 2], ['sm', 'summon', BLAST_SUMMON, 3]].map(([pre, key, set, from]) => {
+    const had = c[key], ok = had ? had.n < cap : !full && b.level >= from;
+    return { pre, ok, opts: had ? [had.id] : Object.keys(set), p: had ? 0.12 : 0.2 };
+  }).filter(k => k.ok);
+  const n = Math.min(3, ids.length + kinds.reduce((a, k) => a + k.opts.length, 0));
   for (let guard = 0; out.length < n && guard < 300; guard++) {
     const x = rng(); let tier = 0, acc = 0;
     for (let i = 0; i < BLAST.tiers.length; i++) { acc += BLAST.tiers[i][1]; if (x < acc) { tier = i; break; } }
-    let id;
-    if (spOk && (!ids.length || rng() < (c.special ? 0.15 : 0.22))) id = 'sp:' + (c.special ? c.special.id : sps[Math.floor(rng() * sps.length)]);
-    else if (ids.length) id = ids[Math.floor(rng() * ids.length)];
-    else continue;
-    if (BLAST_UP[id] && BLAST_UP[id].min > tier) tier = BLAST_UP[id].min;
-    if (out.some(o => o.id === id)) continue;
+    let id = null;
+    for (const k of kinds) if (!id && (!ids.length || rng() < k.p)) id = k.pre + ':' + k.opts[Math.floor(rng() * k.opts.length)];
+    if (!id && ids.length) id = ids[Math.floor(rng() * ids.length)];
+    if (!id || out.some(o => o.id === id)) continue;
     out.push({ id, tier });
   }
   return out;
@@ -3944,10 +4002,10 @@ function blastCards(b) {
 function blastPick(b, i) {
   const k = b.choice && b.choice[i]; if (!k) return;
   const c = b.c;
-  if (k.id.startsWith('sp:')) {
-    const id = k.id.slice(3);
-    if (c.special && c.special.id === id) { c.special.lvl += k.tier + 1; c.special.n++; }
-    else if (!c.special) { c.special = { id, lvl: k.tier + 1, n: 1 }; b.p.spT = 0; }
+  if (k.id.includes(':')) {                                // a weapon type or a summon
+    const [pre, id] = k.id.split(':'), key = pre === 'wp' ? 'weapon' : 'summon';
+    if (c[key] && c[key].id === id) { c[key].lvl += k.tier + 1; c[key].n++; }
+    else if (!c[key]) { c[key] = { id, lvl: k.tier + 1, n: 1 }; b.p.spT = 0; }
   } else {
     const a = c.aug[k.id] || (c.aug[k.id] = { lvl: 0, val: 0 }), v = BLAST_UP[k.id].vals[k.tier];
     a.lvl++; a.val += v;
@@ -3957,13 +4015,19 @@ function blastPick(b, i) {
   b.events.push({ type: 'pick', id: k.id, tier: k.tier });
   b.choice = null;
 }
+// what a card would make it: the augment's total after picking it (with your Power), or the weapon's / summon's strength
+function blastCardAfter(c, k) {
+  if (k.id.includes(':')) { const [pre, id] = k.id.split(':'), had = c[pre === 'wp' ? 'weapon' : 'summon']; return (had && had.id === id ? had.lvl : 0) + k.tier + 1; }
+  const U = BLAST_UP[k.id], v = ((c.aug[k.id] ? c.aug[k.id].val : 0) + U.vals[k.tier]) * advPower(c.items);
+  return U.top ? Math.min(U.top, v) : v;
+}
 // hurt: env (walls, blocks, bars, falling things, falls) always costs BLAST.env less your Bumpers, never under envMin,
 // and goes past shield and plating; monsters' damage grows with the area, the shield takes it first, then plating
 function blastHurt(b, dmg, why, env) {
   const p = b.p, c = b.c;
   if (p.inv > 0 || b.dead || b.won) return false;
-  if (c.special && c.special.id === 'shield' && p.spT <= 0) {          // the bubble takes it
-    p.inv = 2 + 0.6 * c.special.lvl; p.spT = blastSp.shieldCd(c.special.lvl); b.events.push({ type: 'shield' }); return false;
+  if (c.summon && c.summon.id === 'guardian' && p.spT <= 0) {          // the bubble takes it
+    p.inv = 2 + 0.6 * c.summon.lvl; p.spT = blastSp.shieldCd(c.summon.lvl); b.events.push({ type: 'shield', t: p.inv }); return false;
   }
   let d, sh = 0;
   if (env) d = Math.max(BLAST.envMin, BLAST.env - p.up.bumper);
@@ -4040,40 +4104,62 @@ function blastShock(b, at, R, dmg, type) {
   for (const f of b.foes.slice()) if (blastDist(blastFoePos(b, f), at) < R + f.r) blastDamage(b, f, dmg * b.p.gunMul, false);
   b.events.push({ type, r: R });
 }
-// a shot reaches its target: damage, a blast round it (explosive shots) and the lightning jumping on
-function blastShotHits(b, f, d, crit) {
-  const p = b.p, c = b.c, at = blastFoePos(b, f), q = { x: at.x, y: at.y, z: at.z };
-  if (p.up.splash > 0) {
-    for (const o of b.foes.slice()) if (o !== f && blastDist(blastFoePos(b, o), q) < p.up.splash + o.r) blastDamage(b, o, d * 0.5, false);
-    b.events.push({ type: 'boom', pos: q, r: p.up.splash });
+// a shot reaches its target: damage, a blast round it (the Bazooka) and the lightning jumping on (the Staff)
+function blastShotHits(b, f, d, crit, s = {}) {
+  const at = blastFoePos(b, f), q = { x: at.x, y: at.y, z: at.z };
+  if (s.boom) {
+    for (const o of b.foes.slice()) if (o !== f && blastDist(blastFoePos(b, o), q) < s.boom + o.r) blastDamage(b, o, d * s.boomK, false);
+    b.events.push({ type: 'boom', pos: q, r: s.boom });
   }
-  if (c.special && c.special.id === 'chain') {
-    let from = q; const hit = new Set([f.id]);
-    for (let k = 0; k < blastSp.jumps(c.special.lvl); k++) {
-      let best = null, bd = 170;
+  if (s.chain) {
+    let from = q, k2 = d; const hit = new Set([f.id]);
+    for (let k = 0; k < s.chain; k++) {
+      let best = null, bd = 190;
       for (const o of b.foes) { if (hit.has(o.id)) continue; const dd = blastDist(blastFoePos(b, o), from); if (dd < bd) { bd = dd; best = o; } }
       if (!best) break;
       hit.add(best.id); const to = blastFoePos(b, best), tq = { x: to.x, y: to.y, z: to.z };
       b.events.push({ type: 'zap', from, to: tq }); from = tq;
-      blastDamage(b, best, d * 0.6, false);
+      k2 *= blastSp.fall; blastDamage(b, best, k2, false);
     }
   }
   blastDamage(b, f, d, crit);
 }
+// seconds between the dog's volleys (its weapon type, Rapid fire)
+function blastGunEvery(b) {
+  const p = b.p, w = b.c.weapon;
+  if (w && w.id === 'sword') return 1 / (blastSp.slashes(w.lvl) * (1 + p.up.rate));
+  return BLAST.gun.every / (1 + p.up.rate) * (w && w.id === 'bazooka' ? blastSp.bazookaSlow : 1);
+}
 // fire at the nearest monsters in range; an elite in range comes first (it's the one hurting you); a boss every other volley
-function blastFire(b, from, n, dmgMul) {
-  const p = b.p, range = BLAST.gun.range * (1 + p.up.range), cand = [];
-  for (const f of b.foes) { if (f.kind === 'boss' && !blastBossOpen(b)) continue; const d = blastDist(blastFoePos(b, f), from); if (d < range + (f.kind === 'boss' ? f.r : 0)) cand.push([d, f]); }
+// Y: extra targets (Twin guns: floor(Y) more at full damage and one more at what's left); the weapon type changes how
+function blastFire(b, from, Y, dmgMul, own = true) {
+  const p = b.p, w = own ? b.c.weapon : null, wl = w ? w.lvl : 0, cand = [];
+  const range = (w && w.id === 'sword' ? blastSp.swordR : BLAST.gun.range * (w && w.id === 'shotgun' ? blastSp.shotgunRange : 1)) * (1 + p.up.range);
+  for (const f of b.foes) { if (f.kind === 'boss' && !blastBossOpen(b)) continue; const d = blastDist(blastFoePos(b, f), from); if (d < range + (f.kind === 'boss' ? f.r : 0) || (f.kind === 'boss' && !f.ranged)) cand.push([d, f]); }   // (an arena boss open to you is always in reach, even of the sword)
   // elites first (their bolts always hit), then whatever is on you or close by with the least health, then the nearest
   const rank = ([d, f]) => f.kind === 'elite' ? d - 1e7 : (f.latch || d < 220) ? f.hp * 100 - 1e6 : d;
   cand.sort((a, c) => rank(a) - rank(c));
   const bi = cand.findIndex(([, f]) => f.kind === 'boss');
   if (bi > 0 && (p.glide || b.kind === 'boss' || (p.priT = !p.priT))) cand.unshift(cand.splice(bi, 1)[0]);   // (in a boss fight, while it's open: the boss first)
-  for (const [, f] of cand.slice(0, n)) {
-    const crit = b.rng() < p.up.crit;
-    b.shots.push({ x: from.x, y: from.y, z: from.z, to: f.id, d: BLAST.gun.dmg * p.gunMul * (1 + p.up.dmg) * dmgMul * (crit ? 2 : 1) * (f.kind === 'boss' && f.ranged && p.glide ? BLAST.boss.glideMul : 1), crit, t: 0 });
+  if (!cand.length) return false;
+  const full = 1 + Math.floor(Y + 1e-9), rest = Y + 1 - full, mults = [];
+  for (let i = 0; i < full; i++) mults.push(1);
+  if (rest > 0.005) mults.push(rest);
+  const air = blastHeight(p) > 8 || p.glide ? 1 + p.up.airdmg : 1;
+  const base = (f, m) => BLAST.gun.dmg * p.gunMul * (1 + p.up.dmg) * dmgMul * m * air * (f.kind === 'boss' && f.ranged && p.glide ? BLAST.boss.glideMul : 1);
+  const targets = cand.slice(0, (w && w.id === 'sword' ? Math.max(blastSp.swordHits, mults.length) : mults.length)).map(([, f]) => f);
+  targets.forEach((f, i) => {
+    const m = mults[i] ?? 1, crit = b.rng() < p.up.crit, d = base(f, m) * (crit ? 2 : 1);
+    if (w && w.id === 'sword') { b.events.push({ type: 'slash', id: f.id }); blastShotHits(b, f, d, crit); return; }   // (a slash lands at once)
+    const shot = { x: from.x, y: from.y, z: from.z, to: f.id, d: d * (w && w.id === 'staff' ? blastSp.zap(wl) : 1), crit, t: 0 };
+    if (w && w.id === 'bazooka') { shot.boom = blastSp.boomR(wl); shot.boomK = blastSp.boomDmg(wl); }
+    if (w && w.id === 'staff') shot.chain = blastSp.jumps(wl);
+    b.shots.push(shot);
+  });
+  if (w && w.id === 'shotgun') for (let k = 0; k < blastSp.pellets(wl); k++) {   // pellets over the same targets
+    const f = targets[k % targets.length]; b.shots.push({ x: from.x, y: from.y, z: from.z, to: f.id, d: base(f, blastSp.pelletDmg), crit: false, t: 0, pellet: true });
   }
-  return cand.length > 0;
+  return true;
 }
 // a glide along a curve from where you are to (track, s, lane), arriving along that track
 function blastFlyTo(b, to) {
@@ -4243,6 +4329,7 @@ function blastStep(b, inp, dt) {
     if (inp.brake && p.brakeCool <= 0) {
       p.brakeT = BLAST.brakeT; p.brakeCool = Math.max(1, BLAST.brakeCool - p.up.brakecd); b.events.push({ type: 'brake' });
       if (p.up.brakeshock > 0) blastShock(b, blastPos(b), 180, p.up.brakeshock, 'brakeshock');
+      if (p.up.brakeguard > 0) c.shield = Math.min(BLAST.shieldMax, c.shield + p.up.brakeguard);   // (Brake guard)
     }
     const top = BLAST.v * advSpeed(b.level);             // +5% a level
     p.v += clamp((p.brakeT > 0 ? top * BLAST.brakeTo : top) - p.v, -600 * dt * advSpeed(b.level), BLAST.accel * dt * advSpeed(b.level));
@@ -4264,15 +4351,15 @@ function blastStep(b, inp, dt) {
         p.jBase = blastHeight(p); p.dbl = true; p.jumpH2 = p.jumpH * p.up.dbljump; p.jump = 0; b.events.push({ type: 'jump', dbl: true });
       }
       if (p.jump >= p.jumpT) {
-        const wasHop = !!p.hop;
         p.jump = -1; p.hop = null; p.jBase = 0; p.dbl = false; p.cool = BLAST.jumpCool * (1 - p.up.jumpcd);
-        if (p.up.jumpshock > 0 && !wasHop) blastShock(b, blastPos(b), 140, p.up.jumpshock, 'jumpshock');
+        if (p.up.jumpshock > 0) blastShock(b, blastPos(b), 140, p.up.jumpshock, 'jumpshock');   // (a jump across counts too)
+        if (p.up.jumpheal > 0) c.hp = Math.min(blastMaxHp(b), c.hp + p.up.jumpheal);
       }
     } else if (p.cool <= 0 && (inp.jump || inp.hop)) {
       const n = blastN(T, p.s), to = p.lane + (inp.hop || 0), ahead = p.s + p.v * p.jumpT + 30;
       const steady = T.closed || (!tr && !blastTransAt(T, ahead) && blastN(T, ahead) === n && blastG(T, p.s) === BLAST.gap);
-      if (inp.hop && to >= 0 && to < n && steady) { p.jump = 0; p.jBase = 0; p.hop = { from: p.lane, to, mid: false, a: blastLaneLat(T, p.s, p.lane), b: blastLaneLat(T, p.s, to) }; b.events.push({ type: 'hop' }); }
-      else if (inp.jump) { p.jump = 0; p.jBase = 0; p.hop = null; b.events.push({ type: 'jump' }); }
+      if (inp.hop && to >= 0 && to < n && steady) { p.jump = 0; p.jBase = 0; p.hop = { from: p.lane, to, mid: false, a: blastLaneLat(T, p.s, p.lane), b: blastLaneLat(T, p.s, to) }; b.events.push({ type: 'hop' }); p.pounce = p.up.pounce > 0; }
+      else if (inp.jump) { p.jump = 0; p.jBase = 0; p.hop = null; b.events.push({ type: 'jump' }); p.pounce = p.up.pounce > 0; }
     }
     // obstacles on your track: walls and gates (jump across / pick the other branch), blocks (jump), bars (lean away)
     const laneNow = p.hop ? (p.jump >= p.jumpT / 2 ? p.hop.to : p.hop.from) : p.lane;
@@ -4479,7 +4566,7 @@ function blastStep(b, inp, dt) {
   if (huntNow) {                                            // the dog's off: your gun fires along your aim (the crosshair)
     if (p.gunT <= 0 && inp.aim) {
       p.gunT = BLAST.gun.every / (1 + p.up.rate);
-      const n = 1 + p.up.multi, H = BLAST.hunt;
+      const n = 1 + Math.floor(p.up.multi + 1e-9), H = BLAST.hunt;
       for (let i = 0; i < n; i++) {
         const sp2 = (i - (n - 1) / 2) * 0.05, ca = Math.cos(sp2), sa = Math.sin(sp2), a = inp.aim;
         const dx = a.x * ca - a.y * sa, dy = a.x * sa + a.y * ca, crit = rng() < p.up.crit;
@@ -4487,10 +4574,13 @@ function blastStep(b, inp, dt) {
       }
       b.events.push({ type: 'shoot' });
     }
-  } else if (!gunOff && p.gunT <= 0) p.gunT = blastFire(b, { x: me.x, y: me.y, z: me.z + 10 }, 1 + p.up.multi, 1) ? BLAST.gun.every / (1 + p.up.rate) : 0.05;
-  const sp = c.special;
-  if (sp && sp.id === 'drone' && !gunOff) { p.droneT -= dt; if (p.droneT <= 0) { const dp = { x: me.x - fwd.ty * 35, y: me.y + fwd.tx * 35, z: me.z + 45 }; p.droneT = blastFire(b, dp, 1, 0.8) ? blastSp.droneEvery(sp.lvl) : 0.05; } }
-  if (sp && sp.id === 'nova') {
+  } else if (!gunOff && p.gunT <= 0) p.gunT = blastFire(b, { x: me.x, y: me.y, z: me.z + 10 }, p.up.multi, 1) ? blastGunEvery(b) : 0.05;
+  if (p.pounce && !gunOff && !huntNow) { blastFire(b, { x: me.x, y: me.y, z: me.z + 10 }, p.up.multi, p.up.pounce); b.events.push({ type: 'pounce' }); }   // (Pounce: a free volley as you jump)
+  p.pounce = false;
+  const sp = c.summon;
+  if (sp && sp.id === 'drone' && !gunOff) { p.droneT -= dt; if (p.droneT <= 0) { const dp = { x: me.x - fwd.ty * 35, y: me.y + fwd.tx * 35, z: me.z + 45 }; p.droneT = blastFire(b, dp, 0, 0.8, false) ? blastSp.droneEvery(sp.lvl) : 0.05; } }
+  if (sp && sp.id === 'fairy') { p.fairyT = (p.fairyT ?? blastSp.fairyCd(sp.lvl)) - dt; if (p.fairyT <= 0) { p.fairyT = blastSp.fairyCd(sp.lvl); const before = c.hp; c.hp = Math.min(blastMaxHp(b), c.hp + blastSp.fairyHeal(sp.lvl)); if (c.hp > before) b.events.push({ type: 'fairy', n: c.hp - before }); } }
+  if (sp && sp.id === 'storm') {
     p.novaT -= dt;
     if (p.novaT <= 0) {
       const R = blastSp.novaR(sp.lvl), hit = b.foes.filter(f => blastDist(blastFoePos(b, f), me) < R + f.r);
@@ -4512,7 +4602,7 @@ function blastStep(b, inp, dt) {
       let hit = null;
       for (const f of b.foes) { const q = blastFoePos(b, f), ox = q.x - s.x, oy = q.y - s.y, oz = q.z + f.r * 0.5 - s.z, along = clamp(ox * s.dx + oy * s.dy + oz * s.dz, 0, step);
         if (Math.hypot(ox - s.dx * along, oy - s.dy * along, oz - s.dz * along) < f.r + 6) { hit = f; break; } }
-      if (hit) { b.shots.splice(i, 1); blastShotHits(b, hit, s.d, s.crit); continue; }
+      if (hit) { b.shots.splice(i, 1); blastShotHits(b, hit, s.d, s.crit, s); continue; }
       s.x += s.dx * step; s.y += s.dy * step; s.z += s.dz * step;
       if (s.t > s.life) b.shots.splice(i, 1);
       continue;
@@ -4520,7 +4610,7 @@ function blastStep(b, inp, dt) {
     const f = b.foes.find(o => o.id === s.to); s.t += dt;
     if (!f || s.t > 0.6) { b.shots.splice(i, 1); continue; }
     const q = blastFoePos(b, f), dx = q.x - s.x, dy = q.y - s.y, dz = q.z + (f.kind === 'boss' ? 0 : f.r * 0.6) - s.z, d = Math.hypot(dx, dy, dz) || 1, step = BLAST.gun.v * dt;
-    if (d <= step + f.r * 0.5) { b.shots.splice(i, 1); blastShotHits(b, f, s.d, s.crit); continue; }
+    if (d <= step + f.r * 0.5) { b.shots.splice(i, 1); blastShotHits(b, f, s.d, s.crit, s); continue; }
     s.x += dx / d * step; s.y += dy / d * step; s.z += dz / d * step;
   }
   if (!b.choice && b.pending > 0) {
@@ -6803,22 +6893,12 @@ function showTitle() {
 /* ----- Guide: how each mode works, its buttons and mechanics; About: the studio and credits ----- */
 const GUIDE = {
   blast: ['Adventure', [
-    'The main mode: one coaster and its dog ride from the plains to space. The dog shoots the nearest monsters by itself; you keep the coaster alive.',
-    'Each area: four rides of about 90 s, each ending in a stage: a maze, a Glide\'n\'dive, a hunt, then the boss.',
-    'Bosses, plains to mountains: the boss stands in the middle of its loop. Only the dog on the inner (cyan) track can hit it, but stay there over 3 s and it bites you. Its sweep covers all three tracks: Jump as it lands. Volleys: jump or go across. Rain from above: go across or brake.',
-    'Bosses in Sky City and space stay far out of reach: pick up 3 fuel cans on the tracks, then Jump for a powered glide out to it (your shots hit it 4× as hard up there), and glide back down onto the tracks.',
-    'Its monsters keep coming during a boss fight and give no experience. Beating a boss: 100 coins.',
-    'Hunt: you ride the area\'s Monster Hunt course and the dog is knocked off, so you aim (drag, hold ← → or tilt the phone; the gun fires through the crosshair). Survive a minute.',
-    'Glide\'n\'dive (no dog, no gun): the area\'s Glide\'n\'dive circuit. Jump off the humps and cliffs, glide over a monster car and hold Jump to dive on it; smash them all. A crash or a failed dive costs 50 and puts you back on the rails.',
-    'Maze: find the finish (8 loops in the plains, 20 in space, no trains) while monsters keep coming, stronger the longer you take. A crash costs 50 and starts the maze again.',
-    'On the track: 2-4 close tracks. ← → / ◀ ▶ tapped jump you across (striped walls need that), Jump clears blocks, hold ← or → to lean away from a bar, and Brake when rocks start falling on your track.',
-    'Brake (↓) slows you hard for a second, then needs 3 s. Jump (↑ / Space) has a short cooldown.',
-    'Walkers and flyers chase you and hang on, biting until the dog shoots them: jump or jump across to shake them off. The dog shoots elites first, then whatever is on you with the least health.',
-    'Health 100. Anything that isn\'t a monster (walls, blocks, bars, falling things, missing the tracks) costs 50; Bumpers bring it down to 30 at best. Shield (from kills, with Soul shield) only stops monster damage. Self repair mends up to 2 a second.',
-    'Kills give experience: a level up offers 3 augment cards (silver, gold, diamond). Up to 10 different augments, each up to level 3; Mastery in the shop raises that to 6. One special power per run.',
-    'Every level up: +1 max health, mends 10, and you go 5% faster (about 3× as fast by level 40). Levels stop at 50.',
-    'Coins (about 300 an area if you take them all) buy upgrades in the shop after every segment: gun damage, armour (max health), power (all augments stronger), mastery. Each item\'s first upgrade costs 100, the next 200, and so on.',
-    'After every segment: full health, the shop, and the game is saved. Knocked out: back to the last checkpoint (before an area\'s boss, and after it). Normal and Hard keep separate runs; New run starts over.']],
+    'One coaster and its dog ride plains → space. The dog shoots by itself; you dodge. Each area: 90 s rides ending in a maze, a Glide\'n\'dive, a hunt, then the boss.',
+    'Tracks: tap ← → / ◀ ▶ to jump across (walls), Jump (↑) over blocks, hold ← or → to lean away from bars, Brake (↓) when rocks fall. Monsters cling on: a jump shakes them off.',
+    'Bosses: on the inner (cyan) track the dog hits it, but over 3 s there and it bites. Jump its sweeps; go across from volleys and rain. In Sky City and space: grab 3 fuel cans, then Jump to glide out to it.',
+    'Stages: Maze = find the finish fast; Glide\'n\'dive = smash the monster cars (a crash costs 50); Hunt = you aim, survive a minute.',
+    'Health 100; anything that isn\'t a monster costs 50. Each level up: 3 cards, +1 max health and 5% speed. Up to 10 augments, plus one weapon type (Shotgun, Bazooka, Sword, Staff) and one summon.',
+    'After every segment: full health, the shop and a save. Knocked out: back to the checkpoint (before and after each boss).']],
   maze: ['Maze', [
     'A maze of one-way looping tracks: find a route from your start loop to the finish.',
     'You speed up on your own. Hold Brake (↓) to slow down; with traffic off, keep holding to reverse back the way you came.',
@@ -7933,7 +8013,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_11', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_12', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
@@ -9757,7 +9837,7 @@ function drawRaceHud() {
 }
 
 /* ----- Blast Ride (browser): the runs and arenas, monsters, shots, level-up cards and HUD ----- */
-const BLAST_VERSION = 'Adventure test 5 (an area = maze, Glide\'n\'dive, hunt, boss; 90 s rides of close tracks; new bosses)';
+const BLAST_VERSION = 'Adventure test 6 (weapon types and summons; Twin guns in fractions; jump and brake augments)';
 const BLAST_TIER = [['Silver', '#c7ced8', '#20263a'], ['Gold', '#ffcf3f', '#2a1f00'], ['Diamond', '#7fe6ff', '#062a38']];
 const BLAST_STAGE_NAME = { run: 'Ride', arena: 'Elite arena', boss: 'Boss', hunt: 'Hunt', glide: 'Glide\'n\'dive arena', maze: 'Maze' };
 // the hunt: you look round (drag, or hold ← →) and the gun fires through the crosshair in the middle of the screen
@@ -9784,6 +9864,7 @@ const blastPress = { hop: 0, l: false, r: false };
 const ADV_KEY = 'rollercoasterracer.adventure';
 let advSave = { hard: false, runs: { normal: null, hard: null }, far: { normal: 0, hard: 0 }, wins: { normal: 0, hard: 0 } };
 try { const o = JSON.parse(localStorage.getItem(ADV_KEY)); if (o) Object.assign(advSave, o); } catch (_) {}
+for (const r of Object.values(advSave.runs)) if (r) { if (r.ch) advNorm(r.ch); if (r.cp && r.cp.ch) advNorm(r.cp.ch); }   // (old saves: special power → summon / weapon)
 for (const r of Object.values(advSave.runs)) if (r) for (const a of [r, r.cp]) if (a && a.seg >= BLAST.segs) a.seg = BLAST.segs - 1;   // (saves from when an area had 6 segments: on to its boss)
 const saveAdv = () => { try { localStorage.setItem(ADV_KEY, JSON.stringify(advSave)); } catch (_) {} };
 const advDiff = () => advSave.hard ? 'hard' : 'normal';
@@ -9962,7 +10043,7 @@ function showBlastReady() {
     [...acts, { label: 'Main menu', run: showTitle }], { hint: 'Enter starts. T goes to the main menu.', custom: el => {
       const p = t => { const e = document.createElement('p'); e.className = 'run-best'; e.textContent = t; return e; };
       const rows = [segRow('Difficulty', [[false, 'Normal'], [true, 'Hard']], !!advSave.hard, k => { advSave.hard = k; saveAdv(); showBlastReady(); })];
-      if (saved) { const c = saved.ch; rows.push(p(`Saved run: ${advAt(saved)}. Level ${c.level}, ${Object.keys(c.aug).length + (c.special ? 1 : 0)} augments, ${Math.floor(c.coins)} coins.`)); }
+      if (saved) { const c = saved.ch; rows.push(p(`Saved run: ${advAt(saved)}. Level ${c.level}, ${blastAbilities(advNorm(c))} augments, ${Math.floor(c.coins)} coins.`)); }
       else rows.push(p(advSave.wins[advDiff()] ? `Finished ${advSave.wins[advDiff()]} time${advSave.wins[advDiff()] > 1 ? 's' : ''}.` : 'No saved run yet.'));
       const ver = p(BLAST_VERSION); ver.style.opacity = '0.6'; rows.push(ver);
       el.replaceChildren(...rows);
@@ -10009,15 +10090,15 @@ function showBlastCards() {
   showOverlay(`Level ${b.level - b.pending}!`, `Augments ${used} of ${BLAST.slots}, each up to level ${cap}` + (full ? ': all slots used, so only what you have can grow' : ''), [], { hint: coarse ? '' : `Keys 1-${b.choice.length} pick a card.`, custom: el => {
     const grid = document.createElement('div'); grid.className = 'blast-cards'; grid.style.setProperty('--n', b.choice.length);
     b.choice.forEach((k, i) => {
-      const sp = k.id.startsWith('sp:'), id = sp ? k.id.slice(3) : k.id, d = sp ? BLAST_SPECIAL[id] : BLAST_UP[id], [tn, col, ink] = BLAST_TIER[k.tier];
-      const had = sp ? (c.special && c.special.id === id ? c.special : null) : c.aug[id], lv = had ? (sp ? had.n : had.lvl) : 0;
+      const sp = k.id.includes(':'), [pre, id] = sp ? k.id.split(':') : ['', k.id], d = sp ? (pre === 'wp' ? BLAST_WEAPON : BLAST_SUMMON)[id] : BLAST_UP[id], [tn, col, ink] = BLAST_TIER[k.tier];
+      const mine = sp ? c[pre === 'wp' ? 'weapon' : 'summon'] : null, had = sp ? (mine && mine.id === id ? mine : null) : c.aug[id], lv = had ? (sp ? had.n : had.lvl) : 0;
       const btn = document.createElement('button'); btn.className = 'blast-card';
       btn.style.borderColor = col; btn.style.background = `linear-gradient(160deg, ${col}55, transparent 70%)`;
       btn.innerHTML = '<em></em><b></b><strong></strong><span></span>';
-      btn.children[0].textContent = (coarse ? '' : `${i + 1} · `) + tn + ` · Lv ${lv + 1}/${cap}` + (sp ? ' · special' : '');
+      btn.children[0].textContent = (coarse ? '' : `${i + 1} · `) + tn + ` · Lv ${lv + 1}/${cap}` + (sp ? (pre === 'wp' ? ' · weapon' : ' · summon') : '');
       btn.children[0].style.background = col; btn.children[0].style.color = ink;
       btn.children[1].textContent = d.icon; btn.children[2].textContent = d.name;
-      btn.children[3].textContent = sp ? d.text((had ? had.lvl : 0) + k.tier + 1) : (had ? 'Now ' + d.text(advUp(c, id)).toLowerCase() + '. ' : '') + '+ ' + d.text(d.vals[k.tier] * advPower(c.items));
+      btn.children[3].textContent = (sp && !had && pre === 'wp' ? 'Replaces the basic gun. ' : '') + d.text(blastCardAfter(c, k)) + (had && !sp ? ` (now: ${d.text(advUp(c, id)).replace(/^./, ch => ch.toLowerCase())})` : '');   // (what you'll have after picking it)
       btn.addEventListener('click', () => pickBlastCard(i));
       grid.appendChild(btn);
     });
@@ -10057,7 +10138,9 @@ function blastSimStep(input, now) {
     else if (ev.type === 'boom') for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; particles.push({ x: ev.pos.x, y: ev.pos.y, h: ev.pos.z, vx: Math.cos(a) * ev.r * 3, vy: Math.sin(a) * ev.r * 3, vh: 20, life: 0.3, max: 0.3, c: '#ffb52e' }); }
     else if (ev.type === 'zap') W.fx.push({ kind: 'zap', from: ev.from, to: ev.to, t0: now });
     else if (ev.type === 'nova' || ev.type === 'jumpshock' || ev.type === 'brakeshock') { SFX.play('boom'); W.novaT = now; W.novaR = ev.r; }
-    else if (ev.type === 'shield') { SFX.play('fly'); W.bubbleUntil = now + (2 + 0.6 * blast.c.special.lvl) * 1000; pop('BUBBLE SHIELD!', 1000, true); }
+    else if (ev.type === 'fairy') { SFX.play('gift'); pop(`🧚 +${Math.round(ev.n)}`, 700, true); }
+    else if (ev.type === 'slash') { const f = blast.foes.find(o => o.id === ev.id); if (f) { const q = blastFoePos(blast, f); for (let i = 0; i < 6; i++) { const a = Math.random() * 6.283; particles.push({ x: q.x, y: q.y, h: q.z + 10, vx: Math.cos(a) * 120, vy: Math.sin(a) * 120, vh: 40, life: 0.25, max: 0.25, c: '#e8f4ff' }); } } }
+    else if (ev.type === 'shield') { SFX.play('fly'); W.bubbleUntil = now + (ev.t || 2) * 1000; pop('BUBBLE SHIELD!', 1000, true); }
     else if (ev.type === 'hurt') {
       SFX.play('hurt'); cam.shake = Math.max(cam.shake, ev.env ? 0.8 : 0.5); W.hurtT = now;
       const what = { car: 'MONSTER CAR! Jump the small ones, go round the trucks', dive: 'FAILED DIVE!', wall: 'WALL! Jump across to a clear track', gate: 'BLOCKED! Lean the other way before the split', beam: 'BAR! Lean away from it', block: 'BLOCK! Jump it', drop: 'FALLING ROCK! Brake when it starts to fall', fall: 'MISSED THE TRACKS!' }[ev.why];
@@ -10120,7 +10203,7 @@ function showBlastOver() {
   if (adv.seg >= BLAST.segs) { adv.zi++; adv.seg = 0; }
   if (adv.zi >= BLAST.zones.length) {                       // space's boss down: the run is won
     advSave.wins[advDiff()] = (advSave.wins[advDiff()] || 0) + 1; advSave.runs[advDiff()] = null; saveAdv();
-    showOverlay('You beat the Adventure!', `From the plains to space: level ${adv.ch.level}, ${Object.keys(adv.ch.aug).length} augments${adv.ch.special ? ' and ' + BLAST_SPECIAL[adv.ch.special.id].name : ''}.`,
+    showOverlay('You beat the Adventure!', `From the plains to space: level ${adv.ch.level}, ${Object.keys(adv.ch.aug).length} augments${adv.ch.weapon ? ', the ' + BLAST_WEAPON[adv.ch.weapon.id].name : ''}${adv.ch.summon ? ', the ' + BLAST_SUMMON[adv.ch.summon.id].name : ''}.`,
       [{ label: 'Adventure', run: showBlastReady }, { label: 'Main menu', run: showTitle }]);
     return;
   }
@@ -10348,7 +10431,7 @@ function showAdvShop(title) {
         grid.appendChild(btn);
       }
       const p = document.createElement('p'); p.className = 'run-best';
-      p.textContent = `Augments (${blastAbilities(c)}/${BLAST.slots}, up to level ${blastCap(c)}): ` + (Object.entries(c.aug).map(([k, a]) => `${BLAST_UP[k].icon}${a.lvl}`).join(' ') || 'none yet') + (c.special ? ` ${BLAST_SPECIAL[c.special.id].icon}${c.special.n}` : '');
+      p.textContent = `Augments (${blastAbilities(c)}/${BLAST.slots}, up to level ${blastCap(c)}): ` + (Object.entries(c.aug).map(([k, a]) => `${BLAST_UP[k].icon}${a.lvl}`).join(' ') || 'none yet') + (c.weapon ? ` ${BLAST_WEAPON[c.weapon.id].icon}${c.weapon.n}` : '') + (c.summon ? ` ${BLAST_SUMMON[c.summon.id].icon}${c.summon.n}` : '');
       el.replaceChildren(grid, p);
     } });
 }
@@ -10491,7 +10574,7 @@ function syncBlastScene() {
     if (W.can.visible) { const q = blastPt(BT, b.can.s, blastLaneLat(BT, b.can.s, b.can.lane), 16); W.can.position.set(q.x, q.z + 3 * Math.sin(t * 4), q.y); W.can.rotation.y = t * 2; }
   }
   // special powers
-  const sp = b.c.special, special = b.stage === 1 && !p.fly ? b.tracks[1].kind : null;
+  const sp = b.c.summon, special = b.stage === 1 && !p.fly ? b.tracks[1].kind : null;
   W.dog.visible = W.deck.visible = !(special === 'hunt' || special === 'glide');   // knocked off in a hunt; no dog in the Glide'n'dive arena
   if (b.cars) {
     const live = new Set();
@@ -10512,6 +10595,9 @@ function syncBlastScene() {
     d.fall.position.copy(d.base); d.fall.position.y += 400 * (1 - k * k); d.fall.rotation.y = t * 2;
     if (now - d.t0 > (BLAST.drop.fall + BLAST.drop.win + 0.6) * 1000) { d.fall.visible = false; d.ring.visible = false; }
   }
+  if (!W.fairy) { W.fairy = new THREE.Mesh(new THREE.SphereGeometry(5, 12, 10), new THREE.MeshBasicMaterial({ color: 0xff9ee8, toneMapped: false })); W.g.add(W.fairy); }
+  W.fairy.visible = !!(sp && sp.id === 'fairy');
+  if (W.fairy.visible) { W.fairy.position.copy(ps.pos).add(new THREE.Vector3(Math.cos(t * 2.2) * 30, 38 + Math.sin(t * 5) * 5, Math.sin(t * 2.2) * 30)); W.fairy.scale.setScalar(1 + 0.25 * Math.sin(t * 12)); }
   W.drone.visible = !!(sp && sp.id === 'drone');
   if (W.drone.visible) { W.drone.position.copy(ps.pos).addScaledVector(ps.right, 35).add(new THREE.Vector3(0, 45 + Math.sin(t * 3) * 4, 0)); W.drone.scale.setScalar(1.5); W.drone.lookAt(cam.look); }
   const nb = sp && sp.id === 'orbit' ? blastSp.blades(sp.lvl) : 0;
@@ -10566,7 +10652,7 @@ function drawBlastHud() {
   roundRect(x + 10, y + 43, (w - 20) * clamp(c.xp / BLAST.xpNeed(b.level), 0, 1), 7, 3.5); ctx.fillStyle = '#2f9cf5'; ctx.fill();
   ctx.font = '600 12px Fredoka, system-ui, sans-serif'; ctx.fillStyle = C.muted;
   const brk = p.brakeCool > 0 ? `brake ${p.brakeCool.toFixed(1)} s` : 'brake ready';
-  ctx.fillText(`💀 ${b.kills}  ·  ${blastAbilities(c)}/${BLAST.slots} augments  ·  ${brk}` + (c.special && c.special.id === 'shield' && p.spT > 0 ? `  🫧 ${Math.ceil(p.spT)} s` : ''), x + 10, y + 64);
+  ctx.fillText(`💀 ${b.kills}  ·  ${blastAbilities(c)}/${BLAST.slots} augments  ·  ${brk}` + (c.summon && c.summon.id === 'guardian' && p.spT > 0 ? `  🫧 ${Math.ceil(p.spT)} s` : ''), x + 10, y + 64);
   // the area's segments: maze, Glide'n'dive, hunt (each after a ride) and the boss; and what's left of this one
   const phone = Wd < 600, cw = phone ? 24 : 32, sx = phone ? x : (Wd - cw * BLAST.segs - 10) / 2, sy = phone ? y + 82 : y + 4, plan = adv ? advPlan(adv.seed, b.zi) : [];
   plan.forEach((k, i) => {

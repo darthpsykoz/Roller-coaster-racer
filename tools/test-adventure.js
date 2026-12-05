@@ -86,7 +86,7 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
 {
   const b = seg(0, 0), ids = Object.keys(X.BLAST_UP);
   for (const id of ids.slice(0, 10)) b.c.aug[id] = { lvl: 1, val: X.BLAST_UP[id].vals[0] };
-  let onlyHave = true; for (let i = 0; i < 40; i++) for (const c of X.blastCards(b)) if (!c.id.startsWith('sp:') && !b.c.aug[c.id]) onlyHave = false;
+  let onlyHave = true; for (let i = 0; i < 40; i++) for (const c of X.blastCards(b)) if (!c.id.includes(':') && !b.c.aug[c.id]) onlyHave = false;
   ok(onlyHave, `with ${BLAST.slots} augments, the cards only offer those`);
   for (const id of ids.slice(0, 10)) b.c.aug[id].lvl = 3;
   ok(X.blastCards(b).length === 0, 'with all of them at level 3, no cards (coins instead)');
@@ -95,6 +95,47 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   b.c.items.cap = 3; ok(X.blastCards(b).length > 0, 'with Mastery the cards come back (levels 4-6)');
   const pr = []; for (let i = 0; i < 3; i++) { pr.push(X.advPrice(c, 'dmg')); G.advBuy(c, 'dmg'); }
   ok(pr.join() === '100,200,300', `an item's upgrades cost ${pr.join(', ')}`);
+}
+// ---- weapon types, summons, Twin guns (the user's design, test 6) ----
+{
+  const X3 = new Function(src + 'return { blastFire, blastMultiText, blastCardAfter, advNorm, BLAST_WEAPON, BLAST_SUMMON, blastSp, blastGunEvery };')();
+  const arena = (ch = {}) => { const b = seg(0, 0, { ch: { ...G.advNewChar(), ...ch } }); quiet(b); b.tracks[0].obs.length = 0; b.p.s = 2000; return b; };
+  const crowd = (b, n, d = 150) => { const me = X.blastPt(b.tracks[0], 2000, 0), out = []; for (let i = 0; i < n; i++) { const f = X.blastSpawn(b, 'walker', { at: { x: me.x + d + i * 25, y: me.y + (i % 2 ? 30 : -30), z: 0 } }); f.hp = f.max = 1e6; out.push(f); } return { me, out }; };
+  // Twin guns: strength Y = floor(Y) more targets at full damage and one more at what's left
+  let b = arena({ aug: { multi: { lvl: 2, val: 1.4 } } }); let { me } = crowd(b, 5); b.shots.length = 0; X3.blastFire(b, me, X.advUp(b.c, 'multi'), 1);
+  const ds = b.shots.map(s => s.d / b.shots[0].d).sort((a, c) => c - a).map(x => +x.toFixed(2));
+  ok(ds.join() === '1,1,0.4', `Twin guns at 1.4: shots at ${ds.join(', ')} damage (2 full, one at 40%)`);
+  ok(X3.blastMultiText(0.4) === 'Shoot one more target at 40% damage' && X3.blastMultiText(2.6).startsWith('Shoot 2 more targets at full damage, and one more at 60%'), `Twin guns' text: "${X3.blastMultiText(0.4)}" / "${X3.blastMultiText(2.6)}"`);
+  ok(X3.blastCardAfter({ ...G.advNewChar(), aug: { multi: { lvl: 1, val: 0.4 } } }, { id: 'multi', tier: 2 }).toFixed(1) === '1.0', 'a card shows the total you\'ll have after picking it');
+  // weapons
+  const fire = w => { const bb = arena({ weapon: w ? { id: w, lvl: 3, n: 2 } : null }); const { me, out } = crowd(bb, 6, 120); bb.shots.length = 0; X3.blastFire(bb, me, 0, 1); return { bb, out }; };
+  const basic = fire(null), sg = fire('shotgun'), bz = fire('bazooka'), sw = fire('sword'), st = fire('staff');
+  ok(basic.bb.shots.length === 1 && sg.bb.shots.length === 1 + X3.blastSp.pellets(3), `Shotgun: ${sg.bb.shots.length} shots a volley (the basic gun: 1)`);
+  ok(bz.bb.shots[0].boom > 0 && X3.blastGunEvery(bz.bb) > X3.blastGunEvery(basic.bb), 'Bazooka: shots explode, and it fires slower');
+  ok(sw.bb.shots.length === 0 && sw.out.filter(f => f.hp < f.max).length === X3.blastSp.swordHits && X3.blastGunEvery(sw.bb) < X3.blastGunEvery(basic.bb), 'Sword: slashes the nearest at once, more often than the gun shoots');
+  const far = arena({ weapon: { id: 'sword', lvl: 3, n: 2 } }); const fm = crowd(far, 1, 300); ok(!X3.blastFire(far, fm.me, 0, 1), 'Sword: nothing out of its short reach');
+  ok(st.bb.shots[0].chain === X3.blastSp.jumps(3), `Staff: lightning jumps on to ${st.bb.shots[0].chain} more`);
+  { const bb = arena({ weapon: { id: 'staff', lvl: 3, n: 2 } }); const { me, out } = crowd(bb, 4, 120); bb.shots.length = 0; X3.blastFire(bb, me, 0, 1); for (let k = 0; k < 60; k++) { bb.p.gunT = 1e9; G.blastStep(bb, none, STEP); }
+    const dmg = out.map(f => f.max - f.hp).filter(x => x > 0).sort((a, c) => c - a); ok(dmg.length >= 3 && Math.abs(dmg[1] / dmg[0] - 0.75) < 0.02 && Math.abs(dmg[2] / dmg[1] - 0.75) < 0.02, `Staff: each jump does 25% less (${dmg.map(x => x.toFixed(2)).join(', ')})`); }
+  // summons: one of each kind at most; the fairy mends
+  const c2 = { ...G.advNewChar(), level: 10 }; const b2 = seg(0, 0, { ch: c2 }); b2.level = 10; let wps = new Set(), sms = new Set();
+  for (let i = 0; i < 300; i++) for (const k of X.blastCards(b2)) { if (k.id.startsWith('wp:')) wps.add(k.id); if (k.id.startsWith('sm:')) sms.add(k.id); }
+  ok(wps.size === Object.keys(X3.BLAST_WEAPON).length && sms.size === Object.keys(X3.BLAST_SUMMON).length, `cards offer the ${wps.size} weapon types and ${sms.size} summons`);
+  b2.c.weapon = { id: 'sword', lvl: 1, n: 1 }; b2.c.summon = { id: 'fairy', lvl: 1, n: 1 }; let other = false;
+  for (let i = 0; i < 300; i++) for (const k of X.blastCards(b2)) if ((k.id.startsWith('wp:') && k.id !== 'wp:sword') || (k.id.startsWith('sm:') && k.id !== 'sm:fairy')) other = true;
+  ok(!other, 'with a weapon type and a summon, only those can grow (one of each per run)');
+  const fy = arena({ summon: { id: 'fairy', lvl: 2, n: 1 }, hp: 50 }); for (let k = 0; k < 120 * 10; k++) G.blastStep(fy, none, STEP);
+  ok(fy.c.hp > 50 + X3.blastSp.fairyHeal(2) - 0.1, `Healing fairy: 50 → ${fy.c.hp.toFixed(0)} health in 10 s`);
+  // jump augments: a jump across counts as a jump
+  const hopHeal = arena({ aug: { jumpheal: { lvl: 1, val: 5 } }, hp: 50 }); hopHeal.tracks[0].layouts = [{ s0: 0, s1: 1e9, n: 3, g: BLAST.gap, kind: 'near' }]; hopHeal.tracks[0].trans = []; hopHeal.p.lane = 1;
+  for (let k = 0; k < 120; k++) G.blastStep(hopHeal, { ...none, hop: k === 0 ? 1 : 0 }, STEP);
+  ok(hopHeal.p.lane === 2 && Math.abs(hopHeal.c.hp - 55) < 0.01, 'Bounce back: a jump across mends you too');
+  const pc = arena({ aug: { pounce: { lvl: 1, val: 1 } } }); crowd(pc, 1); pc.p.gunT = 1e9; G.blastStep(pc, { ...none, jump: true }, STEP); G.blastStep(pc, none, STEP);
+  ok(pc.shots.length > 0, 'Pounce: a jump fires a free volley');
+  const bg = arena({ aug: { brakeguard: { lvl: 1, val: 3 } } }); G.blastStep(bg, { ...none, brake: true }, STEP); ok(bg.c.shield === 3, 'Brake guard: braking gives shield');
+  // old saves: the special power becomes a summon, chain lightning the Staff, Explosive shots the Bazooka
+  const o1 = X3.advNorm({ ...G.advNewChar(), special: { id: 'nova', lvl: 3, n: 2 }, aug: { splash: { lvl: 2, val: 50 } } });
+  ok(o1.summon.id === 'storm' && o1.weapon.id === 'bazooka' && !o1.special && !o1.aug.splash, 'an old save\'s special power and Explosive shots carry over as a summon and a weapon');
 }
 // ---- double jump, Stomp wave, Brake blast ----
 {
@@ -138,7 +179,7 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   G.blastStep(b, { ...none, jump: true }, STEP);
   ok(!!b.p.glide && b.fuel === 0 && X2.blastBossOpen(b), 'with a full tank, Jump launches a powered glide (and now it can be hit)');
   // the test bot beats the first boss and a ranged one
-  const fight = zi => { const ch = G.advNewChar(); ch.level = 8 + 5 * zi; ch.items.dmg = Math.min(8, zi + 1); ch.items.hp = Math.min(8, zi); ch.aug = { rate: { lvl: 2, val: 0.25 + 0.03 * zi }, dmg: { lvl: 2, val: 0.3 + 0.04 * zi } }; ch.hp = G.advMaxHp(ch);
+  const fight = zi => { const ch = G.advNewChar(); ch.level = 10 + 5 * zi; ch.items.dmg = Math.min(8, zi + 1); ch.items.hp = Math.min(8, zi); ch.aug = { rate: { lvl: 2, val: 0.25 + 0.03 * zi }, dmg: { lvl: 2, val: 0.3 + 0.04 * zi } }; ch.weapon = { id: 'staff', lvl: 2 + zi, n: 2 }; ch.summon = { id: 'drone', lvl: 2 + zi, n: 2 }; ch.hp = G.advMaxHp(ch);   // (built like a run's character by then)
     const bb = G.newBlast(77 + zi, zi, ch, { seg: 3, kind: 'boss' }); bb.botRng = G.mulberry32(5); bb.p.s = bb.tracks[0].L - 400;
     for (let k = 0; k < 120 * 400 && !bb.dead && !bb.won; k++) { if (bb.choice) G.blastPick(bb, 0); G.blastStep(bb, G.blastBot(bb, 1), STEP); } return bb; };
   const f0 = fight(0), f6 = fight(6);
