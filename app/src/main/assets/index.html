@@ -3578,7 +3578,7 @@ const BLAST = {
   zoneDmg: [0.9, 1.05, 1.25, 1.5, 1.8, 2.15, 2.6],        // and their damage
   zoneMore: [1, 1.1, 1.2, 1.32, 1.45, 1.6, 1.8],         // and more of them, and elites more often
   segHp: 0.08,                                             // and × (1 + segHp × segment) through an area
-  spawn: { rate: [1.05, 1.35, 1.65], area: [0.7, 0.88, 1, 1, 1, 1, 1], grow: 0.012,   // (area: fewer while the character is new)
+  spawn: { rate: [1.05, 1.35, 1.65], area: [0.5, 0.75, 1, 1, 1, 1, 1], grow: 0.012,   // (area: fewer while the character is new)
              max: 60, from: { charger: [8, 0, 0], spitter: [20, 5, 0], brute: [99, 30, 15] } },
   elite: { first: [25, 15, 10], every: [30, 22, 16] },       // elites in rides: the first after this many seconds, then every
   obs: { gap: [1.3, 2.1], bag: ['wall', 'wall', 'wall', 'block', 'block', 'beam', 'beam', 'drop'], area: [1.8, 1.45, 1.2, 1.05, 0.92, 0.82, 0.74] },   // rows of obstacles this many seconds apart (× area: sparser early), dealt from a bag: walls (jump across), blocks (jump), bars (lean away), a rockfall (brake)
@@ -3593,10 +3593,10 @@ const BLAST = {
   // `fuel.gap` s, so at least ~10 s on the tracks while it bombards you), then Jump = a powered jump into a glide:
   // fly near it (the gun hits it ×`glideMul` while you're up there) and come back down onto the tracks.
   // Monsters keep coming (`harass`, no experience). Beating a boss: `coins` coins.
-  boss: { hp: 240, rangedHp: 0.3, h: 55, r: 42, xp: 40, coins: 100, rangedFrom: 5,
+  boss: { hp: 170, rangedHp: 0.3, h: 55, r: 42, xp: 40, coins: 100, rangedFrom: 5,
           every: [3.3, 3.1, 2.9, 2.7, 2.5, 2.7, 2.5], enrage: 0.4, combo: zi => 0.12 * zi,   // seconds between attacks; under 40% health 30% sooner; a quick follow-up
           innerFor: 3, biteT: 0.8, sweepT: 1.4, rainT: 1.6, volleyT: 1.15,
-          dmg: { sweep: 16, bite: 26, volley: 9, rain: 14, bolt: 3.5 },
+          dmg: { sweep: 30, bite: 36, volley: 15, rain: 22, bolt: 3.5 },   // (the user: telegraphed attacks should hurt)
           harass: { every: 2.6, max: 7 },
           far: 1050, farH: 150, orbit: 0.08, boltEvery: 1.6, glideMul: 4,
           fuel: { need: 3, gap: 3.4, ahead: 3, launch: 300 } },
@@ -8021,7 +8021,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_15', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_16', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
@@ -9845,7 +9845,7 @@ function drawRaceHud() {
 }
 
 /* ----- Blast Ride (browser): the runs and arenas, monsters, shots, level-up cards and HUD ----- */
-const BLAST_VERSION = 'Adventure test 7 (damage multiplies up; War banner; tougher monsters: builds matter)';
+const BLAST_VERSION = 'Adventure test 8 (a tail you can see sweep; bosses hit harder, less health; quieter plains)';
 const BLAST_TIER = [['Silver', '#c7ced8', '#20263a'], ['Gold', '#ffcf3f', '#2a1f00'], ['Diamond', '#7fe6ff', '#062a38']];
 const BLAST_STAGE_NAME = { run: 'Ride', arena: 'Elite arena', boss: 'Boss', hunt: 'Hunt', glide: 'Glide\'n\'dive arena', maze: 'Maze' };
 // the hunt: you look round (drag, or hold ← →) and the gun fires through the crosshair in the middle of the screen
@@ -10576,6 +10576,30 @@ function syncBlastScene() {
     W.inner.visible = !!BT && !b.boss.ranged;
     if (W.inner.visible) { const k = clamp(b.innerT / BLAST.boss.innerFor, 0, 1); W.inner.material.color.setHex(b.bite ? 0xff2020 : k > 0.6 ? 0xff8a3d : 0x2fd4ff); W.inner.material.opacity = b.bite ? 0.55 + 0.35 * Math.sin(t * 25) : 0.45 + 0.2 * k; }
     const A = b.atk && b.atk.kind === 'sweep' ? b.atk : null, flash = now - (W.sweepT || 0) < 250;
+    // the sweep you can see coming: a giant tail (a laser beam for the ranged bosses) swings round the loop from ahead
+    // of you and crosses the tracks right where you'll be as the countdown ends
+    if (BT && !W.tail) {
+      const len = BT.R + BLAST.gap * 3 + 60, ranged = b.boss.ranged;
+      const geo = new THREE.CylinderGeometry(ranged ? 4 : 7, ranged ? 4 : 30, len, 12, 1); geo.rotateZ(-Math.PI / 2); geo.translate(len / 2, 0, 0);
+      const mat = ranged ? new THREE.MeshBasicMaterial({ color: 0xff2a2a, toneMapped: false, transparent: true, opacity: 0.85 }) : new THREE.MeshStandardMaterial({ color: 0x3a2614, roughness: 0.75, emissive: 0x220400 });
+      W.tail = new THREE.Group(); const arm = new THREE.Mesh(geo, mat); arm.castShadow = !ranged; W.tail.add(arm);
+      if (!ranged) for (let i = 1; i < 7; i++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(7, 22, 6), new THREE.MeshStandardMaterial({ color: 0xd8c9a0 })); sp.position.set(len * (0.25 + i * 0.1), 18 - i, 0); W.tail.add(sp); }
+      W.tail.position.set(BT.cx, BT.z + 14, BT.cy); W.g.add(W.tail);
+    }
+    if (W.tail) {
+      const keep = A && !A.done ? A : W.tailLast && now - W.tailLast.at < 450 ? W.tailLast.a : null;
+      W.tail.visible = !!(BT && keep);
+      if (W.tail.visible) {
+        if (A && !A.done) {                                    // where you'll be when it lands (you ride on round the loop)
+          const q0 = blastPt(BT, p.s, 0), q1 = blastPt(BT, p.s + 40, 0), a0 = Math.atan2(q0.y - BT.cy, q0.x - BT.cx);
+          let da = Math.atan2(q1.y - BT.cy, q1.x - BT.cx) - a0; da = Math.atan2(Math.sin(da), Math.cos(da));
+          const dir = Math.sign(da) || 1, hit = a0 + dir * Math.max(p.v, 1) / BT.R * (A.T - A.t), k = clamp(A.t / A.T, 0, 1);
+          W.tailLast = { at: now, a: { hit, dir, k } };
+          W.tail.rotation.y = -(hit + dir * 2.2 * (1 - k) * (1 - k));   // (from ahead of you, faster as it comes)
+          W.tail.position.y = BT.z + 14 + 60 * (1 - k);                      // (lifted, then down onto the rails)
+        } else { const L = W.tailLast.a; L.k = Math.min(1.4, L.k + 0.03); W.tail.rotation.y = -(L.hit - L.dir * 0.8 * (L.k - 1)); }
+      }
+    }
     W.sweep.visible = !!BT && (!!A || flash);
     if (W.sweep.visible) W.sweep.material.opacity = flash ? 0.85 : 0.2 + 0.55 * clamp(A.t / A.T, 0, 1) * (0.7 + 0.3 * Math.sin(t * 18));
     W.can.visible = !!(BT && b.can);

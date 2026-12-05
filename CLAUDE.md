@@ -456,12 +456,13 @@ wrapper that shows that file offline.
   segment (`adv.pending`).
   **Bosses** (test 5, the user's design; `BLAST.boss`, `BLAST.bossMoves` (each area's names for its attacks),
   `blastBossStep`, `blastBossOpen`): the zone's Monster Hunt boss model on a loop of 3 tracks (`blastArena`, R 380),
-  health `hp` 240 × `zoneHp` (tankier than before), **monsters keep coming** (`harass`, flagged `noXp`: no experience,
+  health `hp` 170 × `zoneHp` (test 8, the user: less health, but its telegraphed attacks hit hard: `dmg` sweep 30, bite 36, volley 15, rain 22), **monsters keep coming** (`harass`, flagged `noXp`: no experience,
   no coins), beating it gives `coins` 100. **Plains to mountains** (`zi < rangedFrom` 5): it stands in the middle;
   **only the dog on the innermost track can hit it** (`b.inner`; the dog shoots an open boss first); every `every`
   2.5-3.3 s (30% sooner under 40% health; a quick follow-up now and then, `combo`) a telegraphed attack (`b.atk`, a
-  toast with its name, the HUD counts down): **sweep** over all three tracks (`sweepT` 1.4 s, a red band on the loop:
-  Jump as it lands; a jump across counts), **volley** at two of the three tracks (jump or go across), **rain** from
+  toast with its name, the HUD counts down): **sweep** over all three tracks (`sweepT` 1.4 s, a red band on the loop and
+  a **giant tail** (`W.tail`; a red laser beam for the ranged bosses) swinging round from ahead of you, lifted, then
+  down onto the rails right where you'll be as it lands: Jump as it lands; a jump across counts), **volley** at two of the three tracks (jump or go across), **rain** from
   above on your track and sometimes the next (`high` blobs: a jump doesn't help: go across or brake); and the **bite**:
   stay on the inner track over `innerFor` 3 s and it bites (`biteT` 0.8 s warning, the inner track's cyan glow turns
   red) unless you've moved out: the trade-off between hitting it and staying safe. The camera turns over half way
@@ -488,8 +489,8 @@ wrapper that shows that file offline.
   on (`f.latch`, circling you) and bite `dps` a second (`blastBite`: monster damage through shield and plating, no
   invulnerability) until they're shot, so they pile up if the gun can't keep up; a jump or a jump across shakes them all
   off for `shook` 0.7 s (event 'shake'); walkers can't reach you high up; brutes (big, slow) still just hit and get knocked
-  back. Spawns `spawn.rate` 1.05 → 1.65 a second (by segment), × `spawn.area` (0.7 in the plains, 0.88 in the
-  cave: a new character's gun can't keep up with more). **Targeting** (`blastFire`): elites first, then whatever is on you or
+  back. Spawns `spawn.rate` 1.05 → 1.65 a second (by segment), × `spawn.area` (0.5 in the plains, 0.75 in the
+  cave, the user's call: a new character's gun can't keep up with more). **Targeting** (`blastFire`): elites first, then whatever is on you or
   within 220 with the least health, then the nearest.
   **Controls:** ← → tap = jump across to the next close track, hold = lean (bars, far splits); ↑ / Space / Jump = jump
   (`jumpCool` 0.35 s); ↓ / Brake = a hard brake for `brakeT` 1 s at 35% speed, then `brakeCool` 3 s.
