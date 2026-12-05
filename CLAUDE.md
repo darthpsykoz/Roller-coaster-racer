@@ -488,7 +488,8 @@ wrapper that shows that file offline.
   on (`f.latch`, circling you) and bite `dps` a second (`blastBite`: monster damage through shield and plating, no
   invulnerability) until they're shot, so they pile up if the gun can't keep up; a jump or a jump across shakes them all
   off for `shook` 0.7 s (event 'shake'); walkers can't reach you high up; brutes (big, slow) still just hit and get knocked
-  back. Spawns `spawn.rate` 1.05 → 1.65 a second (by segment). **Targeting** (`blastFire`): elites first, then whatever is on you or
+  back. Spawns `spawn.rate` 1.05 → 1.65 a second (by segment), × `spawn.area` (0.7 in the plains, 0.88 in the
+  cave: a new character's gun can't keep up with more). **Targeting** (`blastFire`): elites first, then whatever is on you or
   within 220 with the least health, then the nearest.
   **Controls:** ← → tap = jump across to the next close track, hold = lean (bars, far splits); ↑ / Space / Jump = jump
   (`jumpCool` 0.35 s); ↓ / Brake = a hard brake for `brakeT` 1 s at 35% speed, then `brakeCool` 3 s.
@@ -499,7 +500,8 @@ wrapper that shows that file offline.
   takes monster damage first and never crashes. **No vampire augment**; Self repair mends up to `regenMax` 2 a second.
   A retry or Continue from a checkpoint starts with full health (else a checkpoint saved with low health could never be
   passed). **A cleared segment ends with full health** (`advChar`). Monster damage × `zoneDmg` (0.9 → 2.6), health ×
-  `zoneHp` (1 → 8.2) × (1 + `segHp` × segment).
+  `zoneHp` (1 → 11, test 7: it follows a decent build's damage, which grows ~10× from the plains to space, so a careless
+  or bad build falls behind) × (1 + `segHp` × segment).
   **Levelling:** kills give experience (`xpNeed(l)` = 10 + 10 l: about level 40 by the end of a run; cap `lvl.cap` 50).
   **Every level up: +1 max health, mends 10 and +5% speed** (`BLAST.lvl`, `advSpeed(level)` = 1 + 0.05 (level − 1):
   ≈ 3× base speed at level 40, 3.45× at 50; the user's design, to make the mechanics harder as you go). **Each ride is
@@ -524,7 +526,12 @@ wrapper that shows that file offline.
   slower), Sword (`swordR` 190 reach, `slashes` a second at up to 2 monsters, no projectiles; an open arena boss is
   always in reach), Staff (chain lightning: `zap` × damage to the first, `jumps` more at −25% each, `fall`); a
   **summon** (`BLAST_SUMMON`): Chakrams (`orbit`), Attack drone, Healing fairy (`fairyHeal` every `fairyCd` s), Guardian
-  bubble (`guardian`, was the bubble shield), Storm cloud (`storm`, was the shock nova). The maze's swarm fight uses the
+  bubble (`guardian`, was the bubble shield), Storm cloud (`storm`, was the shock nova), War banner (`banner`, a support:
+  +`banner(s)` damage to everything you hit). **Damage multiplies up** (test 7, the user's design: a build that gathers
+  more multipliers does much more damage later): `advDmgMul` = shop Gun × (1 + damage augments) × War banner, for the
+  gun, the drone, chakrams, the storm and the jump/brake shocks alike (`p.dmgAll`); the weapon type multiplies the
+  dog's gun by `advWpMul` = 1 + `wpDmg` 0.08 × its strength; crits (Sharpshooter) work for summons too; **Power**
+  (shop) boosts augments, the weapon type and the summon (`advStr` = level × Power). The maze's swarm fight uses the
   same weapon and summon (`swarmStep`). Old saves: `advNorm` turns the special power into a summon (chain lightning
   into the Staff) and Explosive shots into the Bazooka. Nothing left to grow: +25 coins instead of cards.
   **Shop** (`BLAST.shop`, after every cleared segment, `showAdvShop`; the user: an item's first upgrade costs 100, the
@@ -534,7 +541,7 @@ wrapper that shows that file offline.
   { seed, zi, seg, ch, cp }, wins, furthest; `advStore(checkpoint)`): **saved after every segment** (and after each
   buy), so Continue resumes there; `cp` = the checkpoint: before an area's boss segment and after its boss (= the next area's start). **Knocked out: back to the checkpoint** (that becomes the resume point too).
   The Adventure screen: Continue / New run (erases the saved run, asks first), Difficulty Normal/Hard.
-  **Hard** (`BLAST.hard`): monsters' health ×1.6, damage ×1.45, numbers ×1.35 and obstacles 0.85× as far apart, each
+  **Hard** (`BLAST.hard`): monsters' health ×1.9, damage ×1.45, numbers ×1.3 and obstacles 0.85× as far apart, each
   ramped in over the areas (`blastHardK`: 15% of the extra in the plains, all of it in space; obstacles 30% → 100%),
   experience and coins ×0.85.
   HUD: health (shield over it), level, coins, kills, augments n/10, brake cooldown; the area's 4 segments; seconds to
@@ -543,9 +550,11 @@ wrapper that shows that file offline.
   **Balance** (`node tools/adventure-sim.js [runs] [skill] [maxTries]`, `HARD=1`, `LOG=1`: whole runs by a bot that reacts
   in time with probability `skill`, picks cards sensibly, shops (mends to 85%, then gun/armour, Mastery when augments are
   at the cap) and retries from checkpoints with fresh luck; it doesn't feel the shorter view at speed, so real players
-  find the late areas harder than it does): runs end around level 42; Normal at skill 0.85 finishes ~3-4 in 4 runs with
-  0-5 tries an area (at 0.85 most runs need few tries; at 0.8 about 5 in 6 finish, with more tries); Hard at 0.92
-  finishes about 1 in 3 (`hard` hp 1.45, dmg 1.35, more 1.3), the rest get stuck at bosses or the later rides. The maze is simulated
+  find the late areas harder than it does; `PICK=random` = a careless player picking any card, `PICK=bad` = the least
+  useful card; LOG=1 shows each area's build and its damage a second against a crowd of dummies, `dps`): runs end around
+  level 42; Normal at skill 0.85 with sensible picks finishes almost every run with a few tries; random picks finish
+  about 1 in 3, bad picks get stuck by the sea or the volcano; Hard (test 7, the user: only very good and a bit lucky
+  builds) at 0.92 with sensible picks finishes about 1 in 3, stuck where the build ran out. The maze is simulated
   roughly (the swarm for ~5 s a loop, a crash now and then).
   `node tools/test-adventure.js` must pass (every ride only close tracks (2-4), ~90 s, walls/blocks/bars/rockfalls in
   each, never underground, walls and bars with a free track beside; an area = maze, glide, hunt, boss; the dodges:
