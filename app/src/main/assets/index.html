@@ -134,8 +134,9 @@
   .run-best { font-size: 14px; color: var(--muted); margin: 2px 0 0; }
   .studio { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 6px; font-size: 13px; color: var(--muted); }
   .studio img { width: 44px; height: 44px; border-radius: 9px; }
-  .build-label { display: block; text-align: center; margin-top: 2px; font-size: 11px; color: var(--muted); opacity: 0.75; font-variant-numeric: tabular-nums; }
+  .build-label { margin-left: 12px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }   /* on the privacy link's line: no extra height */
   .privacy-link { display: block; text-align: center; margin-top: 4px; font-size: 12px; color: var(--muted); }
+  .legal-line { text-align: center; margin-top: 4px; } .legal-line .privacy-link { display: inline; margin-top: 0; }
   .hint[hidden], .actions:empty { display: none; }
   /* main menu: modes 2 across, then small links; Guide pages */
   .modes { grid-template-columns: 1fr 1fr; }
@@ -148,7 +149,7 @@
   .guide a { color: var(--accent); }
   .lvl strong { white-space: nowrap; }
   /* phones (and short screens): everything packed to fit without scrolling */
-  @media (max-height: 760px), (max-width: 560px) {
+  @media (max-height: 820px), (max-width: 560px) {
     .overlay { padding: 8px; }
     .card { padding: 14px 14px; border-radius: 14px; }
     .card h2 { font-size: 20px; margin: 0 0 6px; }
@@ -6426,7 +6427,8 @@ function studio() {
   pp.className = 'privacy-link'; pp.href = PRIVACY_URL; pp.target = '_blank'; pp.rel = 'noopener'; pp.textContent = 'Privacy policy';
   const wrap = document.createElement('div');
   const ver = document.createElement('span'); ver.className = 'build-label'; ver.textContent = buildLabel();
-  wrap.append(d, pp, ver);
+  const line = document.createElement('div'); line.className = 'legal-line'; line.append(pp, ver);
+  wrap.append(d, line);
   return wrap;
 }
 
@@ -7828,7 +7830,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_4', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_5', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have

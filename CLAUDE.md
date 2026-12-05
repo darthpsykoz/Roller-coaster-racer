@@ -17,7 +17,7 @@ wrapper that shows that file offline.
   two and point here) and **About** (`showAbout`: the game by Vin or Lose Games, created and designed by
   Vineeth Varma, coded by Claude, GitHub link for feedback `FEEDBACK_URL`, privacy policy). **Every menu
   must fit on a phone without scrolling** (checked in the browser on a Pixel 7 in portrait and landscape):
-  compact styles for phones / short screens (`@media (max-height: 760px), (max-width: 560px)`), maze
+  compact styles for phones / short screens (`@media (max-height: 820px), (max-width: 560px)`: 820 so a 1366×768 laptop window fits too), maze
   levels 5 across as just the number and best time on touch screens; on a phone on its side
   (`orientation: landscape` and max-height 520px) a slim title bar, the ride buttons over the bottom of the
   view instead of below it, and menus that use the width (two columns of settings, choices on one row, the
@@ -659,7 +659,7 @@ wrapper that shows that file offline.
   pickers and no "Start at: Boss"; picking a level gives the upgrades a campaign player would have by then
   (`huntLevelUps`: Gun ⌈(L−1)/2⌉, Life ⌊(L−1)/2⌋). Levels stay pickable for testing. Put any new testing-only option
   behind `TEST_BUILD`.
-- **Build label** (the user's rule, every build from now on): the foot of the main menu (`studio()`, `.build-label`)
+- **Build label** (the user's rule, every build from now on): the foot of the main menu, beside the privacy link (`studio()`, `.legal-line`, `.build-label`)
   shows `buildLabel()`: on side branches `BUILD_TEST` = 'internal-test-<branch>v_<n>' (e.g. 'internal-test-adventurev_4'),
   **bump n with every push** (set the branch name when working on another branch); on main (TEST_BUILD off)
   `BUILD_BETA` = 'Beta version x.y' (raise it with each release to main).
