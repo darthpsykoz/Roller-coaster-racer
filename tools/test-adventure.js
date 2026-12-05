@@ -98,8 +98,8 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   const c = { ...G.advNewChar(), coins: 1e5 }; let buys = 0; while (G.advBuy(c, 'cap')) buys++;
   ok(buys === 3 && G.blastCap(c) === BLAST.cap.max, `Mastery: bought ${buys} times, augments up to level ${G.blastCap(c)}`);
   b.c.items.cap = 3; ok(X.blastCards(b).length > 0, 'with Mastery the cards come back (levels 4-6)');
-  const p0 = X.advPrice(c, 'dmg'); G.advBuy(c, 'dmg'); const r0 = X.advPrice(c, 'repair'); c.hp = 10; G.advBuy(c, 'repair');
-  ok(X.advPrice(c, 'dmg') > p0 && X.advPrice(c, 'repair') > r0, `shop prices rise (gun ${p0} → ${X.advPrice(c, 'dmg')}, repair ${r0} → ${X.advPrice(c, 'repair')})`);
+  const pr = []; for (let i = 0; i < 3; i++) { pr.push(X.advPrice(c, 'dmg')); G.advBuy(c, 'dmg'); }
+  ok(pr.join() === '100,200,300', `an item's upgrades cost ${pr.join(', ')}`);
 }
 // ---- double jump, Stomp wave, Brake blast ----
 {
@@ -122,6 +122,13 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   ok(b.won && !b.dead, 'an elite arena: kill them all, ride into the updraft, segment cleared');
   const c = seg(0, 5); quiet(c); c.p.s = c.tracks[0].L - 1; G.blastStep(c, none, STEP); for (let k = 0; k < 600 && c.p.fly; k++) G.blastStep(c, none, STEP);
   X.blastKill(c, c.boss); ok(c.won, 'the boss: killing it clears the segment');
+}
+// ---- coins: about 300 an area if you take them all ----
+{
+  let tot = 0;
+  for (let k = 0; k < 6; k++) { const b = seg(2, k); tot += b.tracks[0].coins.length; }
+  ok(tot >= 200 && tot <= 330, `coins on the rides of an area: ${tot} (plus a few from elites, brutes and the boss)`);
+  const b = seg(0, 0); quiet(b); b.c.hp = 20; b.won = true; ok(G.advChar(b).hp === G.advMaxHp(G.advChar(b)), 'a cleared segment ends with full health');
 }
 // ---- balance: whole runs ----
 {

@@ -3563,15 +3563,15 @@ const BLAST = {
     brute:   { hp: 26,  v: 45,  dmg: 12, xp: 6, r: 22, w: 0.4 },
     elite:   { hp: 8,   v: 170, dmg: 4,  xp: 8, r: 16, every: 3, boltT: 0.7, ring: [170, 280], h: [55, 120] },
   },
-  zoneHp: [1, 1.55, 2.2, 3, 4, 5.2, 6.6],               // monster health by area (your build grows over the whole run)
-  zoneDmg: [0.75, 0.85, 0.95, 1.1, 1.25, 1.4, 1.6],        // and their damage
+  zoneHp: [1, 1.6, 2.4, 3.4, 4.7, 6.3, 8.2],               // monster health by area (your build grows over the whole run)
+  zoneDmg: [0.9, 1.05, 1.25, 1.5, 1.8, 2.15, 2.6],        // and their damage
   zoneMore: [1, 1.1, 1.2, 1.32, 1.45, 1.6, 1.8],         // and more of them, and elites more often
   segHp: 0.08,                                             // and × (1 + segHp × segment) through an area
   spawn: { rate: [1.3, 1.6, 1.9], grow: 0.012, max: 60, from: { charger: [8, 0, 0], spitter: [20, 5, 0], brute: [99, 30, 15] } },
   elite: { first: [25, 15, 10], every: [30, 22, 16] },       // elites in rides: the first after this many seconds, then every
-  obs: { gap: [1.3, 2.1], walls: 0.62, area: [1.9, 1.6, 1.4, 1.2, 1.1, 1, 0.95] },   // rows of obstacles this many seconds apart (× area: sparser early); walls (jump across) or blocks (jump)
+  obs: { gap: [1.3, 2.1], walls: 0.62, area: [1.9, 1.6, 1.4, 1.2, 1.05, 0.92, 0.82] },   // rows of obstacles this many seconds apart (× area: sparser early); walls (jump across) or blocks (jump)
   drop: { fall: 1.8, win: 0.35, half: 13 },                // falling things: start falling when you're 1.8 s away (brake to arrive after)
-  coin: { every: 28, row: 5, kill: { walker: 0, flyer: 0, charger: 1, spitter: 1, brute: 3, elite: 5, boss: 40 } },
+  coin: { every: 28, row: 5, rows: 0.47, kill: { walker: 0, flyer: 0, charger: 0, spitter: 0, brute: 1, elite: 1, boss: 15 } },   // about 300 coins an area if you take them all (rows after ~1 in 3 obstacle rows)
   arena: { R: 380, foes: [{ walker: 10, flyer: 6, brute: 1, elite: 2 }, { walker: 12, flyer: 8, brute: 2, elite: 3 }], area: [0.55, 0.7, 0.8, 0.9, 1, 1.05, 1.1], chargerEvery: 5 },
   // the boss: most of the time it hovers far out (`far`, beyond your gun's reach from the tracks), now and then it
   // swoops into the middle of its loop for `nearT` s (every `farT` s). Jump on an updraft pad on its loop (`pads`): it
@@ -3580,13 +3580,12 @@ const BLAST = {
   glide: { pads: 3, launch: 280, v: 300, sink: 42, dive: 220, turn: 2.3, fallT: 1 },   // missing the tracks: a crash (50)
   fly: { v: 330, arc: 140 },                                // the glide into the special stage
   hard: { hp: 1.6, dmg: 1.45, more: 1.35, gap: 0.85, xp: 0.85, coins: 0.85 },
-  // the shop (after every segment): each buy costs more (price × (1 + 0.5 × owned))
+  // the shop (after every segment): an item's first upgrade costs 100, its second 200, and so on
   shop: {
-    dmg:    { icon: '🔫', name: 'Gun',       step: 0.12, max: 10, price: 50,  text: s => `Base damage +${Math.round(s * 100)}%` },
-    hp:     { icon: '❤️', name: 'Armour',    step: 20,   max: 10, price: 50,  text: s => `Max health +${s}` },
-    power:  { icon: '✨', name: 'Power',     step: 0.1,  max: 5,  price: 110, text: s => `Every augment ${Math.round(s * 100)}% stronger` },
-    cap:    { icon: '📈', name: 'Mastery',   step: 1,    max: 3,  price: 220, text: () => 'Augments can go one level higher' },
-    repair: { icon: '🔧', name: 'Repair',    step: 50,   max: 99, price: 30,  text: s => `Mend ${s} health`, consumable: true },   // each repair costs 12 more than the last
+    dmg:    { icon: '🔫', name: 'Gun',     step: 0.25, max: 8, text: s => `Base damage +${Math.round(s * 100)}%` },
+    hp:     { icon: '❤️', name: 'Armour',  step: 25,   max: 8, text: s => `Max health +${s}` },
+    power:  { icon: '✨', name: 'Power',   step: 0.15, max: 5, text: s => `Every augment ${Math.round(s * 100)}% stronger` },
+    cap:    { icon: '📈', name: 'Mastery', step: 1,    max: 3, text: () => 'Augments can go one level higher' },
   },
 };
 // augments: each card has a tier (silver / gold / diamond) that picks its value; picking one again adds a level
@@ -3699,6 +3698,7 @@ function blastRun(zi, k, x, y, z0, hd, seed = 0, hard = false, m = 1) {
   const T = { kind: 'run', k, closed: false, centre: blastEdge(c), L, layouts, trans, twists, obs: [], coins: [] };
   const O = BLAST.obs, hk = (hard ? 1 - (1 - BLAST.hard.gap) * (0.3 + 0.7 * zi / 6) : 1) * O.area[zi], lyAt = s => layouts.find(l => s >= l.s0 && s < l.s1);
   let id = 1, lastDrop = -1e9;
+  const coinP = Math.min(1, BLAST.coin.rows * O.area[zi]);   // (coin rows after a share of the obstacle rows: the same coins an area however sparse)
   const coinRow = (s0, lane) => { for (let i = 0; i < BLAST.coin.row; i++) T.coins.push({ id: id++, s: s0 + i * BLAST.coin.every, lane }); };
   const V = BLAST.v * m, mg = 150 * m;                       // (the speed it's laid out for; margins round splits and twists)
   for (let at = 900 * m; at < L - 1100; at += V * hk * (O.gap[0] + rng() * (O.gap[1] - O.gap[0]))) {
@@ -3710,7 +3710,7 @@ function blastRun(zi, k, x, y, z0, hd, seed = 0, hard = false, m = 1) {
       if (drop) { T.obs.push({ id: id++, kind: 'drop', s: at, lane: 0 }); lastDrop = at; }
       else if (r < 0.45) T.obs.push({ id: id++, kind: 'block', s: at, lane: 0 });
       else T.obs.push({ id: id++, kind: 'beam', s: at, lane: 0, side: rng() < 0.5 ? -1 : 1 });
-      coinRow(at + 70, 0);
+      if (rng() < coinP) coinRow(at + 70, 0);
       continue;
     }
     const nn = ly.n;
@@ -3724,16 +3724,16 @@ function blastRun(zi, k, x, y, z0, hd, seed = 0, hard = false, m = 1) {
       if (!walls) walls = [Math.floor(rng() * nn)];
       for (const j of walls) T.obs.push({ id: id++, kind: 'wall', s: at, lane: j });
       const free = Array.from({ length: nn }, (_, j) => j).filter(j => !walls.includes(j));
-      coinRow(at + 70, free[Math.floor(rng() * free.length)]);
+      if (rng() < coinP) coinRow(at + 70, free[Math.floor(rng() * free.length)]);
     } else {
       for (let j = 0; j < nn; j++) if (rng() < 0.6) T.obs.push({ id: id++, kind: 'block', s: at, lane: j });
-      coinRow(at + 70, Math.floor(rng() * nn));
+      if (rng() < coinP) coinRow(at + 70, Math.floor(rng() * nn));
     }
   }
   for (const ly of layouts) if (ly.kind === 'far') {      // the far pair: one is blocked by a gate (and a brute)
     const shut = rng() < 0.5 ? 0 : 1, mid = (ly.s0 + ly.s1) / 2;
     T.obs.push({ id: id++, kind: 'gate', s: mid, lane: shut });
-    for (let k2 = 0; k2 < 3; k2++) coinRow(ly.s0 + (120 + k2 * 260) * m, 1 - shut);
+    coinRow(ly.s0 + 200 * m, 1 - shut);
   }
   T.obs.sort((a, b) => a.s - b.s); T.coins.sort((a, b) => a.s - b.s);
   return T;
@@ -3807,18 +3807,15 @@ const advMaxHp = c => BLAST.hp + (c.level - 1) * BLAST.lvl.hp + (c.items.hp || 0
 const advSpeed = level => 1 + BLAST.lvl.speed * (level - 1);   // × base speed
 const blastCap = c => BLAST.cap.base + (c.items.cap || 0);
 const blastAbilities = c => Object.keys(c.aug).length + (c.special ? 1 : 0);
-const advPrice = (c, id) => id === 'repair' ? BLAST.shop.repair.price + 12 * (c.items.repairs || 0) : Math.round(BLAST.shop[id].price * (1 + 0.5 * (c.items[id] || 0)));
+const advPrice = (c, id) => 100 * ((c.items[id] || 0) + 1);
 function advCanBuy(c, id) {
   const S = BLAST.shop[id];
-  if (c.coins < advPrice(c, id)) return false;
-  if (id === 'repair') return c.hp < advMaxHp(c);
-  return (c.items[id] || 0) < S.max;
+  return c.coins >= advPrice(c, id) && (c.items[id] || 0) < S.max;
 }
 function advBuy(c, id) {
   if (!advCanBuy(c, id)) return false;
   c.coins -= advPrice(c, id);
-  if (id === 'repair') { c.hp = Math.min(advMaxHp(c), c.hp + BLAST.shop.repair.step); c.items.repairs = (c.items.repairs || 0) + 1; }
-  else { c.items[id] = (c.items[id] || 0) + 1; if (id === 'hp') c.hp += BLAST.shop.hp.step; }
+  c.items[id] = (c.items[id] || 0) + 1; if (id === 'hp') c.hp += BLAST.shop.hp.step;
   return true;
 }
 // the special stages of an area, picked from the run's seed (segment 5 is the boss)
@@ -3857,7 +3854,7 @@ const blastHardK = (b, k) => b.hard ? 1 + (BLAST.hard[k] - 1) * (0.15 + 0.85 * b
 const blastTough = b => BLAST.zoneHp[b.zi] * (1 + BLAST.segHp * b.seg) * blastHardK(b, 'hp');
 const blastMore = b => BLAST.zoneMore[b.zi] * blastHardK(b, 'more');
 // the character after a segment
-function advChar(b) { const c = advCopy(b.c); c.level = b.level; return c; }
+function advChar(b) { const c = advCopy(b.c); c.level = b.level; c.hp = advMaxHp(c); return c; }   // (a cleared segment: full health)
 // gliding over the boss's loop: seconds of air left before you're down at the tracks' height, and seconds it takes to
 // get back over the tracks from here (turning round, then flying straight); the HUD says TURN BACK when they meet
 function blastAirLeft(b) {
@@ -6537,8 +6534,9 @@ const GUIDE = {
     'Brake (↓) slows you hard for a second, then needs 3 s. Jump (↑ / Space) has a short cooldown.',
     'Health 100. Anything that isn\'t a monster (walls, blocks, bars, falling things, missing the tracks) costs 50; Bumpers bring it down to 30 at best. Shield (from kills, with Soul shield) only stops monster damage. Self repair mends up to 2 a second.',
     'Kills give experience: a level up offers 3 augment cards (silver, gold, diamond). Up to 10 different augments, each up to level 3; Mastery in the shop raises that to 6. One special power per run.',
-    'Coins (on the track and from big monsters) buy items in the shop after every segment: gun damage, armour (max health), power (all augments stronger), mastery, repairs.',
-    'Your run is saved at checkpoints: after the 5th segment of an area and after its boss. Knocked out: back to the last checkpoint. Normal and Hard keep separate runs; New run starts over.']],
+    'Every level up: +1 max health, mends 10, and you go 5% faster (about 3× as fast by level 40). Levels stop at 50.',
+    'Coins (about 300 an area if you take them all) buy upgrades in the shop after every segment: gun damage, armour (max health), power (all augments stronger), mastery. Each item\'s first upgrade costs 100, the next 200, and so on.',
+    'After every segment: full health, the shop, and the game is saved. Knocked out: back to the last checkpoint (after an area\'s 5th segment, and after its boss). Normal and Hard keep separate runs; New run starts over.']],
   maze: ['Maze', [
     'A maze of one-way looping tracks: find a route from your start loop to the finish.',
     'You speed up on your own. Hold Brake (↓) to slow down; with traffic off, keep holding to reverse back the way you came.',
@@ -9470,12 +9468,13 @@ function drawRaceHud() {
 }
 
 /* ----- Blast Ride (browser): the runs and arenas, monsters, shots, level-up cards and HUD ----- */
-const BLAST_VERSION = 'Adventure test 1 (the main mode: plains to space with one character; dog gunner, shop, augments with levels, checkpoints, +5% speed a level)';
+const BLAST_VERSION = 'Adventure test 1 (the main mode: plains to space with one character; dog gunner, shop, augments with levels, checkpoints, +5% speed a level; shop 100/200/300, full health and a save after every segment)';
 const BLAST_TIER = [['Silver', '#c7ced8', '#20263a'], ['Gold', '#ffcf3f', '#2a1f00'], ['Diamond', '#7fe6ff', '#062a38']];
 const BLAST_STAGE_NAME = { run: 'Ride', arena: 'Elite arena', boss: 'Boss' };
 let blast = null, blastW = null;
 const blastPress = { hop: 0, l: false, r: false };
-// the saved runs (one Normal, one Hard): saved only at checkpoints (after the 5th segment of an area, and after its boss)
+// the saved runs (one Normal, one Hard): saved after every segment (Continue resumes there); `cp` is the checkpoint a
+// knockout sends you back to (after the 5th segment of an area, and after its boss)
 const ADV_KEY = 'rollercoasterracer.adventure';
 let advSave = { hard: false, runs: { normal: null, hard: null }, far: { normal: 0, hard: 0 }, wins: { normal: 0, hard: 0 } };
 try { const o = JSON.parse(localStorage.getItem(ADV_KEY)); if (o) Object.assign(advSave, o); } catch (_) {}
@@ -9483,8 +9482,9 @@ const saveAdv = () => { try { localStorage.setItem(ADV_KEY, JSON.stringify(advSa
 const advDiff = () => advSave.hard ? 'hard' : 'normal';
 let adv = null;                                            // the live run: { seed, zi, seg, ch, hard } (since the checkpoint)
 const advAt = a => `${RACE_NAME[BLAST.zones[a.zi]]}, ${a.seg < BLAST.segs - 1 ? `segment ${a.seg + 1} of ${BLAST.segs - 1}` : 'the boss'}`;
-function advCheckpoint() {                                 // save where you are now as the checkpoint
-  advSave.runs[advDiff()] = advCopy({ seed: adv.seed, zi: adv.zi, seg: adv.seg, ch: adv.ch });
+function advStore(checkpoint) {                            // save where you are (and, at a checkpoint, as the checkpoint)
+  const now = advCopy({ seed: adv.seed, zi: adv.zi, seg: adv.seg, ch: adv.ch }), old = advSave.runs[advDiff()];
+  advSave.runs[advDiff()] = { ...now, cp: checkpoint || !old || !old.cp ? advCopy({ zi: adv.zi, seg: adv.seg, ch: adv.ch }) : old.cp };
   advSave.far[advDiff()] = Math.max(advSave.far[advDiff()] || 0, adv.zi * BLAST.segs + adv.seg);
   saveAdv();
 }
@@ -9645,8 +9645,8 @@ function showBlastReady() {
   trackNameEl.textContent = 'Adventure';
   const saved = advSave.runs[advDiff()];
   const begin = fresh => {
-    if (fresh || !saved) { adv = { seed: randomSeed(), zi: 0, seg: 0, ch: advNewChar(), hard: advSave.hard }; advCheckpoint(); }
-    else { adv = { ...advCopy(saved), hard: advSave.hard }; adv.ch.hp = advMaxHp(adv.ch); }   // from a checkpoint: full health
+    if (fresh || !saved) { adv = { seed: randomSeed(), zi: 0, seg: 0, ch: advNewChar(), hard: advSave.hard }; advStore(true); }
+    else { adv = { seed: saved.seed, zi: saved.zi, seg: saved.seg, ch: advCopy(saved.ch), hard: advSave.hard }; adv.ch.hp = advMaxHp(adv.ch); }   // (full health)
     startBlast();
   };
   const acts = saved ? [{ label: 'Continue', run: () => begin(false) }, { label: 'New run', run: () => { if (confirm('Start a new run? Your saved run (and its augments, items and coins) will be lost.')) begin(true); } }]
@@ -9782,9 +9782,10 @@ function showBlastOver() {
   if (b.done) return;
   b.done = true;
   if (!b.won) {
-    const cp = advSave.runs[advDiff()];
-    showOverlay('Knocked out', `Out in ${advAt(adv)} after ${mmss(b.time)} (level ${b.level}, ${b.kills} kills). Back to your checkpoint (${cp ? advAt(cp) : 'the start'}) with full health.`,
-      [{ label: 'Try again', run: () => { adv = { ...advCopy(cp), hard: advSave.hard }; adv.ch.hp = advMaxHp(adv.ch); startBlast(); } }, { label: 'Adventure', run: showBlastReady }, { label: 'Main menu', run: showTitle }],
+    const cp = advSave.runs[advDiff()].cp;                   // back to the checkpoint (and that's now where Continue starts)
+    adv = { seed: adv.seed, zi: cp.zi, seg: cp.seg, ch: advCopy(cp.ch), hard: advSave.hard }; adv.ch.hp = advMaxHp(adv.ch); advStore(false);
+    showOverlay('Knocked out', `Out in ${advAt({ zi: b.zi, seg: b.seg })} after ${mmss(b.time)} (level ${b.level}, ${b.kills} kills). Back to your checkpoint (${advAt(cp)}) with full health.`,
+      [{ label: 'Try again', run: startBlast }, { label: 'Adventure', run: showBlastReady }, { label: 'Main menu', run: showTitle }],
       { hint: 'Enter tries again from the checkpoint.' });
     return;
   }
@@ -9798,24 +9799,24 @@ function showBlastOver() {
       [{ label: 'Adventure', run: showBlastReady }, { label: 'Main menu', run: showTitle }]);
     return;
   }
-  if (advIsCheckpoint(adv)) advCheckpoint();
+  advStore(advIsCheckpoint(adv));
   showAdvShop(boss ? `${RACE_NAME[b.zone]} cleared!` : 'Segment cleared!');
 }
 // the shop: spend coins on items for the rest of the run; then on to the next segment
 function showAdvShop(title) {
   state = 'shop';
   const c = adv.ch, next = advPlan(adv.seed, adv.zi)[adv.seg];
-  showOverlay(title, `🪙 ${Math.floor(c.coins)} coins · ❤ ${Math.ceil(c.hp)} / ${Math.round(advMaxHp(c))}` + (advIsCheckpoint(adv) ? ' · Checkpoint saved' : '') + `. Next: ${advAt(adv)} (a ride, then ${next === 'boss' ? 'the boss' : BLAST_STAGE_NAME[next].toLowerCase()}).`,
+  showOverlay(title, `🪙 ${Math.floor(c.coins)} coins · health full (${Math.round(advMaxHp(c))}) · saved` + (advIsCheckpoint(adv) ? ' (a checkpoint)' : '') + `. Next: ${advAt(adv)} (a ride, then ${next === 'boss' ? 'the boss' : BLAST_STAGE_NAME[next].toLowerCase()}).`,
     [{ label: 'Ride on', run: startBlast }, { label: 'Main menu', run: showTitle }], { hint: 'Enter rides on.', custom: el => {
       const grid = document.createElement('div'); grid.className = 'blast-cards'; grid.style.setProperty('--n', Object.keys(BLAST.shop).length);
       for (const [id, S] of Object.entries(BLAST.shop)) {
         const have = c.items[id] || 0, btn = document.createElement('button'); btn.className = 'blast-card';
         btn.innerHTML = '<em></em><b></b><strong></strong><span></span>';
-        btn.children[0].textContent = S.consumable ? `🪙 ${advPrice(c, id)}` : have >= S.max ? 'Maxed' : `🪙 ${advPrice(c, id)} · ${have}/${S.max}`;
+        btn.children[0].textContent = have >= S.max ? 'Maxed' : `🪙 ${advPrice(c, id)} · ${have}/${S.max}`;
         btn.children[1].textContent = S.icon; btn.children[2].textContent = S.name;
-        btn.children[3].textContent = id === 'cap' ? `Augments up to level ${blastCap(c) + (have < S.max ? 1 : 0)}` : S.text(S.step) + (S.consumable ? '' : ` (now ${id === 'hp' ? '+' + have * S.step : id === 'dmg' ? '+' + Math.round(have * S.step * 100) + '%' : '+' + Math.round(have * S.step * 100) + '%'})`);
+        btn.children[3].textContent = id === 'cap' ? `Augments up to level ${blastCap(c) + (have < S.max ? 1 : 0)}` : S.text(S.step) + ` (now ${id === 'hp' ? '+' + have * S.step : '+' + Math.round(have * S.step * 100) + '%'})`;
         btn.disabled = !advCanBuy(c, id);
-        btn.addEventListener('click', () => { if (advBuy(c, id)) { SFX.play('gift'); if (advIsCheckpoint(adv)) advCheckpoint(); showAdvShop(title); } });
+        btn.addEventListener('click', () => { if (advBuy(c, id)) { SFX.play('gift'); advStore(advIsCheckpoint(adv)); showAdvShop(title); } });
         grid.appendChild(btn);
       }
       const p = document.createElement('p'); p.className = 'run-best';

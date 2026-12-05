@@ -431,7 +431,9 @@ wrapper that shows that file offline.
   it lands on you; brake to arrive after; drops ≥ 1.2 brake cooldowns apart)) and **two far tracks** (`far`, `farGap`
   320: from one track; the lean you hold (or your last tap) at the split picks the branch; one branch has a **gate**,
   the other a row of coins; no jumping across). Obstacle rows every `obs.gap` 1.3-2.1 s × `obs.area` (sparser early:
-  plains 1.9 → space 0.95). Coins in rows of 5 after obstacles (`coin`; `taken`), and from big monsters (`coin.kill`).
+  plains 1.9 → space 0.82). **Coins** (the user: about 200-300 an area, at most ~300 if you take them all): rows of 5
+  after a share of the obstacle rows (`coin.rows` × `obs.area`, so the same coins an area however sparse; `taken`), one
+  row on the open branch of a far split, and a few from elites, brutes and the boss (`coin.kill`).
   Monsters as in Blast Ride (walkers, flyers, chargers down a line, spitters (a red ring: jump, switch or brake), brutes,
   winged elites whose bolts always hit), models from `AREAS` (`blastLook`).
   **Controls:** ← → tap = jump across to the next close track, hold = lean (bars, far splits); ↑ / Space / Jump = jump
@@ -439,10 +441,11 @@ wrapper that shows that file offline.
   **Health** (on the character `ch.hp`, carried between segments): 100 (`BLAST.hp`) + shop Armour + Tough frame.
   **Everything that isn't a monster costs `env` 50** (walls, gates, blocks, bars, falling rocks, missing the tracks),
   Bumpers bring it down to `envMin` 30 at best, and it goes past shield and plating. Monster damage × `zoneDmg` (0.75 in
-  the plains → 1.6 in space) × Monster plating; **shield** (`ch.shield`, from kills with Soul shield, max `shieldMax` 10)
+  the plains → 2.6 in space) × Monster plating; **shield** (`ch.shield`, from kills with Soul shield, max `shieldMax` 10)
   takes monster damage first and never crashes. **No vampire augment**; Self repair mends up to `regenMax` 2 a second.
   A retry or Continue from a checkpoint starts with full health (else a checkpoint saved with low health could never be
-  passed). Monster health × `zoneHp` (1 → 6.6) × (1 + `segHp` × segment).
+  passed). **A cleared segment ends with full health** (`advChar`). Monster damage × `zoneDmg` (0.9 → 2.6), health ×
+  `zoneHp` (1 → 8.2) × (1 + `segHp` × segment).
   **Levelling:** kills give experience (`xpNeed(l)` = 10 + 10 l: about level 40 by the end of a run; cap `lvl.cap` 50).
   **Every level up: +1 max health, mends 10 and +5% speed** (`BLAST.lvl`, `advSpeed(level)` = 1 + 0.05 (level − 1):
   ≈ 3× base speed at level 40, 3.45× at 50; the user's design, to make the mechanics harder as you go). **Each ride is
@@ -457,13 +460,14 @@ wrapper that shows that file offline.
   to the cap (`blastCap`: `cap.base` 3, +1 per Mastery, up to 6); `top` caps some totals (regen 2, plating 60%,
   Bumpers 20). One **special power** per run (bubble shield, attack drone, shock nova, spinning blades, chain lightning;
   `special` { id, lvl (strength), n (levels) }). Nothing left to grow: +25 coins instead of cards.
-  **Shop** (`BLAST.shop`, after every cleared segment, `showAdvShop`): Gun (+12% base damage, max 10), Armour (+20 max
-  health, max 10), Power (+10% to every augment, max 5), Mastery (augment level cap +1, max 3), Repair (mend 50; each
-  repair costs 12 more than the last). Prices × (1 + 0.5 × owned).
-  **Saves and checkpoints** (`rollercoasterracer.adventure`, `advSave`: one run per difficulty `runs.normal/hard`, wins,
-  furthest): saved **only at checkpoints**: after an area's 5th segment (before the last ride + boss) and after its boss
-  (= the next area's start); also after shop buys at a checkpoint. Knocked out: back to the last checkpoint. The
-  Adventure screen: Continue (from the checkpoint) / New run (erases the saved run, asks first), Difficulty Normal/Hard.
+  **Shop** (`BLAST.shop`, after every cleared segment, `showAdvShop`; the user: an item's first upgrade costs 100, the
+  second 200 and so on, `advPrice`): Gun (+25% base damage, max 8), Armour (+25 max health, max 8), Power (+15% to every
+  augment, max 5), Mastery (augment level cap +1, max 3). No repairs (every segment ends with full health).
+  **Saves and checkpoints** (`rollercoasterracer.adventure`, `advSave`: one run per difficulty `runs.normal/hard` =
+  { seed, zi, seg, ch, cp }, wins, furthest; `advStore(checkpoint)`): **saved after every segment** (and after each
+  buy), so Continue resumes there; `cp` = the checkpoint: after an area's 5th segment (before the last ride + boss) and
+  after its boss (= the next area's start). **Knocked out: back to the checkpoint** (that becomes the resume point too).
+  The Adventure screen: Continue / New run (erases the saved run, asks first), Difficulty Normal/Hard.
   **Hard** (`BLAST.hard`): monsters' health ×1.6, damage ×1.45, numbers ×1.35 and obstacles 0.85× as far apart, each
   ramped in over the areas (`blastHardK`: 15% of the extra in the plains, all of it in space; obstacles 30% → 100%),
   experience and coins ×0.85.
@@ -473,12 +477,14 @@ wrapper that shows that file offline.
   **Balance** (`node tools/adventure-sim.js [runs] [skill] [maxTries]`, `HARD=1`, `LOG=1`: whole runs by a bot that reacts
   in time with probability `skill`, picks cards sensibly, shops (mends to 85%, then gun/armour, Mastery when augments are
   at the cap) and retries from checkpoints with fresh luck; it doesn't feel the shorter view at speed, so real players
-  find the late areas harder than it does): runs end around level 40; Normal at skill 0.85 finishes ~5 in 6 runs, a few
-  tries per area; Hard at 0.95 finishes most, at 0.9 about a third, the rest stuck with a locked-in build.
+  find the late areas harder than it does): runs end around level 40; Normal at skill 0.85 finishes every run, mostly
+  in 0-2 tries an area, at 0.8 most runs with more tries late (city, space); Hard at 0.95 finishes about half, at 0.9
+  few: the rest get stuck with a locked-in build.
   `node tools/test-adventure.js` must pass (every ride has close / one / far tracks, never underground, walls with a free
   track beside, one gate per far split, drops only on one track; the dodges: wall/jump across, block/jump, bar/lean away
   (not into it, not a jump), falling rock/brake, far split/lean; crash 50 → 30 with Bumpers; shield only vs monsters,
-  max 10; regen ≤ 2/s; no vampire; 10 slots, level cap 3, Mastery to 6; shop prices rise; double jump, Stomp wave, Brake
+  max 10; regen ≤ 2/s; no vampire; 10 slots, level cap 3, Mastery to 6; upgrades cost 100, 200, 300; 200-330 coins on
+  an area's rides; full health after a segment; double jump, Stomp wave, Brake
   blast; arena and boss end a segment; Normal finishes runs; doing nothing loses; determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one

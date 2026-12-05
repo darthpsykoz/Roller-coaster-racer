@@ -13,11 +13,11 @@ const { BLAST } = G, STEP = 1 / 120;
 // a sensible card picker: the gun first, then a special, then staying alive
 const RANK = ['dmg', 'rate', 'multi', 'sp:nova', 'sp:chain', 'sp:orbit', 'sp:drone', 'sp:shield', 'shield', 'regen', 'bumper', 'maxhp', 'armor', 'splash', 'crit', 'range', 'jumpshock', 'brakeshock', 'dbljump', 'xp', 'greed', 'jump', 'jumpcd', 'brakecd', 'magnet'];
 const smart = b => { let best = 0, bs = -1e9; b.choice.forEach((c, i) => { const r = RANK.indexOf(c.id.startsWith('sp:') && b.c.special ? 'sp:' + b.c.special.id : c.id); const sc = (r < 0 ? 0 : 30 - r) + c.tier * 6; if (sc > bs) { bs = sc; best = i; } }); return best; };
-// shopping: mend when hurt, then gun and armour by turns, mastery once augments reach the cap, power
+// shopping: Mastery once augments reach the cap, else gun and armour by turns, then power
 function shop(c) {
   for (let guard = 0; guard < 40; guard++) {
     const full = Object.values(c.aug).some(a => a.lvl >= G.blastCap(c));
-    const want = c.hp < G.advMaxHp(c) * 0.85 && G.advCanBuy(c, 'repair') ? 'repair' : full && G.advCanBuy(c, 'cap') ? 'cap' : (c.items.dmg <= c.items.hp ? 'dmg' : 'hp');
+    const want = full && G.advCanBuy(c, 'cap') ? 'cap' : (c.items.dmg <= c.items.hp ? 'dmg' : 'hp');
     if (!G.advBuy(c, want) && !G.advBuy(c, want === 'dmg' ? 'hp' : 'dmg') && !G.advBuy(c, 'power')) break;
   }
 }
