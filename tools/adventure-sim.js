@@ -11,11 +11,11 @@ src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* =============
 const G = new Function(src + 'return { advStats, newBlast, blastStep, blastBot, blastPick, blastCards, newSwarm, swarmStep, advGainXp, advUp, advNewChar, advChar, advPlan, advSegSeed, advBuy, advCanBuy, advMaxHp, blastCap, blastSpawn, blastPt, mulberry32, BLAST };')();
 const { BLAST } = G, STEP = 1 / 120;
 // a sensible card picker: the gun first, then a weapon type and a summon, then staying alive
-const RANK = ['dmg', 'rate', 'staff', 'shotgun', 'flame', 'bazooka', 'sword', 'banner', 'orbit', 'drone', 'frenzy', 'crit', 'brutal', 'storm', 'fairy', 'guardian', 'rage', 'shield', 'overshield', 'regen', 'bumper', 'maxhp', 'armor', 'range', 'pounce', 'airdmg', 'jumpshock', 'jumpheal', 'brakeshock', 'brakeguard', 'dbljump', 'xp', 'greed', 'jump', 'jumpcd', 'brakecd', 'magnet'];
+const RANK = ['dmg', 'rate', 'staff', 'shotgun', 'flame', 'bazooka', 'sword', 'banner', 'orbit', 'drone', 'frenzy', 'crit', 'brutal', 'fate', 'execute', 'warmup', 'storm', 'fairy', 'guardian', 'rage', 'shield', 'overshield', 'shieldregen', 'revive', 'regen', 'bumper', 'maxhp', 'armor', 'dodge', 'ironwill', 'steady', 'adren', 'deadeye', 'critshield', 'retal', 'shieldspike', 'shieldbash', 'range', 'pounce', 'airdmg', 'jumpshock', 'jumpheal', 'brakeshock', 'brakeguard', 'brakeheal', 'brakerate', 'coinheal', 'dbljump', 'xp', 'greed', 'discount', 'jump', 'jumpcd', 'brakecd', 'magnet', 'berserk', 'turtle'];
 // PICK=random: a careless player (any card); PICK=bad: the least useful card each time
 const PICK = process.env.PICK || 'smart', pickRng = G.mulberry32(99);
 const pick = b => PICK === 'random' ? Math.floor(pickRng() * b.choice.length) : PICK === 'bad' ? worst(b) : smart(b);
-const worst = b => { let best = 0, bs = 1e9; b.choice.forEach((c, i) => { const r = RANK.indexOf(c.id); const sc = (r < 0 ? 0 : 30 - r) + c.tier * 6; if (sc < bs) { bs = sc; best = i; } }); return best; };
+const worst = b => { let best = 0, bs = 1e9; b.choice.forEach((c, i) => { const r = RANK.indexOf(c.id); const sc = (r < 0 ? -40 : 30 - r) + c.tier * 6; if (sc < bs) { bs = sc; best = i; } }); return best; };
 // a build's damage: 10 s against a crowd of dummies (gun, weapon type, summon, everything) → damage a second
 function dps(ch) {
   const c = JSON.parse(JSON.stringify(ch)); c.hp = 1e9;
@@ -24,7 +24,7 @@ function dps(ch) {
   for (let k = 0; k < 1200; k++) { b.p.s = 2000; b.p.v = 0; G.blastStep(b, { jump: false, hop: 0, lean: 0, brake: false }, STEP); b.events.length = 0; b.c.hp = 1e9; }   // (held still: at speed it would ride past them)
   return fs.reduce((a, f) => a + f.max - f.hp, 0) / 10;
 }
-const smart = b => { let best = 0, bs = -1e9; b.choice.forEach((c, i) => { const r = RANK.indexOf(c.id); const sc = (r < 0 ? 0 : 30 - r) + c.tier * 6; if (sc > bs) { bs = sc; best = i; } }); return best; };
+const smart = b => { let best = 0, bs = -1e9; b.choice.forEach((c, i) => { const r = RANK.indexOf(c.id); const sc = (r < 0 ? -40 : 30 - r) + c.tier * 6; if (sc > bs) { bs = sc; best = i; } }); return best; };
 // shopping: Mastery once augments reach the cap, else gun and armour by turns, then power
 function shop(c) {
   for (let guard = 0; guard < 40; guard++) {

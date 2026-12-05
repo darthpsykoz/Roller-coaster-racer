@@ -546,14 +546,32 @@ wrapper that shows that file offline.
   `jumps` more at −25% each), **Flamethrower** (`flame`, the user's idea: shots burn `burn(l)` of their damage a second
   for `burnT` 3 s, ticking 4 times a second, and the burning spreads once a second to a monster within `burnSpread` 90
   that isn't burning); **damage**: Heavy rounds, **Rage** (`rage`: +x% damage per point of health missing, `p.dmgNow`),
-  Sky shooter (`airdmg`); **crit**: Sharpshooter (chance), **Brutal crits** (`brutal`: crits ×(2 + x), `advCritMul`);
-  **attack rate**: Rapid fire, **Frenzy** (`frenzy`: every kill +10% fire rate for x s, up to 8 stacks, `p.frenzy`);
-  **health**: Tough frame, Self repair; **shield**: Soul shield (shield per kill), **Overshield** (more max shield,
-  `advShieldMax`); **defense**: Monster plating, Bumpers; **summon** (from level 3, strength like weapons): Chakrams
+  Sky shooter (`airdmg`), **Berserker** (`berserk`, the user's: +20/25/30% damage, max health halved, `advMaxHp`),
+  Executioner (`execute`: +x% on monsters under 30% health, in `blastDamage`); **crit** (test 15: **every attack has a
+  base `BLAST.crit` 10% chance of a ×2 crit**, `blastCritRoll` / `advCritChance`): Sharpshooter (chance), **Brutal
+  crits** (`brutal`: crits ×(2 + x), `advCritMul`), **Fatal destiny** (`fate`, the user's: every 4th attack is a crit
+  with +x crit damage, `p.fateN`), **Crit to live** (`critshield`, the user's: a crit restores x shield), Deadeye
+  (`deadeye`: + crit chance on elites and bosses); **attack rate**: Rapid fire, **Frenzy** (`frenzy`: every kill +10%
+  fire rate for x s, up to 8 stacks, `p.frenzy`), Hot barrel (`warmup`: +x% per second of non-stop shooting, up to 5 s,
+  `p.heat`), Adrenaline (`adren`: under half health), Steady aim (`steady`: 3 s unhurt, on the track) (all in
+  `blastRateBonus`); **health**: Tough frame, Self repair, **Second wind** (`revive`, the user's: knocked out → back up
+  with x% health (top 50%), once a stage: `advRevive(c, o)` with the ride's `b`, the maze's swarm, the hunt's /
+  Glide'n'dive's stage object; before a boss respawn), Coin snack (`coinheal`: a coin mends x), Iron will (`ironwill`:
+  under 30% health take x% less); **shield**: Soul shield (shield per kill), **Overshield** (more max shield,
+  `advShieldMax`), Recharge (`shieldregen`: x a second after 3 s unhurt, `p.hurtAt`), Shield bash (`shieldbash`: the
+  shield breaking blasts monsters within 150, `blastShieldBreak`), Spiked shield (`shieldspike`: monsters clinging to
+  you take x a second while you have shield); **defense**: Monster plating, Bumpers, **Turtle shell** (`turtle`, the
+  user's: deal 50% less (`advDmgMul`) and take x% less from everything, crashes too, top 66%, `advTakeMul`),
+  **Retaliation** (`retal`, the user's: what hurts you is hit back at x × a shot's damage, the monster on you or the
+  nearest, at most every 0.3 s, `blastRetaliate`), Evasion (`dodge`: x chance a monster's hit misses, top 50%; bites ×
+  (1 − x)); **summon** (from level 3, strength like weapons): Chakrams
   (`orbit`), Attack drone, Healing fairy, Guardian bubble, War banner (+damage to everything), Storm cloud; **jump**
   (a jump across triggers them too, the user's call): Spring wheels, Double jump (`dbljump`), Quick springs, Stomp wave
-  (`jumpshock`), Bounce back (`jumpheal`), Pounce; **brake**: Quick brakes, Brake blast, Brake guard; **utility**: Long
-  barrel (range), Fast learner, Lucky dog, Coin magnet. (Twin guns is gone since test 9; `blastFire` still takes a
+  (`jumpshock`), Bounce back (`jumpheal`), Pounce; **brake**: Quick brakes, Brake blast, Brake guard, Brake mend
+  (`brakeheal`), Brake trigger (`brakerate`: +x% fire rate for 2 s, `p.brakeRateT`); **utility**: Long barrel (range),
+  Fast learner, Lucky dog, Coin magnet, Bargain (`discount`: shop prices −x%, `advPrice`). **About five a tag** (the
+  user, test 15; weapon 5, summon 6, jump 6, the rest 5). The hunt, maze and Glide'n'dive stages apply Turtle shell,
+  Iron will, Evasion (as a share) and Second wind too, and count base crits. (Twin guns is gone since test 9; `blastFire` still takes a
   fractional extra-target count Y, 0 now.) **Damage multiplies up** (test 7, the user's design): `advDmgMul` = shop
   Gun × (1 + damage augments) × War banner, for the gun, the drone, chakrams, the storm and the shocks alike
   (`p.dmgAll`, × Rage = `p.dmgNow`); crits work for summons too; **Power** (shop) boosts every augment (`advUp` = value
@@ -592,7 +610,7 @@ wrapper that shows that file offline.
   find the late areas harder than it does; `PICK=random` = a careless player picking any card, `PICK=bad` = the least
   useful card; LOG=1 shows each area's build and its damage a second against a crowd of dummies, `dps`): runs end around
   level 42; Normal at skill 0.85 with sensible picks finishes almost every run with a few tries; random picks finish
-  about half, bad picks get stuck in the cave or the volcano; Hard (test 7, the user: only very good and a bit lucky
+  about 1 in 6 (test 15: more situational augments), bad picks get stuck in the cave, the sea or the mountains; Hard (test 7, the user: only very good and a bit lucky
   builds) at 0.92 with sensible picks finishes about half or more (test 13: 6 of 9), stuck in rides and stages, not bosses. The maze is simulated
   roughly (the swarm for ~5 s a loop, a crash now and then).
   `node tools/test-adventure.js` must pass (every ride only close tracks (2-4), ~90 s, walls/blocks/bars/rockfalls in
@@ -601,7 +619,7 @@ wrapper that shows that file offline.
   only from the inner track, the bite after 3 s (not if you move out), the sweep unless jumped, monsters with no
   experience, 100 coins, a ranged boss far out, the tank filling in 20 s, the powered glide, bolts dodged by a jump, the small monsters mending you, knocked out = full health, back just before the arena, glide in to a fresh boss (Normal and Hard), the bot beats the T-rex and the
   mothership; crash 50 → 30 with Bumpers; shield only vs monsters,
-  max 10; regen ≤ 2/s; no vampire; 10 slots, level cap 3, Mastery to 6; every augment tagged, 3 cards of 3 tags, at most 2 a tag, weapons/summons not on the first cards, the reroll (once, not with 10 fixed); each weapon type, two stacking, the Flamethrower's burn spreading, the Sword's slashes; Frenzy, Rage, Brutal crits, Overshield; the fairy mends; jump augments on a jump across; Pounce; Brake guard; old saves converted; upgrades cost 100, 200, 300; 200-330 coins on
+  max 10; regen ≤ 2/s; no vampire; 5+ augments a tag, base crits 10%, each of test 15's augments; 10 slots, level cap 3, Mastery to 6; every augment tagged, 3 cards of 3 tags, at most 2 a tag, weapons/summons not on the first cards, the reroll (once, not with 10 fixed); each weapon type, two stacking, the Flamethrower's burn spreading, the Sword's slashes; Frenzy, Rage, Brutal crits, Overshield; the fairy mends; jump augments on a jump across; Pounce; Brake guard; old saves converted; upgrades cost 100, 200, 300; 200-330 coins on
   an area's rides; full health after a segment; double jump, Stomp wave, Brake
   blast; hunt: aim-only gun, survive 60 s; Glide'n'dive arena: no gun, a car on the rails 50, a fast dive smashes, a slow one 50, all smashed = experience, the bot clears one; maze: the hand-over, 8 → 20 loops, its monsters give no experience and get worse; Normal finishes runs; doing nothing loses; determinism).
 

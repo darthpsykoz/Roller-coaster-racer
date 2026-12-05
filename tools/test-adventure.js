@@ -98,7 +98,7 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
 }
 // ---- augments with tags: weapon types and summons are augments too (test 12, the user's design) ----
 {
-  const X3 = new Function(src + 'return { blastFire, blastCardAfter, advNorm, blastSp, blastGunEvery, BLAST_TAGS, advTagCount, blastCanReroll, blastReroll, advShieldMax, advCritMul, blastKill };')();
+  const X3 = new Function(src + 'return { blastFire, blastCardAfter, advNorm, blastSp, blastGunEvery, BLAST_TAGS, advTagCount, blastCanReroll, blastReroll, advShieldMax, advCritMul, blastKill, blastCritRoll, blastRateBonus, advPrice, advTakeMul, blastDamage, advMaxHp, advDmgMul };')();
   const arena = (ch = {}) => { const b = seg(0, 0, { ch: { ...G.advNewChar(), ...ch } }); quiet(b); b.tracks[0].obs.length = 0; b.p.s = 2000; return b; };
   const crowd = (b, n, d = 150) => { const me = X.blastPt(b.tracks[0], 2000, 0), out = []; for (let i = 0; i < n; i++) { const f = X.blastSpawn(b, 'walker', { at: { x: me.x + d + i * 25, y: me.y + (i % 2 ? 30 : -30), z: 0 } }); f.hp = f.max = 1e6; out.push(f); } return { me, out }; };
   ok(!X.BLAST_UP.multi && !X3.advNorm({ ...G.advNewChar(), aug: { multi: { lvl: 2, val: 1 } } }).aug.multi, 'no Twin guns (the Shotgun shoots more); old saves drop it');
@@ -142,6 +142,51 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   { const bb = arena({ aug: { rage: { lvl: 1, val: 1 } }, hp: 50 }); G.advStats(bb); G.blastStep(bb, none, STEP); const miss = G.advMaxHp(bb.c) - bb.c.hp;
     ok(Math.abs(bb.p.dmgNow / bb.p.dmgAll - (1 + miss / 100)) < 0.01, `Rage: ${Math.round(miss)} health missing = damage ×${(bb.p.dmgNow / bb.p.dmgAll).toFixed(2)}`); }
   ok(X3.advCritMul({ ...G.advNewChar(), aug: { brutal: { lvl: 1, val: 0.5 } } }) === 2.5 && X3.advShieldMax({ ...G.advNewChar(), aug: { overshield: { lvl: 1, val: 7 } } }) === BLAST.shieldMax + 7, 'Brutal crits ×2.5, Overshield holds 7 more');
+  // test 15: base crits, more crit / damage / defense / health / shield / rate / brake / utility augments (five or so a tag)
+  { const counts = {}; for (const U of Object.values(X.BLAST_UP)) counts[U.tag] = (counts[U.tag] || 0) + 1;
+    ok(Object.values(counts).every(n => n >= 5), `every tag has at least 5 augments (${Object.entries(counts).map(([k, n]) => k + ' ' + n).join(', ')})`); }
+  const mk = (aug, ch = {}) => { const bb = arena({ aug, ...ch }); G.advStats(bb); return bb; };
+  { const bb = mk({}); let n = 0; for (let i = 0; i < 4000; i++) if (X3.blastCritRoll(bb, null) > 1) n++;
+    ok(Math.abs(n / 4000 - BLAST.crit) < 0.02 && X3.blastCritRoll(mk({ fate: { lvl: 1, val: 0 } }), null) >= 1, `base crits: ${(n / 40).toFixed(1)}% of attacks, ×${bb.p.critMul}`); }
+  { const bb = mk({ fate: { lvl: 1, val: 0.6 } }); const r = []; for (let i = 0; i < 8; i++) r.push(X3.blastCritRoll(bb, null));
+    ok(r[3] === bb.p.critMul + 0.6 && r[7] === bb.p.critMul + 0.6, `Fatal destiny: every 4th attack is a crit for ×${r[3]}`); }
+  { const bb = mk({ fate: { lvl: 1, val: 0.4 }, critshield: { lvl: 1, val: 1 } }); bb.c.shield = 0; for (let i = 0; i < 4; i++) X3.blastCritRoll(bb, null);
+    ok(bb.c.shield >= 1, 'Crit to live: a crit restores shield'); }
+  { const el = { kind: 'elite' }, bb = mk({ deadeye: { lvl: 1, val: 0.4 } }); let n = 0; for (let i = 0; i < 3000; i++) if (X3.blastCritRoll(bb, el) > 1) n++;
+    ok(Math.abs(n / 3000 - (BLAST.crit + 0.4)) < 0.03, `Deadeye: ${(n / 30).toFixed(0)}% crits on elites`); }
+  { const c0 = G.advNewChar(), c1 = { ...G.advNewChar(), aug: { berserk: { lvl: 1, val: 0.25 } } };
+    ok(X3.advMaxHp(c1) === X3.advMaxHp(c0) / 2 && Math.abs(X3.advDmgMul(c1) / X3.advDmgMul(c0) - 1.25) < 1e-9, 'Berserker: +25% damage, half the max health'); }
+  { const c1 = { ...G.advNewChar(), aug: { turtle: { lvl: 1, val: 0.2 } } };
+    ok(X3.advDmgMul(c1) === X3.advDmgMul(G.advNewChar()) / 2 && Math.abs(X3.advTakeMul(c1) - 0.8) < 1e-9, 'Turtle shell: deal half, take 20% less');
+    const hit = aug => { const bb = mk(aug); bb.c.hp = 100; X.blastHurt(bb, 0, 'wall', true); return 100 - bb.c.hp; };
+    ok(Math.abs(hit({ turtle: { lvl: 1, val: 0.2 } }) - 0.8 * hit({})) < 1e-6 && X.BLAST_UP.turtle.top === 0.66, 'Turtle shell counts against crashes too (at most 66% less)'); }
+  { const bb = mk({ retal: { lvl: 1, val: 1 } }); const { out } = crowd(bb, 1, 100); bb.c.hp = 100; X.blastHurt(bb, 5, 'elite');
+    ok(out[0].hp < out[0].max, 'Retaliation: what hurts you is hit back'); }
+  { const bb = mk({ revive: { lvl: 1, val: 0.3 } }); bb.c.hp = 1; bb.p.inv = 0; X.blastHurt(bb, 0, 'wall', true); const up1 = !bb.dead && Math.abs(bb.c.hp - 0.3 * X3.advMaxHp(bb.c)) < 1e-6;
+    bb.c.hp = 1; bb.p.inv = 0; X.blastHurt(bb, 0, 'wall', true); ok(up1 && bb.dead, 'Second wind: back up with 30% once a stage, out the second time'); }
+  { const bb = mk({ dodge: { lvl: 1, val: 0.5 } }); let n = 0; for (let i = 0; i < 400; i++) { bb.p.inv = 0; bb.c.hp = 1e6; if (X.blastHurt(bb, 1, 'elite')) n++; }
+    ok(n > 150 && n < 250, `Evasion 50%: ${n} of 400 monster hits landed`); }
+  { const bb = mk({ execute: { lvl: 1, val: 0.5 } }); const { out } = crowd(bb, 2, 100); out[0].hp = 0.2 * out[0].max; const h0 = out[0].hp, h1 = out[1].hp; X3.blastDamage(bb, out[0], 10, false); X3.blastDamage(bb, out[1], 10, false);
+    ok(Math.abs((h0 - out[0].hp) - 15) < 1e-6 && Math.abs((h1 - out[1].hp) - 10) < 1e-6, 'Executioner: +50% on monsters under 30% health'); }
+  { const bb = mk({ adren: { lvl: 1, val: 0.3 }, steady: { lvl: 1, val: 0.2 } }); bb.time = 10; bb.p.hurtAt = 9; bb.c.hp = X3.advMaxHp(bb.c);
+    const a = X3.blastRateBonus(bb); bb.c.hp = 1; const b2 = X3.blastRateBonus(bb); bb.p.hurtAt = 0; const c2 = X3.blastRateBonus(bb);
+    ok(a === 0 && Math.abs(b2 - 0.3) < 1e-9 && Math.abs(c2 - 0.5) < 1e-9, 'Adrenaline under half health, Steady aim after 3 s unhurt'); }
+  { const bb = mk({ warmup: { lvl: 1, val: 0.1 } }); const { out } = crowd(bb, 1, 120); for (let k = 0; k < 120 * 6; k++) G.blastStep(bb, none, STEP);
+    ok(Math.abs(X3.blastRateBonus(bb) - 0.5) < 0.02, `Hot barrel: +${Math.round(X3.blastRateBonus(bb) * 100)}% after 5 s of shooting`); }
+  { const bb = mk({ brakeheal: { lvl: 1, val: 6 }, brakerate: { lvl: 1, val: 0.5 } }); bb.c.hp = 50; G.blastStep(bb, { ...none, brake: true }, STEP);
+    const r1 = X3.blastRateBonus(bb); for (let k = 0; k < 120 * 2.2; k++) G.blastStep(bb, none, STEP);
+    ok(Math.abs(bb.c.hp - 56) < 0.01 && r1 === 0.5 && X3.blastRateBonus(bb) === 0, 'Brake mend and Brake trigger (2 s)'); }
+  { const bb = mk({ shieldregen: { lvl: 1, val: 0.5 } }); bb.c.shield = 0; bb.p.hurtAt = bb.time - 3; for (let k = 0; k < 120 * 4; k++) G.blastStep(bb, none, STEP);
+    ok(bb.c.shield > 1.5, `Recharge: shield ${bb.c.shield.toFixed(1)} after 4 s unhurt`); }
+  { const bb = mk({ shieldbash: { lvl: 1, val: 6 } }); const { out } = crowd(bb, 1, 60); bb.c.shield = 1; bb.c.hp = 1e6; X.blastHurt(bb, 50, 'elite');
+    ok(out[0].hp < out[0].max, 'Shield bash: the shield breaking blasts monsters near you'); }
+  { const bb = mk({ shieldspike: { lvl: 1, val: 2 } }); const { out } = crowd(bb, 1, 60); out[0].latch = true; bb.c.shield = 5; bb.c.hp = 1e6; for (let k = 0; k < 60; k++) G.blastStep(bb, none, STEP);
+    ok(out[0].hp < out[0].max, 'Spiked shield: monsters on you take damage while you have shield'); }
+  { const c1 = { ...G.advNewChar(), aug: { ironwill: { lvl: 1, val: 0.3 } } }; const full = X3.advTakeMul(c1); c1.hp = 10;
+    ok(full === 1 && Math.abs(X3.advTakeMul(c1) - 0.7) < 1e-9, 'Iron will: 30% less damage under 30% health'); }
+  ok(X3.advPrice({ ...G.advNewChar(), aug: { discount: { lvl: 1, val: 0.2 } } }, 'dmg') === 80, 'Bargain: the shop is cheaper');
+  { const bb = mk({ coinheal: { lvl: 1, val: 1 } }); bb.c.hp = 10; bb.tracks[0].coins.length = 0; bb.tracks[0].coins.push({ id: 9e6, s: 2010, lane: bb.p.lane }); for (let k = 0; k < 30; k++) G.blastStep(bb, none, STEP);
+    ok(bb.c.hp >= 11 - 1e-6, 'Coin snack: a coin mends'); }
   // summons: the fairy mends
   const fy = arena({ aug: { fairy: { lvl: 1, val: 2 } }, hp: 50 }); G.advStats(fy); for (let k = 0; k < 120 * 10; k++) G.blastStep(fy, none, STEP);
   ok(fy.c.hp > 50 + X3.blastSp.fairyHeal(2) - 0.1, `Healing fairy: 50 → ${fy.c.hp.toFixed(0)} health in 10 s`);
