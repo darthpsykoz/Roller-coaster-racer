@@ -464,7 +464,8 @@ wrapper that shows that file offline.
   **Bosses** (test 5, the user's design; `BLAST.boss`, `BLAST.bossMoves` (each area's names for its attacks),
   `blastBossStep`, `blastBossOpen`): the zone's Monster Hunt boss model on a loop of 3 tracks (`blastArena`, R 380),
   health `hp` 170 × `zoneHp` (test 8, the user: less health, but its telegraphed attacks hit hard: `dmg` sweep 30, bite 36, volley 15, rain 22), **monsters keep coming** (`harass`, flagged `noXp`: no experience,
-  no coins), beating it gives `coins` 100. **Plains to mountains** (`zi < rangedFrom` 5): it stands in the middle;
+  no coins; test 13, the user: **small** (`harass.hp` 0.5 × health) and **each kill mends `harass.heal` 3% of your max
+  health, or adds `harass.shield` 2 shield when you're full**, `f.mend`, event 'mend'), beating it gives `coins` 100. **Plains to mountains** (`zi < rangedFrom` 5): it stands in the middle;
   **only the dog on the innermost track can hit it** (`b.inner`; the dog shoots an open boss first); every `every`
   2.5-3.3 s (30% sooner under 40% health; a quick follow-up now and then, `combo`) a telegraphed attack (`b.atk`, a
   toast with its name, the HUD counts down): **sweep** over all three tracks (`sweepT` 5 s: test 10, the user: announced
@@ -477,19 +478,21 @@ wrapper that shows that file offline.
   stay on the inner track over `innerFor` 3 s and it bites (`biteT` 0.8 s warning, the inner track's cyan glow turns
   red) unless you've moved out: the trade-off between hitting it and staying safe. **Knocked out in a boss fight on Normal**
   (test 10, the user: the bosses were too hard; `blastBossRespawn`): back up in the arena with full health, and the boss
-  too (the user: else it's too easy), its attacks and monsters cleared, `respawnInv` 3 s unhurtable. Hard: back to the
-  checkpoint; Hard bosses have `hardHp` 1.4× health and attack `hardEvery` 0.75× as far apart. **Sounds** (test 11, the
+  too (the user: else it's too easy), its attacks and monsters cleared, `respawnInv` 3 s unhurtable; **Hard the same**
+  since test 13 (the user's call; was back to the checkpoint). Hard bosses have `hardHp` 1.4× health and attack `hardEvery` 0.75× as far apart. **Sounds** (test 11, the
   user couldn't tell if a hit landed): a big attack sounds when it starts (`windup` roar with alarm beeps for the sweep,
   `snarl` for the bite, a whistle for rain, a growl for volleys), a `whoosh` as the tail swings in, and then either
   `smashed` (the coaster being smashed: every big hit, crashes included) or a miss: `thud` + DODGED! (the sweep, a
   boss volley or rain landing beside you) / `snap` + MISSED YOU! (the bite, event 'bitemiss'). The camera turns over half way
   towards it (`blastW.bossCam`) so you see its attacks coming. **Sky City and space**: ranged bosses circling far out
-  (`far` 1050, never near the tracks), attacking with the same moves plus homing bolts; **fuel cans** (`b.can`, one at
-  a time, `fuel.gap` 3.4 s apart, so ≥ 10 s on the tracks for `fuel.need` 3) charge a **powered jump**: Jump launches a
+  (`far` 1050, never near the tracks), attacking with the same moves plus a volley of 3 homing rockets (`dmg.bolt` 2,
+  was 3.5; test 13: **dodged by a jump or a jump across** as they arrive, HUD 'ROCKETS! JUMP'; only shots at you while
+  you glide always hit); **the fuel tank fills by itself** over `fuel.time` 20 s on the tracks (test 13, the user's
+  call; it was fuel cans to pick up; `b.fuel` = seconds, shown on the stage line) and charges a **powered jump**: Jump launches a
   glide aimed at the boss (`fuel.launch`); only then can it be hit (× `glideMul` 4), it shoots bolts at you, and you
   glide back down onto the tracks (missing them is a crash; the HUD shows air left / TURN BACK NOW). Health ×
   `rangedHp` 0.6 (test 12, doubled: the user killed the space boss in seconds). The test bot (`blastBot`) beats them: it jumps sweeps (or hops out if it's been on the
-  inner track a while), leaves the inner track a second before the bite, hops back in, collects fuel and flies.
+  inner track a while), leaves the inner track a second before the bite, hops back in, jumps rockets, flies once the tank is full.
   **Rides** (`blastRun`; test 5, the user: the far split with a blocked branch was hard to spot and its warning too long,
   so it's gone): **always 2-4 close tracks** (`gap` 60 apart that split and merge, corkscrew twists; jump across with
   ← → / ◀ ▶ taps). Obstacle rows dealt from a bag (`obs.bag`, so every ride has each): striped **walls** (jump across;
@@ -501,7 +504,8 @@ wrapper that shows that file offline.
   after a share of the obstacle rows (`coin.rows` × `obs.area`, so the same coins an area however sparse; `taken`), one
   row on the open branch of a far split, and a few from elites, brutes and the boss (`coin.kill`).
   Monsters as in Blast Ride (walkers, flyers, chargers down a line, spitters (a red ring: jump, switch or brake), brutes,
-  winged elites whose bolts always hit), models from `AREAS` (`blastLook`). **Monsters chase and cling** (test 3, the
+  winged elites whose bolts home in on you: dodged by a jump or a jump across as they arrive (test 13; they always hit
+  before), HUD 'BOLT! JUMP'), models from `AREAS` (`blastLook`). **Monsters chase and cling** (test 3, the
   user: they shouldn't just ride past): walkers and flyers chase at `chase` × your speed; once they reach you they hang
   on (`f.latch`, circling you) and bite `dps` a second (`blastBite`: monster damage through shield and plating, no
   invulnerability) until they're shot, so they pile up if the gun can't keep up; a jump or a jump across shakes them all
@@ -585,13 +589,13 @@ wrapper that shows that file offline.
   useful card; LOG=1 shows each area's build and its damage a second against a crowd of dummies, `dps`): runs end around
   level 42; Normal at skill 0.85 with sensible picks finishes almost every run with a few tries; random picks finish
   about half, bad picks get stuck in the cave or the volcano; Hard (test 7, the user: only very good and a bit lucky
-  builds) at 0.92 with sensible picks finishes about half (test 12: 5 of 9), stuck where the build ran out. The maze is simulated
+  builds) at 0.92 with sensible picks finishes about half or more (test 13: 6 of 9), stuck in rides and stages, not bosses. The maze is simulated
   roughly (the swarm for ~5 s a loop, a crash now and then).
   `node tools/test-adventure.js` must pass (every ride only close tracks (2-4), ~90 s, walls/blocks/bars/rockfalls in
   each, never underground, walls and bars with a free track beside; an area = maze, glide, hunt, boss; the dodges:
   wall/jump across, block/jump, bar/lean away (not into it, not a jump), rockfall/brake; the bosses: in the middle, hit
   only from the inner track, the bite after 3 s (not if you move out), the sweep unless jumped, monsters with no
-  experience, 100 coins, a ranged boss far out, 3 fuel cans ≥ 10 s, the powered glide, the bot beats the T-rex and the
+  experience, 100 coins, a ranged boss far out, the tank filling in 20 s, the powered glide, bolts dodged by a jump, the small monsters mending you, knocked out = back up in the arena (Normal and Hard), the bot beats the T-rex and the
   mothership; crash 50 → 30 with Bumpers; shield only vs monsters,
   max 10; regen ≤ 2/s; no vampire; 10 slots, level cap 3, Mastery to 6; every augment tagged, 3 cards of 3 tags, at most 2 a tag, weapons/summons not on the first cards, the reroll (once, not with 10 fixed); each weapon type, two stacking, the Flamethrower's burn spreading, the Sword's slashes; Frenzy, Rage, Brutal crits, Overshield; the fairy mends; jump augments on a jump across; Pounce; Brake guard; old saves converted; upgrades cost 100, 200, 300; 200-330 coins on
   an area's rides; full health after a segment; double jump, Stomp wave, Brake

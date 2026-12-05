@@ -185,25 +185,34 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
     for (let k = 0; k < 120 * (BLAST.boss.sweepT + 2); k++) { const a = bb.atk; G.blastStep(bb, { ...none, jump: jump && a && a.kind === 'sweep' && a.T - a.t < 0.2 }, STEP); } return bb.events.filter(e => e.type === 'hurt' && e.why === 'sweep').length; };
   ok(sweep(false) === 1 && sweep(true) === 0, 'a sweep over the tracks hits unless you jump as it lands');
   ok(BLAST.boss.sweepT >= 5, `the sweep is announced ${BLAST.boss.sweepT} s ahead`);
-  // knocked out in a boss fight: Normal gets back up in the arena (the boss keeps its wounds); Hard is out
+  // knocked out in a boss fight: back up in the arena, and so is the boss (Normal and Hard, test 13)
   const ko = hard => { const ch = G.advNewChar(); ch.level = 12; ch.hp = G.advMaxHp(ch); const bb = G.newBlast(321, 0, ch, { seg: 3, kind: 'boss', hard }); quiet(bb); bb.p.s = bb.tracks[0].L - 1; G.blastStep(bb, none, STEP); for (let k = 0; k < 900 && bb.p.fly; k++) G.blastStep(bb, none, STEP);
     bb.boss.hp *= 0.5; const hp0 = bb.boss.hp; bb.c.hp = 1; bb.p.inv = 0; X.blastHurt(bb, 50, 'bite'); return { dead: bb.dead, full: bb.c.hp === G.advMaxHp(bb.c), boss: bb.boss && bb.boss.hp === bb.boss.max && hp0 < bb.boss.max }; };
   const kn = ko(false), kh = ko(true);
-  ok(!kn.dead && kn.full && kn.boss && kh.dead, 'knocked out by a boss: Normal gets back up in the arena with full health, the boss too; Hard is out');
+  ok(!kn.dead && kn.full && kn.boss && !kh.dead && kh.full && kh.boss, 'knocked out by a boss: back up in the arena with full health, the boss too (Normal and Hard)');
+  // bolts at you on the tracks (a ranged boss's rockets, elites) miss if you jump them
+  const bolt = jump => { const bb = seg(0, 0, {}); quiet(bb); bb.tracks[0].obs.length = 0; bb.p.s = 2000; const me = X.blastPt(bb.tracks[0], 2000, 0);
+    bb.bolts.push({ id: 1, x: me.x + 300, y: me.y, z: 100, t: 0, T: 0.5, dmg: 20, why: 'boss', dodge: true }); const hp0 = bb.c.hp;
+    for (let k = 0; k < 90; k++) G.blastStep(bb, { ...none, jump: jump && k === 30 }, STEP); return bb.c.hp < hp0; };
+  ok(bolt(false) && !bolt(true), 'a bolt at you on the tracks hits unless you jump it');
   // its monsters give no experience; beating it gives 100 coins
   b = boss(0); const xp0 = b.c.xp, lv0 = b.level; b.c.hp = 1e6; for (let k = 0; k < 120 * 8; k++) { b.p.gunT = 1e9; G.blastStep(b, none, STEP); }
   const harass = b.foes.filter(f => f.noXp); for (const f of harass) X.blastKill(b, f);
   ok(harass.length > 0 && b.c.xp === xp0 && b.level === lv0, `monsters keep coming (${harass.length} in 8 s) and give no experience`);
   const c0 = b.c.coins; X.blastKill(b, b.boss); ok(b.won && b.c.coins - c0 === B.coins, `beating the boss clears the segment and gives ${B.coins} coins`);
-  // a ranged boss (Sky City, space): far out; fuel cans; the powered jump; only hit while gliding
+  // a ranged boss (Sky City, space): far out; the tank fills by itself; the powered jump; only hit while gliding
   b = boss(5, 30); const T = b.tracks[1];
   ok(b.boss.ranged && Math.hypot(b.boss.x - T.cx, b.boss.y - T.cy) > T.R + 400, 'Sky City: a ranged boss far out of reach of the tracks');
-  let first = null, n = 0; b.boss.next = 1e9; b.c.hp = 1e6;
-  for (let k = 0; k < 120 * 40 && b.fuel < B.fuel.need; k++) { if (b.can) { b.p.lane = b.can.lane; } G.blastStep(b, none, STEP); if (b.fuel && first === null) first = b.time; }
-  ok(b.fuel === B.fuel.need && b.time - first >= (B.fuel.need - 1) * B.fuel.gap - 0.1, `${B.fuel.need} fuel cans, one at a time (${(b.time - first).toFixed(1)} s from the first to the last)`);
+  b.boss.next = 1e9; b.c.hp = 1e6; const t0 = b.time; let early = false;
+  for (let k = 0; k < 120 * 40 && b.fuel < B.fuel.time; k++) { const j = k % 240 === 0 && b.time - t0 < B.fuel.time - 1; G.blastStep(b, { ...none, jump: j }, STEP); if (b.p.glide) early = true; }
+  ok(!early && b.fuel === B.fuel.time && Math.abs(b.time - t0 - B.fuel.time) < 0.2, `the tank fills by itself in ${(b.time - t0).toFixed(1)} s on the tracks (no flying before)`);
   ok(!X2.blastBossOpen(b), 'on the tracks your gun can\'t reach it');
   G.blastStep(b, { ...none, jump: true }, STEP);
   ok(!!b.p.glide && b.fuel === 0 && X2.blastBossOpen(b), 'with a full tank, Jump launches a powered glide (and now it can be hit)');
+  // a boss's small monsters mend you when killed (or add shield when you're full)
+  { const bb = boss(0, 10); bb.boss.next = 1e9; bb.boss.harassT = 0; G.blastStep(bb, none, STEP); const m = bb.foes.find(f => f.mend); const mx = G.advMaxHp(bb.c); bb.c.hp = mx / 2; X.blastKill(bb, m);
+    const sm = bb.foes.find(f => f.mend) || (bb.boss.harassT = 0, G.blastStep(bb, none, STEP), bb.foes.find(f => f.mend)); const h1 = bb.c.hp; bb.c.hp = mx; bb.c.shield = 0; if (sm) X.blastKill(bb, sm);
+    ok(m && m.max < BLAST.foes.walker.hp * 5 && h1 > mx / 2 && (!sm || bb.c.shield > 0), `a boss's small monsters mend you when killed (${Math.round(mx / 2)} → ${Math.round(h1)}), or add shield when you're full`); }
   // the test bot beats the first boss and a ranged one
   const fight = zi => { const ch = G.advNewChar(); ch.level = 10 + 5 * zi; ch.items.dmg = Math.min(8, zi + 1); ch.items.hp = Math.min(8, zi); ch.aug = { rate: { lvl: 2, val: 0.25 + 0.03 * zi }, dmg: { lvl: 2, val: 0.3 + 0.04 * zi } }; ch.aug.staff = { lvl: 2, val: 2 + zi }; ch.aug.drone = { lvl: 2, val: 2 + zi }; ch.hp = G.advMaxHp(ch);   // (built like a run's character by then)
     const bb = G.newBlast(77 + zi, zi, ch, { seg: 3, kind: 'boss' }); bb.botRng = G.mulberry32(5); bb.p.s = bb.tracks[0].L - 400;
