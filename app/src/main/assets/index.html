@@ -3574,11 +3574,12 @@ const BLAST = {
     brute:   { hp: 26,  v: 45,  dmg: 12, xp: 6, r: 22, w: 0.4 },
     elite:   { hp: 8,   v: 170, dmg: 4,  xp: 8, r: 16, every: 3, boltT: 0.7, ring: [170, 280], h: [55, 120] },
   },
-  zoneHp: [1, 1.6, 2.4, 3.4, 4.7, 6.3, 8.2],               // monster health by area (your build grows over the whole run)
+  zoneHp: [1, 1.8, 3, 4.3, 5.8, 8.2, 11],                  // monster health by area: it follows a decent build's damage (tools/adventure-sim.js LOG=1 shows dps)
   zoneDmg: [0.9, 1.05, 1.25, 1.5, 1.8, 2.15, 2.6],        // and their damage
   zoneMore: [1, 1.1, 1.2, 1.32, 1.45, 1.6, 1.8],         // and more of them, and elites more often
   segHp: 0.08,                                             // and × (1 + segHp × segment) through an area
-  spawn: { rate: [1.05, 1.35, 1.65], grow: 0.012, max: 60, from: { charger: [8, 0, 0], spitter: [20, 5, 0], brute: [99, 30, 15] } },
+  spawn: { rate: [1.05, 1.35, 1.65], area: [0.7, 0.88, 1, 1, 1, 1, 1], grow: 0.012,   // (area: fewer while the character is new)
+             max: 60, from: { charger: [8, 0, 0], spitter: [20, 5, 0], brute: [99, 30, 15] } },
   elite: { first: [25, 15, 10], every: [30, 22, 16] },       // elites in rides: the first after this many seconds, then every
   obs: { gap: [1.3, 2.1], bag: ['wall', 'wall', 'wall', 'block', 'block', 'beam', 'beam', 'drop'], area: [1.8, 1.45, 1.2, 1.05, 0.92, 0.82, 0.74] },   // rows of obstacles this many seconds apart (× area: sparser early), dealt from a bag: walls (jump across), blocks (jump), bars (lean away), a rockfall (brake)
   drop: { fall: 1.8, win: 0.35, half: 13 },                // falling things: start falling when you're 1.8 s away (brake to arrive after)
@@ -3610,7 +3611,7 @@ const BLAST = {
   },
   glide: { pads: 3, launch: 280, v: 300, sink: 42, dive: 220, turn: 2.3, fallT: 1 },   // missing the tracks: a crash (50)
   fly: { v: 330, arc: 140 },                                // the glide into the special stage
-  hard: { hp: 1.45, dmg: 1.35, more: 1.3, gap: 0.85, xp: 0.85, coins: 0.85 },
+  hard: { hp: 1.9, dmg: 1.45, more: 1.3, gap: 0.85, xp: 0.85, coins: 0.85 },
   // the shop (after every segment): an item's first upgrade costs 100, its second 200, and so on
   shop: {
     dmg:    { icon: '🔫', name: 'Gun',     step: 0.25, max: 8, text: s => `Base damage +${Math.round(s * 100)}%` },
@@ -3650,7 +3651,7 @@ const blastMultiText = Y => { const n = Math.floor(Y + 1e-9), f = Y - n;   // Tw
   return (n ? `Shoot ${n} more target${n > 1 ? 's' : ''} at full damage` : '') + (f > 0.005 ? `${n ? ', and one more' : 'Shoot one more target'} at ${Math.round(f * 100)}% damage` : '') || 'No extra targets'; };
 // the user's design (test 6): two build-defining picks, one of each per run, each taking a slot; picking it again makes
 // it stronger (silver +1, gold +2, diamond +3 = its strength l). A weapon type replaces the dog's basic gun:
-const BLAST_WEAPON = {
+const BLAST_WEAPON = {                                     // (each also multiplies the gun's damage by 1 + wpDmg × its strength)
   shotgun: { name: 'Shotgun', icon: '💥', text: l => `Each volley also fires ${blastSp.pellets(l)} pellets at ${Math.round(blastSp.pelletDmg * 100)}% damage; range −${Math.round((1 - blastSp.shotgunRange) * 100)}%` },
   bazooka: { name: 'Bazooka', icon: '🚀', text: l => `Shots explode ${blastSp.boomR(l)} wide (${Math.round(blastSp.boomDmg(l) * 100)}% damage round the target); fires ${Math.round((blastSp.bazookaSlow - 1) * 100)}% slower` },
   sword:   { name: 'Sword',   icon: '🗡', text: l => `Slashes ${blastSp.slashes(l).toFixed(1)} times a second at up to ${blastSp.swordHits} monsters within ${blastSp.swordR} (no shooting)` },
@@ -3662,12 +3663,13 @@ const BLAST_SUMMON = {
   drone:    { name: 'Attack drone',    icon: '🛸', text: l => `A drone flies with you and shoots too (${(1 / blastSp.droneEvery(l)).toFixed(1)} shots a second)` },
   fairy:    { name: 'Healing fairy',   icon: '🧚', text: l => `A fairy mends ${blastSp.fairyHeal(l)} health every ${blastSp.fairyCd(l)} s` },
   guardian: { name: 'Guardian bubble', icon: '🫧', text: l => `When something would hurt you, a bubble makes you unhurtable for ${(2 + 0.6 * l).toFixed(1)} s (every ${blastSp.shieldCd(l)} s)` },
+  banner:   { name: 'War banner',      icon: '🚩', text: l => `A banner flies over you: everything you hit (gun, shocks, summons) does ${Math.round(blastSp.banner(l) * 100)}% more damage` },
   storm:    { name: 'Storm cloud',     icon: '⚡', text: l => `Every ${blastSp.novaCd(l)} s a shock wave hits everything within ${blastSp.novaR(l)} (${blastSp.novaDmg(l)} damage)` },
 };
 const blastSp = {
   shieldCd: l => Math.max(8, 24 - 3 * l), droneEvery: l => 0.9 / (1 + 0.3 * (l - 1)), novaCd: l => Math.max(3, 8 - l),
-  novaR: l => 120 + 20 * l, novaDmg: l => 2 + 1.5 * l, blades: l => Math.min(6, 1 + l), bladeDmg: l => 1 + 0.4 * l,
-  fairyHeal: l => 6 + 3 * l, fairyCd: l => Math.max(4, 7 - 0.5 * l),
+  novaR: l => 120 + 20 * l, novaDmg: l => 2 + 1.5 * l, blades: l => Math.min(6, 1 + Math.floor(l)), bladeDmg: l => 1 + 0.4 * l,
+  fairyHeal: l => 6 + 3 * l, fairyCd: l => Math.max(4, 7 - 0.5 * l), banner: l => 0.15 + 0.1 * l, wpDmg: 0.08,
   pellets: l => 1 + Math.floor(0.75 * l), pelletDmg: 0.45, shotgunRange: 0.8, boomR: l => 50 + 10 * l, boomDmg: l => 0.45 + 0.07 * l, bazookaSlow: 1.3,
   slashes: l => 2 + 0.5 * l, swordR: 190, swordHits: 2, zap: l => 1 + 0.08 * l, jumps: l => 1 + Math.floor(0.75 * l), fall: 0.75,
 };
@@ -3834,6 +3836,11 @@ function advNorm(c) {
 }
 const advCopy = o => JSON.parse(JSON.stringify(o));
 const advPower = items => 1 + (items.power || 0) * BLAST.shop.power.step;
+// damage multiplies up (the user's design): the shop's Gun × damage augments × the War banner, and the weapon type's own
+// multiplier; Power makes augments, the weapon type and the summon stronger. Strength of a weapon type / summon:
+const advStr = (c, key) => c[key] ? c[key].lvl * advPower(c.items) : 0;
+const advDmgMul = c => (1 + (c.items.dmg || 0) * BLAST.shop.dmg.step) * (1 + advUp(c, 'dmg')) * (c.summon && c.summon.id === 'banner' ? 1 + blastSp.banner(advStr(c, 'summon')) : 1);
+const advWpMul = c => c.weapon ? 1 + blastSp.wpDmg * advStr(c, 'weapon') : 1;
 // an augment's strength: its picked values × your Power items, up to its top
 const advUp = (c, id) => { const a = c.aug[id]; if (!a) return 0; const v = a.val * advPower(c.items); return BLAST_UP[id].top ? Math.min(BLAST_UP[id].top, v) : v; };
 const advMaxHp = c => BLAST.hp + (c.level - 1) * BLAST.lvl.hp + (c.items.hp || 0) * BLAST.shop.hp.step + advUp(c, 'maxhp');
@@ -3859,6 +3866,7 @@ function advStats(b) {
   const p = b.p, c = b.c;
   for (const id of Object.keys(BLAST_UP)) p.up[id] = advUp(c, id);
   p.gunMul = 1 + c.items.dmg * BLAST.shop.dmg.step;
+  p.dmgAll = advDmgMul(c); p.wMul = advWpMul(c); p.wS = advStr(c, 'weapon'); p.sS = advStr(c, 'summon');
   p.jumpH = BLAST.jumpH * (1 + p.up.jump); p.jumpT = BLAST.jumpT * (1 + p.up.jump * 0.5);
 }
 // one segment: seed, area, the character coming in, { seg, kind, hard }
@@ -3910,19 +3918,19 @@ function swarmStep(sw, me, c, dt) {
     if (d < f.r + 14) {
       sw.foes.splice(sw.foes.indexOf(f), 1); sw.events.push({ type: 'pop', pos: { x: f.x, y: f.y, z: f.z } });
       if (sw.inv > 0) continue;
-      if (c.summon && c.summon.id === 'guardian' && !(sw.gT > sw.t)) { sw.inv = 2 + 0.6 * c.summon.lvl; sw.gT = sw.t + blastSp.shieldCd(c.summon.lvl); sw.events.push({ type: 'shield' }); continue; }   // (the guardian bubble)
+      if (c.summon && c.summon.id === 'guardian' && !(sw.gT > sw.t)) { sw.inv = 2 + 0.6 * advStr(c, 'summon'); sw.gT = sw.t + blastSp.shieldCd(advStr(c, 'summon')); sw.events.push({ type: 'shield' }); continue; }   // (the guardian bubble)
       let h = dmg * (1 - up('armor')); const sh = Math.min(c.shield, h); c.shield -= sh; h -= sh;
       c.hp -= h; sw.inv = 0.5; sw.events.push({ type: 'hurt', d: h, sh });
     }
   }
   sw.gunT -= dt;
   if (sw.gunT <= 0) {                                       // the dog: the nearest in range (and more with Twin guns)
-    const w = c.weapon, wl = w ? w.lvl : 0, wid = w ? w.id : 'basic';   // (the same weapon types as on the rides)
+    const w = c.weapon, wl = advStr(c, 'weapon'), wid = w ? w.id : 'basic';   // (the same weapon types as on the rides)
     const range = (wid === 'sword' ? blastSp.swordR : S.range * (wid === 'shotgun' ? blastSp.shotgunRange : 1)) * (1 + up('range'));
     const list = sw.foes.map(f => [Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z), f]).filter(([d]) => d < range).sort((a, b) => a[0] - b[0]);
     if (list.length) {
       const Y = up('multi'), full = 1 + Math.floor(Y + 1e-9), mults = Array(full).fill(1); if (Y + 1 - full > 0.005) mults.push(Y + 1 - full);
-      const base = BLAST.gun.dmg * (1 + c.items.dmg * BLAST.shop.dmg.step) * (1 + up('dmg')), tg = list.slice(0, wid === 'sword' ? Math.max(blastSp.swordHits, mults.length) : mults.length).map(([, f]) => f);
+      const base = BLAST.gun.dmg * advDmgMul(c) * advWpMul(c), tg = list.slice(0, wid === 'sword' ? Math.max(blastSp.swordHits, mults.length) : mults.length).map(([, f]) => f);
       tg.forEach((f, i) => { const crit = rng() < up('crit'), d = base * (mults[i] ?? 1) * (crit ? 2 : 1);
         if (wid === 'sword') { f.hp -= d; return; }
         sw.shots.push({ x: me.x, y: me.y, z: me.z + 10, to: f.id, d: d * (wid === 'staff' ? blastSp.zap(wl) : 1), t: 0, boom: wid === 'bazooka' ? blastSp.boomR(wl) : 0, boomK: blastSp.boomDmg(wl), chain: wid === 'staff' ? blastSp.jumps(wl) : 0 }); });
@@ -3937,11 +3945,11 @@ function swarmStep(sw, me, c, dt) {
     sw.smT = (sw.smT ?? 0) - dt;
     const near = R => sw.foes.filter(f => Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z) < R);
     const hurt = (f, d) => { f.hp -= d; if (f.hp <= 0 && sw.foes.includes(f)) { sw.foes.splice(sw.foes.indexOf(f), 1); sw.events.push({ type: 'kill', pos: { x: f.x, y: f.y, z: f.z } }); } };
-    const mul = (1 + c.items.dmg * BLAST.shop.dmg.step) * (1 + up('dmg'));
-    if (sm.id === 'drone' && sw.smT <= 0) { const f = near(S.range)[0]; sw.smT = f ? blastSp.droneEvery(sm.lvl) : 0.1; if (f) hurt(f, 0.8 * BLAST.gun.dmg * mul); }
-    else if (sm.id === 'orbit' && sw.smT <= 0) { sw.smT = 0.4; for (const f of near(75).slice(0, blastSp.blades(sm.lvl))) hurt(f, blastSp.bladeDmg(sm.lvl) * mul); }
-    else if (sm.id === 'storm' && sw.smT <= 0) { const hit = near(blastSp.novaR(sm.lvl)); sw.smT = hit.length ? blastSp.novaCd(sm.lvl) : 0.2; for (const f of hit) hurt(f, blastSp.novaDmg(sm.lvl) * mul); if (hit.length) sw.events.push({ type: 'nova', r: blastSp.novaR(sm.lvl) }); }
-    else if (sm.id === 'fairy' && sw.smT <= 0) { sw.smT = blastSp.fairyCd(sm.lvl); c.hp = Math.min(advMaxHp(c), c.hp + blastSp.fairyHeal(sm.lvl)); }
+    const mul = advDmgMul(c) * (rng() < up('crit') ? 2 : 1), sl = advStr(c, 'summon');
+    if (sm.id === 'drone' && sw.smT <= 0) { const f = near(S.range)[0]; sw.smT = f ? blastSp.droneEvery(sl) : 0.1; if (f) hurt(f, 0.8 * BLAST.gun.dmg * mul); }
+    else if (sm.id === 'orbit' && sw.smT <= 0) { sw.smT = 0.4; for (const f of near(75).slice(0, blastSp.blades(sl))) hurt(f, blastSp.bladeDmg(sl) * mul); }
+    else if (sm.id === 'storm' && sw.smT <= 0) { const hit = near(blastSp.novaR(sl)); sw.smT = hit.length ? blastSp.novaCd(sl) : 0.2; for (const f of hit) hurt(f, blastSp.novaDmg(sl) * mul); if (hit.length) sw.events.push({ type: 'nova', r: blastSp.novaR(sl) }); }
+    else if (sm.id === 'fairy' && sw.smT <= 0) { sw.smT = blastSp.fairyCd(sl); c.hp = Math.min(advMaxHp(c), c.hp + blastSp.fairyHeal(sl)); }
   }
   for (let i = sw.shots.length - 1; i >= 0; i--) {
     const s = sw.shots[i], f = sw.foes.find(o => o.id === s.to); s.t += dt;
@@ -4017,7 +4025,7 @@ function blastPick(b, i) {
 }
 // what a card would make it: the augment's total after picking it (with your Power), or the weapon's / summon's strength
 function blastCardAfter(c, k) {
-  if (k.id.includes(':')) { const [pre, id] = k.id.split(':'), had = c[pre === 'wp' ? 'weapon' : 'summon']; return (had && had.id === id ? had.lvl : 0) + k.tier + 1; }
+  if (k.id.includes(':')) { const [pre, id] = k.id.split(':'), had = c[pre === 'wp' ? 'weapon' : 'summon']; return ((had && had.id === id ? had.lvl : 0) + k.tier + 1) * advPower(c.items); }
   const U = BLAST_UP[k.id], v = ((c.aug[k.id] ? c.aug[k.id].val : 0) + U.vals[k.tier]) * advPower(c.items);
   return U.top ? Math.min(U.top, v) : v;
 }
@@ -4027,7 +4035,7 @@ function blastHurt(b, dmg, why, env) {
   const p = b.p, c = b.c;
   if (p.inv > 0 || b.dead || b.won) return false;
   if (c.summon && c.summon.id === 'guardian' && p.spT <= 0) {          // the bubble takes it
-    p.inv = 2 + 0.6 * c.summon.lvl; p.spT = blastSp.shieldCd(c.summon.lvl); b.events.push({ type: 'shield', t: p.inv }); return false;
+    p.inv = 2 + 0.6 * p.sS; p.spT = blastSp.shieldCd(p.sS); b.events.push({ type: 'shield', t: p.inv }); return false;
   }
   let d, sh = 0;
   if (env) d = Math.max(BLAST.envMin, BLAST.env - p.up.bumper);
@@ -4101,7 +4109,7 @@ function blastDamage(b, f, d, crit) {
 }
 // a shock round you (Stomp wave, Brake blast, nova): damage everything within R
 function blastShock(b, at, R, dmg, type) {
-  for (const f of b.foes.slice()) if (blastDist(blastFoePos(b, f), at) < R + f.r) blastDamage(b, f, dmg * b.p.gunMul, false);
+  for (const f of b.foes.slice()) if (blastDist(blastFoePos(b, f), at) < R + f.r) blastDamage(b, f, dmg * b.p.dmgAll, false);
   b.events.push({ type, r: R });
 }
 // a shot reaches its target: damage, a blast round it (the Bazooka) and the lightning jumping on (the Staff)
@@ -4133,7 +4141,7 @@ function blastGunEvery(b) {
 // fire at the nearest monsters in range; an elite in range comes first (it's the one hurting you); a boss every other volley
 // Y: extra targets (Twin guns: floor(Y) more at full damage and one more at what's left); the weapon type changes how
 function blastFire(b, from, Y, dmgMul, own = true) {
-  const p = b.p, w = own ? b.c.weapon : null, wl = w ? w.lvl : 0, cand = [];
+  const p = b.p, w = own ? b.c.weapon : null, wl = w ? p.wS : 0, cand = [];
   const range = (w && w.id === 'sword' ? blastSp.swordR : BLAST.gun.range * (w && w.id === 'shotgun' ? blastSp.shotgunRange : 1)) * (1 + p.up.range);
   for (const f of b.foes) { if (f.kind === 'boss' && !blastBossOpen(b)) continue; const d = blastDist(blastFoePos(b, f), from); if (d < range + (f.kind === 'boss' ? f.r : 0) || (f.kind === 'boss' && !f.ranged)) cand.push([d, f]); }   // (an arena boss open to you is always in reach, even of the sword)
   // elites first (their bolts always hit), then whatever is on you or close by with the least health, then the nearest
@@ -4146,7 +4154,7 @@ function blastFire(b, from, Y, dmgMul, own = true) {
   for (let i = 0; i < full; i++) mults.push(1);
   if (rest > 0.005) mults.push(rest);
   const air = blastHeight(p) > 8 || p.glide ? 1 + p.up.airdmg : 1;
-  const base = (f, m) => BLAST.gun.dmg * p.gunMul * (1 + p.up.dmg) * dmgMul * m * air * (f.kind === 'boss' && f.ranged && p.glide ? BLAST.boss.glideMul : 1);
+  const base = (f, m) => BLAST.gun.dmg * p.dmgAll * (w ? p.wMul : 1) * dmgMul * m * air * (f.kind === 'boss' && f.ranged && p.glide ? BLAST.boss.glideMul : 1);
   const targets = cand.slice(0, (w && w.id === 'sword' ? Math.max(blastSp.swordHits, mults.length) : mults.length)).map(([, f]) => f);
   targets.forEach((f, i) => {
     const m = mults[i] ?? 1, crit = b.rng() < p.up.crit, d = base(f, m) * (crit ? 2 : 1);
@@ -4444,7 +4452,7 @@ function blastStep(b, inp, dt) {
   // more monsters come on rides; chargers come round in arenas
   const run = b.plan[b.stage] === 'run', rn = blastRunNo(b), S = BLAST.spawn;
   if (run && !up) {
-    b.spawnAcc += (S.rate[rn] + S.grow * b.stageT) * blastMore(b) * dt;
+    b.spawnAcc += (S.rate[rn] + S.grow * b.stageT) * S.area[b.zi] * blastMore(b) * dt;
     while (b.spawnAcc >= 1) {
       b.spawnAcc -= 1;
       if (b.foes.length >= S.max) continue;
@@ -4570,7 +4578,7 @@ function blastStep(b, inp, dt) {
       for (let i = 0; i < n; i++) {
         const sp2 = (i - (n - 1) / 2) * 0.05, ca = Math.cos(sp2), sa = Math.sin(sp2), a = inp.aim;
         const dx = a.x * ca - a.y * sa, dy = a.x * sa + a.y * ca, crit = rng() < p.up.crit;
-        b.shots.push({ x: me.x, y: me.y, z: me.z + 10, dx, dy, dz: a.z, straight: true, d: BLAST.gun.dmg * p.gunMul * (1 + p.up.dmg) * (crit ? 2 : 1), crit, t: 0, life: H.life });
+        b.shots.push({ x: me.x, y: me.y, z: me.z + 10, dx, dy, dz: a.z, straight: true, d: BLAST.gun.dmg * p.dmgAll * (crit ? 2 : 1), crit, t: 0, life: H.life });
       }
       b.events.push({ type: 'shoot' });
     }
@@ -4578,21 +4586,21 @@ function blastStep(b, inp, dt) {
   if (p.pounce && !gunOff && !huntNow) { blastFire(b, { x: me.x, y: me.y, z: me.z + 10 }, p.up.multi, p.up.pounce); b.events.push({ type: 'pounce' }); }   // (Pounce: a free volley as you jump)
   p.pounce = false;
   const sp = c.summon;
-  if (sp && sp.id === 'drone' && !gunOff) { p.droneT -= dt; if (p.droneT <= 0) { const dp = { x: me.x - fwd.ty * 35, y: me.y + fwd.tx * 35, z: me.z + 45 }; p.droneT = blastFire(b, dp, 0, 0.8, false) ? blastSp.droneEvery(sp.lvl) : 0.05; } }
-  if (sp && sp.id === 'fairy') { p.fairyT = (p.fairyT ?? blastSp.fairyCd(sp.lvl)) - dt; if (p.fairyT <= 0) { p.fairyT = blastSp.fairyCd(sp.lvl); const before = c.hp; c.hp = Math.min(blastMaxHp(b), c.hp + blastSp.fairyHeal(sp.lvl)); if (c.hp > before) b.events.push({ type: 'fairy', n: c.hp - before }); } }
+  if (sp && sp.id === 'drone' && !gunOff) { p.droneT -= dt; if (p.droneT <= 0) { const dp = { x: me.x - fwd.ty * 35, y: me.y + fwd.tx * 35, z: me.z + 45 }; p.droneT = blastFire(b, dp, 0, 0.8, false) ? blastSp.droneEvery(p.sS) : 0.05; } }
+  if (sp && sp.id === 'fairy') { p.fairyT = (p.fairyT ?? blastSp.fairyCd(p.sS)) - dt; if (p.fairyT <= 0) { p.fairyT = blastSp.fairyCd(p.sS); const before = c.hp; c.hp = Math.min(blastMaxHp(b), c.hp + blastSp.fairyHeal(p.sS)); if (c.hp > before) b.events.push({ type: 'fairy', n: c.hp - before }); } }
   if (sp && sp.id === 'storm') {
     p.novaT -= dt;
     if (p.novaT <= 0) {
-      const R = blastSp.novaR(sp.lvl), hit = b.foes.filter(f => blastDist(blastFoePos(b, f), me) < R + f.r);
-      if (hit.length) { p.novaT = blastSp.novaCd(sp.lvl); b.events.push({ type: 'nova', r: R }); for (const f of hit) blastDamage(b, f, blastSp.novaDmg(sp.lvl) * p.gunMul * (1 + p.up.dmg), false); }
+      const R = blastSp.novaR(p.sS), hit = b.foes.filter(f => blastDist(blastFoePos(b, f), me) < R + f.r);
+      if (hit.length) { p.novaT = blastSp.novaCd(p.sS); b.events.push({ type: 'nova', r: R }); for (const f of hit) { const cr = rng() < p.up.crit; blastDamage(b, f, blastSp.novaDmg(p.sS) * p.dmgAll * (cr ? 2 : 1), cr); } }
       else p.novaT = 0.2;
     }
   }
   if (sp && sp.id === 'orbit') {
-    const n = blastSp.blades(sp.lvl);
+    const n = blastSp.blades(p.sS);
     for (let k = 0; k < n; k++) {
       const a = b.time * 3.2 + k * 6.283 / n, bp = { x: me.x + Math.cos(a) * 55, y: me.y + Math.sin(a) * 55, z: me.z + 8 };
-      for (const f of b.foes.slice()) { const q = blastFoePos(b, f); if (f.kind !== 'boss' && Math.hypot(q.x - bp.x, q.y - bp.y) < f.r + 12 && Math.abs(q.z - bp.z) < 80 && !(b.time < (p.bladeHit[f.id] || 0))) { p.bladeHit[f.id] = b.time + 0.4; blastDamage(b, f, blastSp.bladeDmg(sp.lvl) * p.gunMul * (1 + p.up.dmg), false); } }
+      for (const f of b.foes.slice()) { const q = blastFoePos(b, f); if (f.kind !== 'boss' && Math.hypot(q.x - bp.x, q.y - bp.y) < f.r + 12 && Math.abs(q.z - bp.z) < 80 && !(b.time < (p.bladeHit[f.id] || 0))) { p.bladeHit[f.id] = b.time + 0.4; const cr = rng() < p.up.crit; blastDamage(b, f, blastSp.bladeDmg(p.sS) * p.dmgAll * (cr ? 2 : 1), cr); } }
     }
   }
   for (let i = b.shots.length - 1; i >= 0; i--) {
@@ -8013,7 +8021,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_13', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_14', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
@@ -9837,7 +9845,7 @@ function drawRaceHud() {
 }
 
 /* ----- Blast Ride (browser): the runs and arenas, monsters, shots, level-up cards and HUD ----- */
-const BLAST_VERSION = 'Adventure test 6 (weapon types and summons; Twin guns in fractions; jump and brake augments)';
+const BLAST_VERSION = 'Adventure test 7 (damage multiplies up; War banner; tougher monsters: builds matter)';
 const BLAST_TIER = [['Silver', '#c7ced8', '#20263a'], ['Gold', '#ffcf3f', '#2a1f00'], ['Diamond', '#7fe6ff', '#062a38']];
 const BLAST_STAGE_NAME = { run: 'Ride', arena: 'Elite arena', boss: 'Boss', hunt: 'Hunt', glide: 'Glide\'n\'dive arena', maze: 'Maze' };
 // the hunt: you look round (drag, or hold ← →) and the gun fires through the crosshair in the middle of the screen
@@ -10597,10 +10605,14 @@ function syncBlastScene() {
   }
   if (!W.fairy) { W.fairy = new THREE.Mesh(new THREE.SphereGeometry(5, 12, 10), new THREE.MeshBasicMaterial({ color: 0xff9ee8, toneMapped: false })); W.g.add(W.fairy); }
   W.fairy.visible = !!(sp && sp.id === 'fairy');
+  if (!W.banner) { W.banner = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 40, 6), new THREE.MeshStandardMaterial({ color: 0x8a6a3a }));
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(18, 11), new THREE.MeshBasicMaterial({ color: 0xff3b30, side: THREE.DoubleSide, toneMapped: false })); flag.position.set(9, 14, 0); pole.position.y = 0; W.banner.add(pole, flag); W.banner.flag = flag; W.g.add(W.banner); }
+  W.banner.visible = !!(sp && sp.id === 'banner');
+  if (W.banner.visible) { W.banner.position.copy(ps.pos).addScaledVector(ps.up, 30).addScaledVector(ps.f, -14); W.banner.rotation.y = Math.atan2(ps.f.x, ps.f.z); /* (the flag faces back at the camera) */ W.banner.flag.rotation.y = 0.25 * Math.sin(t * 6); }
   if (W.fairy.visible) { W.fairy.position.copy(ps.pos).add(new THREE.Vector3(Math.cos(t * 2.2) * 30, 38 + Math.sin(t * 5) * 5, Math.sin(t * 2.2) * 30)); W.fairy.scale.setScalar(1 + 0.25 * Math.sin(t * 12)); }
   W.drone.visible = !!(sp && sp.id === 'drone');
   if (W.drone.visible) { W.drone.position.copy(ps.pos).addScaledVector(ps.right, 35).add(new THREE.Vector3(0, 45 + Math.sin(t * 3) * 4, 0)); W.drone.scale.setScalar(1.5); W.drone.lookAt(cam.look); }
-  const nb = sp && sp.id === 'orbit' ? blastSp.blades(sp.lvl) : 0;
+  const nb = sp && sp.id === 'orbit' ? blastSp.blades(advStr(b.c, 'summon')) : 0;
   W.blades.forEach((m, k) => {
     m.visible = k < nb;
     if (m.visible) { const a = b.time * 3.2 + k * 6.283 / nb; m.position.set(me.x + Math.cos(a) * 55, me.z + 8, me.y + Math.sin(a) * 55); m.rotation.set(0, -a + t * 20, 0); }

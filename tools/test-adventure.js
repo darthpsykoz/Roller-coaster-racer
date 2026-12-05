@@ -172,7 +172,7 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   // a ranged boss (Sky City, space): far out; fuel cans; the powered jump; only hit while gliding
   b = boss(5, 30); const T = b.tracks[1];
   ok(b.boss.ranged && Math.hypot(b.boss.x - T.cx, b.boss.y - T.cy) > T.R + 400, 'Sky City: a ranged boss far out of reach of the tracks');
-  let first = null, n = 0; b.boss.next = 1e9;
+  let first = null, n = 0; b.boss.next = 1e9; b.c.hp = 1e6;
   for (let k = 0; k < 120 * 40 && b.fuel < B.fuel.need; k++) { if (b.can) { b.p.lane = b.can.lane; } G.blastStep(b, none, STEP); if (b.fuel && first === null) first = b.time; }
   ok(b.fuel === B.fuel.need && b.time - first >= (B.fuel.need - 1) * B.fuel.gap - 0.1, `${B.fuel.need} fuel cans, one at a time (${(b.time - first).toFixed(1)} s from the first to the last)`);
   ok(!X2.blastBossOpen(b), 'on the tracks your gun can\'t reach it');

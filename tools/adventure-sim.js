@@ -8,10 +8,22 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { newBlast, blastStep, blastBot, blastPick, blastCards, newSwarm, swarmStep, advGainXp, advUp, advNewChar, advChar, advPlan, advSegSeed, advBuy, advCanBuy, advMaxHp, blastCap, mulberry32, BLAST };')();
+const G = new Function(src + 'return { newBlast, blastStep, blastBot, blastPick, blastCards, newSwarm, swarmStep, advGainXp, advUp, advNewChar, advChar, advPlan, advSegSeed, advBuy, advCanBuy, advMaxHp, blastCap, blastSpawn, blastPt, mulberry32, BLAST };')();
 const { BLAST } = G, STEP = 1 / 120;
 // a sensible card picker: the gun first, then a weapon type and a summon, then staying alive
-const RANK = ['dmg', 'rate', 'wp:staff', 'wp:shotgun', 'wp:bazooka', 'wp:sword', 'multi', 'sm:orbit', 'sm:drone', 'sm:storm', 'sm:fairy', 'sm:guardian', 'shield', 'regen', 'bumper', 'maxhp', 'armor', 'crit', 'range', 'pounce', 'airdmg', 'jumpshock', 'jumpheal', 'brakeshock', 'brakeguard', 'dbljump', 'xp', 'greed', 'jump', 'jumpcd', 'brakecd', 'magnet'];
+const RANK = ['dmg', 'rate', 'wp:staff', 'wp:shotgun', 'wp:bazooka', 'wp:sword', 'multi', 'sm:banner', 'sm:orbit', 'sm:drone', 'sm:storm', 'sm:fairy', 'sm:guardian', 'shield', 'regen', 'bumper', 'maxhp', 'armor', 'crit', 'range', 'pounce', 'airdmg', 'jumpshock', 'jumpheal', 'brakeshock', 'brakeguard', 'dbljump', 'xp', 'greed', 'jump', 'jumpcd', 'brakecd', 'magnet'];
+// PICK=random: a careless player (any card); PICK=bad: the least useful card each time
+const PICK = process.env.PICK || 'smart', pickRng = G.mulberry32(99);
+const pick = b => PICK === 'random' ? Math.floor(pickRng() * b.choice.length) : PICK === 'bad' ? worst(b) : smart(b);
+const worst = b => { let best = 0, bs = 1e9; b.choice.forEach((c, i) => { const r = RANK.indexOf(c.id); const sc = (r < 0 ? 0 : 30 - r) + c.tier * 6; if (sc < bs) { bs = sc; best = i; } }); return best; };
+// a build's damage: 10 s against a crowd of dummies (gun, weapon type, summon, everything) → damage a second
+function dps(ch) {
+  const c = JSON.parse(JSON.stringify(ch)); c.hp = 1e9;
+  const b = G.newBlast(4321, 0, c, { seg: 0, kind: 'maze' }); b.spawnAcc = -1e9; b.eliteT = 1e9; b.chargeT = 1e9; b.tracks[0].obs.length = 0; b.p.s = 2000; b.c.hp = 1e9;
+  const fs = []; for (let i = 0; i < 8; i++) { const q = G.blastPt(b.tracks[0], 2150 + 40 * i, (i % 3 - 1) * 70, 0); const f = G.blastSpawn(b, i % 2 ? 'flyer' : 'walker', { at: { x: q.x, y: q.y, z: q.z + (i % 2 ? 30 : 0) } }); f.hp = f.max = 1e9; fs.push(f); }
+  for (let k = 0; k < 1200; k++) { b.p.s = 2000; b.p.v = 0; G.blastStep(b, { jump: false, hop: 0, lean: 0, brake: false }, STEP); b.events.length = 0; b.c.hp = 1e9; }   // (held still: at speed it would ride past them)
+  return fs.reduce((a, f) => a + f.max - f.hp, 0) / 10;
+}
 const smart = b => { let best = 0, bs = -1e9; b.choice.forEach((c, i) => { const r = RANK.indexOf(c.id); const sc = (r < 0 ? 0 : 30 - r) + c.tier * 6; if (sc > bs) { bs = sc; best = i; } }); return best; };
 // shopping: Mastery once augments reach the cap, else gun and armour by turns, then power
 function shop(c) {
@@ -25,13 +37,13 @@ function shop(c) {
 function playSeg(seed, zi, seg, ch, hard, skill, luck) {
   const kind = G.advPlan(seed, zi)[seg], b = G.newBlast(G.advSegSeed(seed, zi, seg), zi, ch, { seg, kind, hard });
   b.botRng = G.mulberry32(luck);
-  for (let k = 0; k < 420 * 120 && !b.dead && !b.won && !b.mazeDue; k++) { if (b.choice) G.blastPick(b, smart(b)); G.blastStep(b, G.blastBot(b, skill), STEP); b.events.length = 0; }
+  for (let k = 0; k < 420 * 120 && !b.dead && !b.won && !b.mazeDue; k++) { if (b.choice) G.blastPick(b, pick(b)); G.blastStep(b, G.blastBot(b, skill), STEP); b.events.length = 0; }
   if (b.mazeDue) {                                         // the maze (played in the maze mode): ~5 s a loop under the swarm, now and then a crash
     const loops = BLAST.maze.loops(zi), sw = G.newSwarm(b.seed, zi, hard), rng = G.mulberry32(luck * 31 + 1), T = 5 * loops / (0.5 + 0.5 * skill);
     for (let t = 0; t < T && !sw.dead; t += STEP) G.swarmStep(sw, { x: 0, y: 0, z: 30 }, b.c, STEP);
     for (let i = 0; i < loops && !sw.dead; i++) if (rng() < (1 - skill) * 0.3) { b.c.hp -= Math.max(BLAST.envMin, BLAST.env - G.advUp(b.c, 'bumper')); if (b.c.hp <= 0) sw.dead = true; }
     b.mazeDue = false;
-    if (sw.dead) { b.dead = true; b.mazeOut = true; } else { const ups = G.advGainXp(b.c, BLAST.maze.xp(zi)); b.level = b.c.level; for (let i = 0; i < ups; i++) { b.pending = 1; const cards = G.blastCards(b); if (cards.length) { b.choice = cards; G.blastPick(b, smart(b)); } b.pending = 0; } b.won = true; }
+    if (sw.dead) { b.dead = true; b.mazeOut = true; } else { const ups = G.advGainXp(b.c, BLAST.maze.xp(zi)); b.level = b.c.level; for (let i = 0; i < ups; i++) { b.pending = 1; const cards = G.blastCards(b); if (cards.length) { b.choice = cards; G.blastPick(b, pick(b)); } b.pending = 0; } b.won = true; }
   }
   return b;
 }
@@ -51,11 +63,11 @@ function campaign(seed, { hard = false, skill = 0.9, maxTries = 12, log = false 
     cur.ch = G.advChar(b); shop(cur.ch);
     cur.seg++; if (cur.seg >= BLAST.segs) { cur.zi++; cur.seg = 0; }
     if (cur.seg === 0 || cur.seg === BLAST.segs - 1) { cp = JSON.parse(JSON.stringify(cur)); tries = 0; }
-    if (log && cur.seg === 0) console.log(`   ${BLAST.zones[cur.zi - 1]} cleared: level ${cur.ch.level}, hp ${Math.round(cur.ch.hp)}/${Math.round(G.advMaxHp(cur.ch))}, items ${JSON.stringify(cur.ch.items)}, coins ${Math.round(cur.ch.coins)}, augs ${Object.entries(cur.ch.aug).map(([k, a]) => k + a.lvl).join(' ')} ${cur.ch.weapon ? cur.ch.weapon.id + cur.ch.weapon.n : ''} ${cur.ch.summon ? cur.ch.summon.id + cur.ch.summon.n : ''}`);
+    if (log && cur.seg === 0) console.log(`   ${BLAST.zones[cur.zi - 1]} cleared: level ${cur.ch.level}, hp ${Math.round(cur.ch.hp)}/${Math.round(G.advMaxHp(cur.ch))}, items ${JSON.stringify(cur.ch.items)}, coins ${Math.round(cur.ch.coins)}, dps ${dps(cur.ch).toFixed(1)}, augs ${Object.entries(cur.ch.aug).map(([k, a]) => k + a.lvl).join(' ')} ${cur.ch.weapon ? cur.ch.weapon.id + cur.ch.weapon.n : ''} ${cur.ch.summon ? cur.ch.summon.id + cur.ch.summon.n : ''}`);
   }
   return { reached: BLAST.zones.length * BLAST.segs, done: true, triesBy, deaths, ch: cur.ch };
 }
-module.exports = { G, campaign, playSeg, smart, shop };
+module.exports = { G, campaign, playSeg, smart, shop, dps };
 if (require.main === module) {
   const runs = +(process.argv[2] || 3), skill = +(process.argv[3] || 0.9), maxTries = +(process.argv[4] || 12), hard = !!process.env.HARD;
   console.log(`${hard ? 'Hard' : 'Normal'}: ${runs} runs, skill ${skill}, up to ${maxTries} tries per checkpoint`);
