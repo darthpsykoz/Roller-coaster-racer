@@ -9,8 +9,9 @@ wrapper that shows that file offline.
 
 ## Game rules (design decisions, keep these unless told otherwise)
 
-- **Main menu** (`showTitle`, shown after the splash): the modes as cards 2 across (Maze, Coin Run,
-  Monster Hunt, Glide'n'dive, Race, Blast Ride; all on one row on a phone on its side; add new modes as more cards), then a
+- **Main menu** (`showTitle`, shown after the splash): **Adventure** on top as the main card (`mode-main`, full width),
+  then 'Special modes' as cards 2 across (Maze, Coin Run, Monster Hunt, Glide'n'dive, Race; all on one row on a phone on
+  its side, titles only there; add new modes as more cards), then a
   row of small links: Settings, **Guide** (`showGuide`, `GUIDE`: a tab per mode plus Controls, short
   bullet points on what to do, the buttons and the mechanics; the mode start screens keep to a line or
   two and point here) and **About** (`showAbout`: the game by Vin or Lose Games, created and designed by
@@ -403,67 +404,82 @@ wrapper that shows that file offline.
   side-coin shove; stuck behind a coaster; jumping over a slower one (not a faster one) and sideways onto the next track; a rocket hits unless jumped, a crate bumps unless jumped, turbo; rivals use powers and overtake in a whole race; over 42 races perfect play places best and wins most, doing nothing comes
   last; a block spills coins; determinism).
 
-- **Blast Ride** (sixth mode, test branch `blast` (made from `race`); the user's design: an auto-shooter on rails; core:
-  `BLAST`, `BLAST_UP`, `BLAST_SPECIAL`, `blastSp`, `blastCourse` (`blastRun`, `blastArena`), `newBlast`, `blastStep`,
-  `blastStage`, `blastFlyTo`, `blastCards`, `blastPick`, `blastBot`; browser: `showBlastReady`, `buildBlastWorld`
-  (`blastRails`), `blastSimStep`, `showBlastCards`, `syncBlastScene`, `blastPose`, `blastCamera`, `drawBlastHud`,
-  `showBlastOver`; version label `BLAST_VERSION`, bump it with each change). **Your gun shoots the nearest monsters by
-  itself** (`gun`: every 0.5 s, range 430, homing shots; an elite in range always first, a boss every other volley);
-  the player keeps the coaster alive. Test 2 (the user's call: test 1's 10 minutes on three parallel tracks round a
-  circuit let monsters float by): **an area = `plan`: run, arena, run, arena, run, boss** (`b.stage`; each a track in
-  `b.tracks`, laid out along one heading by `blastCourse(zi)`, cached per area). **Runs** (`blastRun`, about `runT`
-  60 s of riding): turns (never more than ~0.45-0.93 rad off course, radius ≥ 520), hills, the lines **split and merge**
-  between 2, 3 and 4 (`layouts`, `trans`: a lane's sideways place `blastLaneLat`; entering a split puts you on the
-  nearest new line, `p.tFrom`), **corkscrew twists** (`twists`, `blastRoll`: all lines roll 360° round the middle; the
-  track is lifted 120 over them so nothing goes underground), and rows of **walls** (striped, can't be jumped: jump
-  across; every wall has a free line next to it) or **blocks** (jump) every `obs.gap` 1.25-2 s (`T.obs`, `b.broken`;
-  none at a split or twist). A run ends with a climb and a glide (`blastFlyTo`, a curve, `p.fly`) into the next arena.
-  **Arenas** (`blastArena`: a closed loop of 3 lines, radius `arena.R` 380 so all of its middle is in range): monsters
-  and elites wait there (`arena.foes`, `f.arena`), chargers come round; kill them all: +`heal` (50%) of max health,
-  and the exit updraft (a quarter of the way round, `T.exit`) lifts you on to the next run. **The boss's loop**: the
-  zone's Monster Hunt boss hovers `boss.far` (900) out, beyond your gun's reach from the tracks, and **swoops into the
-  middle** for `nearT` s every `farT` s; **jumping on one of the blue updraft pads** (`T.pads`; the user's idea, like
-  Glide'n'dive) launches you into a **free glide** (`p.glide`: ← → steer, hold Jump to dive, sink slowly): fly out and
-  shoot it, then come down on the tracks; while you glide it fires bolts at you. Test 3 (the user: falling off had no
-  punishment, and a vampire build topped you up anyway): **missing the tracks costs `glide.fall` (25%) of your max
-  health**, past shield and armour, then you're back on the loop; glides are short (`sink` 42: ~7-8 s of air), so
-  manage your flight: the HUD shows air left and the time back to the loop (`blastAirLeft`, `blastBackT`) and says
-  TURN BACK NOW when they meet; heal per kill was halved; reaching the boss's loop gives back `arena.bossHeal` (30%). It spits at two of the three tracks (one clear) and calls in elites and monsters; killing it clears
-  the area. Controls: ← → / ◀ Track ▶ (a tap) jump across to the next line; ↑ / Space / Jump hops (clears blocks,
-  chargers and spit); hold ↓ / Brake to slow down. **Monsters** (`BLAST.foes`, Monster Hunt's models per zone,
-  `blastLook`; health × `zoneHp` × (1 + `runHp` × run number); in runs `spawn.rate` + `grow` × seconds, kinds by
-  `spawn.from`): walkers (can't reach you high up), flyers (home in), chargers (down a line at you), spitters (spit at
-  where you'll be, a red ring: jump, jump across or brake), brutes, and **winged elites** (the user's call: much more
-  health; they circle you and fire bolts that **always hit**, so shoot them down; in runs from `elite.first` s, every
-  `elite.every`; in arenas; the boss calls them in; a health bar over each). A hit leaves you unhurt for `inv` s.
-  **Levelling:** kills give experience (`xpNeed(level)`); each level up pauses the game (`b.choice`, state 'levelup')
-  for **three cards** (`blastCards`, different upgrades, tier silver 64% / gold 28% / diamond 8% sets the value; keys
-  1-2-3). Upgrades (`BLAST_UP`): fire rate, damage, more targets (gold+), range, explosive shots, crits, max health,
-  heal per kill, armour (≤ 60%), jump, experience. **One special power per run** (`BLAST_SPECIAL`, from level 2; again =
-  stronger): bubble shield (automatic when you'd be hurt, cooldown), attack drone, shock nova, spinning blades (cut
-  anything under them too), chain lightning. HUD: health, level and experience, kills and special, the six stages
-  (run / arena / boss) with seconds to the arena or monsters left, damage numbers, a BOSS arrow when it's off screen,
-  one hint (wall / spit / charger / block / split or merge / glide). Best clear time, kills and furthest stage per area
-  in `rollercoasterracer.blast` (`blastSave`); clearing an area opens the next (all open in a `TEST_BUILD`).
-  **Upgrades between runs** (test 4, the user's design, like Monster Hunt's campaign; `BLAST.meta`, `blastSave.meta`,
-  `newBlast(seed, zi, meta)`): every area cleared for the first time gives a point (`blastPoints` = areas cleared −
-  points spent), spent on the Blast Ride screen or straight after the clear (`blastMetaRow`): **gun damage** +25% a
-  level (up to +100%, `p.gunMul`), **life** +30 a level (up to +90; the user said +3, read as +30 since this mode uses
-  100 health), **ability slots** 4 → 6 (`p.slots`) and **upgrade choices** 3 → 5 cards a level up (`p.picks`). In a
-  run you hold at most `slots` different abilities (`blastAbilities`: each upgrade kind taken, plus the special power);
-  once full, the cards only offer what you have. A `TEST_BUILD` sets them freely (− / +). **Difficulty by area** got
-  much steeper (`zoneHp` 1 → 3.8, `zoneMore` 1 → 1.7: more monsters and elites), so the later areas need upgrades and
-  good cards: with a sensible card picker (gun first, then a special) and the points it would have by then, the
-  dodging bot clears the plains ~3 in 4, the middle areas about half, space ~1-2 in 6; picking cards at random it
-  clears the plains ~1 in 6 and space never.
-  Balance (`node tools/test-blast.js`; the bot dodges perfectly, picks cards sensibly, jumps on the pads and glides
-  out to the boss): see the upgrades above; doing nothing is out in the first run (~25 s, walls).
-  `node tools/test-blast.js` must pass (every area: 3 runs and 3 arenas apart, 2/3/4 lines, twists, never underground,
-  every wall beside a free line; walls need a jump across, blocks a jump; splits and merges never jump you sideways;
-  chargers and spit dodged by jump / jump across / brake; elite bolts always hit unless it's shot down, and it's shot
-  first; arena: glide in, clear it, health back, the updraft takes you on; the boss out of reach from its loop, swoops
-  in, a pad glide gets hits on it, killing it clears the area; missing the tracks costs a quarter of your health; level up and cards; upgrades between runs and their limits, full ability slots offer only what you have, 5 cards with 2 extra choices; space with 6 points cleared only now and then;
-  each special; balance; determinism).
+- **Adventure** (the MAIN mode, branch `adventure`, the user's design; it grew out of Blast Ride (the sixth mode, now
+  gone), so the code keeps the `blast`/`BLAST` names and `mode === 'blast'`; core: `BLAST`, `BLAST_UP` (augments),
+  `BLAST_SPECIAL`, `blastRun`, `blastArena`, `blastCourse`, `newBlast(seed, zi, ch, { seg, kind, hard })`, `blastStep`,
+  `blastCards`, `blastPick`, `blastHurt`, `blastBot`, the character `advNewChar` / `advChar` / `advUp` / `advMaxHp`, the shop
+  `advPrice` / `advCanBuy` / `advBuy`, `advPlan`, `advSegSeed`; browser: `showBlastReady` (the Adventure screen),
+  `resetBlast`/`startBlast` (a segment), `buildBlastWorld`, `dogMesh`, `syncBlastScene`, `drawBlastHud`, `showBlastCards`,
+  `showBlastOver`, `showAdvShop`; version label `BLAST_VERSION` ('Adventure test n'), bump it with each change).
+  **One run goes plains → space with one character** (`adv` = { seed, zi, seg, ch, hard }). **A dog with a gun rides on
+  the back of the coaster** (`dogMesh`, turns to what it shoots) and **shoots the nearest monsters by itself** (`gun`:
+  every 0.5 s, range 430, homing; an elite in range first, a boss every other volley); you keep the coaster alive.
+  **An area = 6 segments** (`BLAST.segs`): segments 1-5 = a ride of about a minute (`runT`) + a special stage picked at
+  random from `BLAST.specials` (`advPlan(seed, zi)`), segment 6 = a ride + the area's boss. Each segment is its own
+  course (`blastCourse(zi, seg, kind, seed, hard)`: the ride, then the stage's loop), seeded by `advSegSeed`, so a retry
+  rides the same course. **Specials so far: the elite arena** (a loop of 3 tracks full of monsters and elites; kill
+  them all, then ride into the updraft = segment cleared). **Planned next (phase 2): hunt stages (the dog is knocked
+  off and you aim yourself), Glide'n'dive arenas (gun off) and mazes (≤ 20 loops, 2 floors, scaling with the area).**
+  The boss's loop: the zone's Monster Hunt boss hovers far out (`boss.far`) and swoops in now and then; jump on a blue
+  updraft pad to glide out to it (← → steer, hold Jump to dive, the HUD shows air left / TURN BACK NOW); missing the
+  tracks is a crash.
+  **Rides** (`blastRun`): stretches drawn from a bag (every ride has each; the first bag deals a far split early):
+  **close tracks** (2-4 lines `gap` 60 apart that split and merge, corkscrew twists; rows of striped **walls** (jump
+  across: ← → / ◀ ▶ tap; every wall has a free line beside it) or **blocks** (Jump), coins on a free line), **one track**
+  (a block (Jump), a **bar** on one side (`beam`, hold ← or → to lean away: hit unless `tilt × side < −0.5`; a jump doesn't
+  help) or a **falling rock** (`drop`: starts falling when you're `drop.fall` 1.8 s away at your speed, so at full speed
+  it lands on you; brake to arrive after; drops ≥ 1.2 brake cooldowns apart)) and **two far tracks** (`far`, `farGap`
+  320: from one track; the lean you hold (or your last tap) at the split picks the branch; one branch has a **gate**,
+  the other a row of coins; no jumping across). Obstacle rows every `obs.gap` 1.3-2.1 s × `obs.area` (sparser early:
+  plains 1.9 → space 0.95). Coins in rows of 5 after obstacles (`coin`; `taken`), and from big monsters (`coin.kill`).
+  Monsters as in Blast Ride (walkers, flyers, chargers down a line, spitters (a red ring: jump, switch or brake), brutes,
+  winged elites whose bolts always hit), models from `AREAS` (`blastLook`).
+  **Controls:** ← → tap = jump across to the next close track, hold = lean (bars, far splits); ↑ / Space / Jump = jump
+  (`jumpCool` 0.35 s); ↓ / Brake = a hard brake for `brakeT` 1 s at 35% speed, then `brakeCool` 3 s.
+  **Health** (on the character `ch.hp`, carried between segments): 100 (`BLAST.hp`) + shop Armour + Tough frame.
+  **Everything that isn't a monster costs `env` 50** (walls, gates, blocks, bars, falling rocks, missing the tracks),
+  Bumpers bring it down to `envMin` 30 at best, and it goes past shield and plating. Monster damage × `zoneDmg` (0.75 in
+  the plains → 1.6 in space) × Monster plating; **shield** (`ch.shield`, from kills with Soul shield, max `shieldMax` 10)
+  takes monster damage first and never crashes. **No vampire augment**; Self repair mends up to `regenMax` 2 a second.
+  A retry or Continue from a checkpoint starts with full health (else a checkpoint saved with low health could never be
+  passed). Monster health × `zoneHp` (1 → 6.6) × (1 + `segHp` × segment).
+  **Levelling:** kills give experience (`xpNeed(l)` = 10 + 10 l: about level 40 by the end of a run; cap `lvl.cap` 50).
+  **Every level up: +1 max health, mends 10 and +5% speed** (`BLAST.lvl`, `advSpeed(level)` = 1 + 0.05 (level − 1):
+  ≈ 3× base speed at level 40, 3.45× at 50; the user's design, to make the mechanics harder as you go). **Each ride is
+  laid out for the speed you start it at** (`blastRun(..., m)`, m = `advSpeed(level + 1)`): its length, stretches,
+  splits and obstacle spacing scale with m, so a ride still lasts about a minute and obstacles come the same seconds
+  apart; what you can see ahead shrinks. A level up also pauses for **3 cards** (tier silver 64% / gold 28% / diamond 8% sets the value). **Augments** (`BLAST_UP`): fire rate,
+  damage, twin guns, range, explosive shots, crits, Tough frame (max health), Monster plating, Soul shield (shield per
+  kill), Self repair (regen), Bumpers (crash damage), Spring wheels (jump), Double jump (`dbljump`: Jump again in mid-air,
+  `jBase`/`jumpH2`), Quick springs (jump cooldown), Quick brakes (brake cooldown), Stomp wave (`jumpshock`: landing hits
+  monsters near you), Brake blast (`brakeshock`), Fast learner (xp), Lucky dog (coins), Coin magnet. **At most
+  `slots` 10 different augments** (not upgradable; the special power takes one); each picked again = one more level, up
+  to the cap (`blastCap`: `cap.base` 3, +1 per Mastery, up to 6); `top` caps some totals (regen 2, plating 60%,
+  Bumpers 20). One **special power** per run (bubble shield, attack drone, shock nova, spinning blades, chain lightning;
+  `special` { id, lvl (strength), n (levels) }). Nothing left to grow: +25 coins instead of cards.
+  **Shop** (`BLAST.shop`, after every cleared segment, `showAdvShop`): Gun (+12% base damage, max 10), Armour (+20 max
+  health, max 10), Power (+10% to every augment, max 5), Mastery (augment level cap +1, max 3), Repair (mend 50; each
+  repair costs 12 more than the last). Prices × (1 + 0.5 × owned).
+  **Saves and checkpoints** (`rollercoasterracer.adventure`, `advSave`: one run per difficulty `runs.normal/hard`, wins,
+  furthest): saved **only at checkpoints**: after an area's 5th segment (before the last ride + boss) and after its boss
+  (= the next area's start); also after shop buys at a checkpoint. Knocked out: back to the last checkpoint. The
+  Adventure screen: Continue (from the checkpoint) / New run (erases the saved run, asks first), Difficulty Normal/Hard.
+  **Hard** (`BLAST.hard`): monsters' health ×1.6, damage ×1.45, numbers ×1.35 and obstacles 0.85× as far apart, each
+  ramped in over the areas (`blastHardK`: 15% of the extra in the plains, all of it in space; obstacles 30% → 100%),
+  experience and coins ×0.85.
+  HUD: health (shield over it), level, coins, kills, augments n/10, brake cooldown; the area's 6 segments; seconds to
+  the stage; one hint (falling rock: BRAKE NOW / which way to lean at a far split / bar side / wall / spit / charger /
+  block / split or merge / glide). Top bar: Area (area·segment), speed, Coins.
+  **Balance** (`node tools/adventure-sim.js [runs] [skill] [maxTries]`, `HARD=1`, `LOG=1`: whole runs by a bot that reacts
+  in time with probability `skill`, picks cards sensibly, shops (mends to 85%, then gun/armour, Mastery when augments are
+  at the cap) and retries from checkpoints with fresh luck; it doesn't feel the shorter view at speed, so real players
+  find the late areas harder than it does): runs end around level 40; Normal at skill 0.85 finishes ~5 in 6 runs, a few
+  tries per area; Hard at 0.95 finishes most, at 0.9 about a third, the rest stuck with a locked-in build.
+  `node tools/test-adventure.js` must pass (every ride has close / one / far tracks, never underground, walls with a free
+  track beside, one gate per far split, drops only on one track; the dodges: wall/jump across, block/jump, bar/lean away
+  (not into it, not a jump), falling rock/brake, far split/lean; crash 50 → 30 with Bumpers; shield only vs monsters,
+  max 10; regen ≤ 2/s; no vampire; 10 slots, level cap 3, Mastery to 6; shop prices rise; double jump, Stomp wave, Brake
+  blast; arena and boss end a segment; Normal finishes runs; doing nothing loses; determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).
@@ -550,29 +566,29 @@ wrapper that shows that file offline.
   echoes the first, bass and chords), so an area always plays the same piece; a look-ahead scheduler (`setInterval` 60 ms,
   0.25 s ahead) plays 16th-note steps: lead, bass, pad chords, kick / snare / hats (noise), an echo (feedback delay)
   for the cave and space. `musicTheme()` picks it every frame: menus → `menu`, the maze → `maze`, every other mode its
-  area; intensity 1 (more drums) in Blast Ride arenas and Monster Hunt, 2 (most drums, a touch faster) in boss fights;
+  area; intensity 1 (more drums) in Adventure arenas and Monster Hunt, 2 (most drums, a touch faster) in boss fights;
   themes cross-fade. **Music On/Off** in Settings (`rollercoasterracer.music`), separate from Sound (Sound off no
   longer suspends the shared audio context while music plays, `SFX.audio()`); everything goes quiet while the page
   or app is in the background (`visibilitychange`).
 - **Monsters** (`MON`, `MON_BY_ZONE`, branch `polish`; the user: themed by area, the old ones looked ugly): built from
   smooth shapes, jointed limbs (`limb` between two points), wing / fin membranes (`sheet`) and eyes with a shine, each
   facing +z, about 20 across, built when first needed (getters on `huntGeometries()`); variants are recoloured. Per
-  area: plains = dinosaurs (raptor, pterodactyl; Blast Ride's spitter a frilled dilophosaurus, brute a triceratops,
+  area: plains = dinosaurs (raptor, pterodactyl; Adventure's spitter a frilled dilophosaurus, brute a triceratops,
   elite a big purple pterodactyl), cave = spiders and bats (widow, rock golem, big bat), sea = crab, flying fish,
   pufferfish, turtle, manta, volcano = imp, firebird, salamander, magma golem, phoenix, mountains = trolls (troll with a
   club, eagle, troll shaman, big troll, condor), city = robots and drones (turret, big robot, gunship), space = aliens
-  (alien, UFO, spitting alien, big alien, mothercraft). Monster Hunt's `HUNT_FOES` names and Blast Ride's `blastLook`
+  (alien, UFO, spitting alien, big alien, mothercraft). Monster Hunt's `HUNT_FOES` names and Adventure's `blastLook`
   use them. The bosses are `MON` models too (`dinoBoss`, `queenBoss`, `krakenBoss`, `dragonBoss`, `bigfootBoss`,
   `mechBoss`, `shipBoss`, keeping the old part layout). Coin Run's critter is the area's walker (0.65×) and its monster
   the area's brute (1.7×), `runMonGeo(zone, kind)`.
   **Monsters stand out from every area** (the user: in the cave and elsewhere they blended into the background):
-  monsters, bosses and throws in Monster Hunt, Blast Ride and Coin Run use `MAT.mon` (`monDetail`): a rim of light
+  monsters, bosses and throws in Monster Hunt, Adventure and Coin Run use `MAT.mon` (`monDetail`): a rim of light
   round the outline in a colour per area that contrasts with its sky, ground and fog (`MON_LOOK`: plains magenta, cave
   amber, sea yellow, volcano cyan, mountains orange, city green, space mint), self-light in dark areas (`lift`, more
   at night), and only 60% of the fog; eased between areas by `monLook` from `applyZoneEnv`. Colours that matched their
   area were changed: raptor rust orange (was green on the grass), cave spider brown with an amber mark, widow dark red,
   bat brown (were near-black/purple on the purple cave), flying fish orange and manta pink (were blue on the sea),
-  troll purple (was green), robot yellow and turret orange (were grey in the city). Blast Ride's elites still glow (`MAT.crystal`).
+  troll purple (was green), robot yellow and turret orange (were grey in the city). Adventure's elites still glow (`MAT.crystal`).
 - **`AREAS`** (core, before `HUNT_FOES`; the user: keep every area's theme in one place so all modes follow it): per
   area its name, walker, flyer, spitter, brute, elite, boss and music. `AREA_ORDER` = its keys; `HUNT_FOES`,
   `HUNT_BOSS`, `MAD.zones`, `RACE.maps`, `BLAST.zones`, `RACE_NAME`, `blastLook` (`MON_BY_ZONE = AREAS`), Coin Run's
@@ -634,7 +650,8 @@ wrapper that shows that file offline.
   `HARD=1` for Hard mode, `BOSS=1` for just the boss fights, `TRIES=n`, `TUNE='{...}'` to try `HUNT` values without
   editing the game.
 - `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
-- `tools/test-blast.js`: Blast Ride checks (courses, walls and dodging, splits, elites, arenas, the boss glide, levelling, specials, balance, determinism).
+- `tools/test-adventure.js`: Adventure checks (rides, dodges, health rules, augments and the shop, stages, balance, determinism).
+- `tools/adventure-sim.js [runs] [skill] [maxTries]`: Adventure balance: whole runs plains → space with retries from checkpoints (`HARD=1`, `LOG=1`).
 - `tools/test-race.js`: Race checks (lanes, fairness, overtaking, powers, a perfect rider wins, determinism).
 - `tools/test-madness.js`: Glide'n'dive checks (circuit, physics, jumps and landings, monster cars, determinism).
 - `tools/test-coin-run.js`: Coin Run checks (fairness bot, determinism, speed rule, no

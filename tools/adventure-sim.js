@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+// Adventure balance: whole runs from the plains to space with one character. A bot (skill = how often it reacts in
+// time: 1 perfect, 0.9 about an average player) picks cards sensibly and shops; knocked out, it tries again from the
+// last checkpoint (with fresh luck). Reports how far each run gets and how many tries each area took.
+// Usage: node tools/adventure-sim.js [runs] [skill] [maxTries]      HARD=1 for Hard mode
+'use strict';
+const fs = require('fs'), path = require('path');
+const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
+let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
+src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
+const G = new Function(src + 'return { newBlast, blastStep, blastBot, blastPick, advNewChar, advChar, advPlan, advSegSeed, advBuy, advCanBuy, advMaxHp, blastCap, mulberry32, BLAST };')();
+const { BLAST } = G, STEP = 1 / 120;
+// a sensible card picker: the gun first, then a special, then staying alive
+const RANK = ['dmg', 'rate', 'multi', 'sp:nova', 'sp:chain', 'sp:orbit', 'sp:drone', 'sp:shield', 'shield', 'regen', 'bumper', 'maxhp', 'armor', 'splash', 'crit', 'range', 'jumpshock', 'brakeshock', 'dbljump', 'xp', 'greed', 'jump', 'jumpcd', 'brakecd', 'magnet'];
+const smart = b => { let best = 0, bs = -1e9; b.choice.forEach((c, i) => { const r = RANK.indexOf(c.id.startsWith('sp:') && b.c.special ? 'sp:' + b.c.special.id : c.id); const sc = (r < 0 ? 0 : 30 - r) + c.tier * 6; if (sc > bs) { bs = sc; best = i; } }); return best; };
+// shopping: mend when hurt, then gun and armour by turns, mastery once augments reach the cap, power
+function shop(c) {
+  for (let guard = 0; guard < 40; guard++) {
+    const full = Object.values(c.aug).some(a => a.lvl >= G.blastCap(c));
+    const want = c.hp < G.advMaxHp(c) * 0.85 && G.advCanBuy(c, 'repair') ? 'repair' : full && G.advCanBuy(c, 'cap') ? 'cap' : (c.items.dmg <= c.items.hp ? 'dmg' : 'hp');
+    if (!G.advBuy(c, want) && !G.advBuy(c, want === 'dmg' ? 'hp' : 'dmg') && !G.advBuy(c, 'power')) break;
+  }
+}
+// one segment, played by the bot; returns the finished blast
+function playSeg(seed, zi, seg, ch, hard, skill, luck) {
+  const kind = G.advPlan(seed, zi)[seg], b = G.newBlast(G.advSegSeed(seed, zi, seg), zi, ch, { seg, kind, hard });
+  b.botRng = G.mulberry32(luck);
+  for (let k = 0; k < 420 * 120 && !b.dead && !b.won; k++) { if (b.choice) G.blastPick(b, smart(b)); G.blastStep(b, G.blastBot(b, skill), STEP); b.events.length = 0; }
+  return b;
+}
+// a whole run: returns how far it got, tries per area and the character at the end
+function campaign(seed, { hard = false, skill = 0.9, maxTries = 12, log = false } = {}) {
+  let cp = { zi: 0, seg: 0, ch: G.advNewChar() }, cur = JSON.parse(JSON.stringify(cp)), tries = 0, luck = seed * 7;
+  const triesBy = Array(BLAST.zones.length).fill(0), deaths = {};
+  while (cur.zi < BLAST.zones.length) {
+    const b = playSeg(seed, cur.zi, cur.seg, cur.ch, hard, skill, ++luck);
+    if (!b.won) {
+      triesBy[cur.zi]++; tries++;
+      deaths[b.zone + ':' + b.plan[b.stage]] = (deaths[b.zone + ':' + b.plan[b.stage]] || 0) + 1;
+      if (log) console.log(`   out: ${b.zone} seg ${cur.seg + 1} (${b.plan[b.stage]}), level ${b.level}, t ${b.time.toFixed(0)}`);
+      if (tries >= maxTries) return { reached: cur.zi * BLAST.segs + cur.seg, done: false, triesBy, deaths, ch: cur.ch };
+      cur = JSON.parse(JSON.stringify(cp)); cur.ch.hp = G.advMaxHp(cur.ch); continue;   // (a retry from a checkpoint: full health)
+    }
+    cur.ch = G.advChar(b); shop(cur.ch);
+    cur.seg++; if (cur.seg >= BLAST.segs) { cur.zi++; cur.seg = 0; }
+    if (cur.seg === 0 || cur.seg === BLAST.segs - 1) { cp = JSON.parse(JSON.stringify(cur)); tries = 0; }
+    if (log && cur.seg === 0) console.log(`   ${BLAST.zones[cur.zi - 1]} cleared: level ${cur.ch.level}, hp ${Math.round(cur.ch.hp)}/${Math.round(G.advMaxHp(cur.ch))}, items ${JSON.stringify(cur.ch.items)}, coins ${Math.round(cur.ch.coins)}, augs ${Object.entries(cur.ch.aug).map(([k, a]) => k + a.lvl).join(' ')} ${cur.ch.special ? cur.ch.special.id + cur.ch.special.n : ''}`);
+  }
+  return { reached: BLAST.zones.length * BLAST.segs, done: true, triesBy, deaths, ch: cur.ch };
+}
+module.exports = { G, campaign, playSeg, smart, shop };
+if (require.main === module) {
+  const runs = +(process.argv[2] || 3), skill = +(process.argv[3] || 0.9), maxTries = +(process.argv[4] || 12), hard = !!process.env.HARD;
+  console.log(`${hard ? 'Hard' : 'Normal'}: ${runs} runs, skill ${skill}, up to ${maxTries} tries per checkpoint`);
+  for (let r = 0; r < runs; r++) {
+    const t0 = Date.now(), res = campaign(1000 + r * 37, { hard, skill, maxTries, log: !!process.env.LOG });
+    const at = res.done ? 'FINISHED' : `stuck in ${BLAST.zones[Math.floor(res.reached / BLAST.segs)]} (${res.reached % BLAST.segs ? 'before the boss' : 'its first 5 segments'})`;
+    console.log(`run ${r + 1}: ${at}; tries by area ${res.triesBy.join(' ')}; level ${res.ch.level}; out in ${JSON.stringify(res.deaths)} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+  }
+}
