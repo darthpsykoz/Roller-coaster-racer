@@ -419,7 +419,10 @@ wrapper that shows that file offline.
   course (`blastCourse(zi, seg, kind, seed, hard)`: the ride, then the stage's loop), seeded by `advSegSeed`, so a retry
   rides the same course. **The special stages** (`BLAST.specials`; the user: every kind at least once an area, at most
   twice: `advPlan` = all four + one again, shuffled):
-  **elite arena** (a loop of 3 tracks full of monsters and elites; kill them all, then ride into the updraft);
+  **elite arena** (a loop of 3 tracks full of monsters and elites; kill them all).
+  **Transitions** (test 4, the user's call): you glide in only to the elite arena, the boss and the Glide'n'dive stage
+  (a climb to a cliff at the end of the ride); a ride into a maze or a hunt stays level and goes straight in
+  (`blastRun(.., cliff = false)`); **a cleared stage goes straight to the shop** (no updraft to ride into).
   **hunt** (`kind 'hunt'`, the user's design: the dog is knocked off and you aim yourself; survive `hunt.time` 60 s);
   **Glide'n'dive stage** (`kind 'glide'`, the user: like the mode, no dog / gun / experience from kills, health carries
   over; failed dives and collisions cost 50 instead of ending it; a few coins a car; a fixed experience (`maze.xp`) for
@@ -441,7 +444,10 @@ wrapper that shows that file offline.
   **maze** (`kind 'maze'`, the user: no traffic, monsters attack all the time and give no experience, hitting harder and
   coming faster with time; a fixed experience for getting out; ~8 loops in the plains → ~20 in space): the ride ends with
   `b.mazeDue` (event 'maze') and the browser hands over to the maze mode (`startAdvMaze`: `mazeLoops` =
-  `maze.loops(zi)` = 8 + 2 × area (overrides `LOOPS_PER_LEVEL × level`; the fixed levels are untouched), 2 floors, no
+  `maze.loops(zi)` = 8 + 2 × area (overrides `LOOPS_PER_LEVEL × level`; the fixed levels are untouched); **flat (2D) until
+  the mountains, 2 floors from there** (the user's call); **hold ← → (or tap ◀ ▶) to pick that side** at the switches,
+  kept until you pick the other (`readInput` / the lean buttons with `advMaze`; the special Maze mode keeps its stepping
+  lean); a crash says so ('back to the start of the maze'); a maze that fails to build tries another seed; no
   traffic, the run's world hidden, not disposed); the swarm (`newSwarm` / `swarmStep`, core: flyers from all round homing
   on you, `every0` → `everyMin` s apart, damage × (1 + t × `ramp`), the dog shoots them) runs in the maze's step
   (`advMazeStep`); a crash costs 50 and the maze starts again; the finish: `advMazeEnd(true)` = `advGainXp(maze.xp)`
