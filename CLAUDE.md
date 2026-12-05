@@ -446,8 +446,7 @@ wrapper that shows that file offline.
   `b.mazeDue` (event 'maze') and the browser hands over to the maze mode (`startAdvMaze`: `mazeLoops` =
   `maze.loops(zi)` = 8 + 2 × area (overrides `LOOPS_PER_LEVEL × level`; the fixed levels are untouched); **flat (2D) until
   the mountains, 2 floors from there** (the user's call); **hold ← → (or tap ◀ ▶) to pick that side** at the switches,
-  kept until you pick the other (`readInput` / the lean buttons with `advMaze`; the special Maze mode keeps its stepping
-  lean); a crash says so ('back to the start of the maze'); a maze that fails to build tries another seed; no
+  kept until you pick the other (`readInput` / the lean buttons; the same in the special Maze mode); a crash says so ('back to the start of the maze'); a maze that fails to build tries another seed; no
   traffic, the run's world hidden, not disposed); the swarm (`newSwarm` / `swarmStep`, core: flyers from all round homing
   on you, `every0` → `everyMin` s apart, damage × (1 + t × `ramp`), the dog shoots them) runs in the maze's step
   (`advMazeStep`); a crash costs 50 and the maze starts again; the finish: `advMazeEnd(true)` = `advGainXp(maze.xp)`
@@ -656,10 +655,9 @@ wrapper that shows that file offline.
   turn annoying): you drive slowly backwards the way you came (`p.hist`, the edges you came along,
   `advanceBack`; at the start of your trail you just stop), the camera keeps facing forward, the speed
   reads 'R …'; let go and you stop going backwards; with traffic Brake only stops you.
-  Lean (← → / ◀ ▶ buttons): each press moves one step, left ↔ straight ↔ right (from
-  right, ← goes straight, ← again left); pressing the side you have keeps it. The choice
-  is used at every switch until changed (no reset after a switch); ↑ or tapping the lean
-  label (`leanBadgeRect`) also goes straight. No jump (removed on purpose). While a lean is set,
+  Lean (← → / ◀ ▶ buttons): **hold (or tap) a side to pick it** (the user's call, after holding → once took a left:
+  the old stepping lean went left → straight → right one press at a time); the choice is used at every switch until
+  you pick the other side (no reset after a switch); ↑ or tapping the lean label (`leanBadgeRect`) goes straight. No jump (removed on purpose). While a lean is set,
   the car visibly leans that way (`placePod`, pivot at the seats; seat view tilts a
   little) and a cyan label ("Left/Right at each switch", `drawLeanBadge`) stays on
   screen. The next switch's hoop and chosen path are cyan
