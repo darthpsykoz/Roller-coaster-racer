@@ -2,15 +2,17 @@
 // Adventure checks: every area's rides (always close tracks you can jump across, no far splits; ~90 s; never
 // underground; every wall and bar row with a free track beside it; walls, blocks, bars and rockfalls in every ride),
 // the dodges (walls need a jump across, blocks a jump, bars a lean away, rockfalls a brake), the
-// health rules (crashes 50, Bumpers down to 30; shield only stops monsters and holds 10; repairs capped at 2 a second),
+// health rules (crashes 50, Bumpers down to 30; the shield takes any damage first and holds 10, at most 25; repairs capped at 2 a second),
 // augments (10 slots, levels up to the cap, Mastery to 6, no vampire), double jump, Stomp wave and Brake blast, the shop,
 // the stages and the bosses ending a segment, the plan of an area (maze, glide, hunt, boss), balance (whole runs, tools/adventure-sim.js) and determinism.
 // Usage: node tools/test-adventure.js
 'use strict';
 const S = require('./adventure-sim.js'), G = S.G;
+let X3T;
 const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
+X3T = new Function(src + 'return { advShieldMax };')();
 const X = new Function(src + 'return { blastCarPos, blastCarTop, blastPt, blastLaneLat, blastN, blastLy, blastSpawn, blastHurt, blastCards, blastPick, blastStage, blastKill, blastHeight, advPrice, advUp, BLAST_UP };')();
 const { BLAST } = G, STEP = 1 / 120;
 let fails = 0;
@@ -74,7 +76,8 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   b.c.aug.bumper = { lvl: 6, val: 99 }; S.G.blastPick; const b2 = seg(0, 0, { ch: b.c }); b2.c.hp = 100; X.blastHurt(b2, 0, 'wall', true);
   ok(d1 === BLAST.env && 100 - b2.c.hp === BLAST.envMin, `a crash costs ${d1}; with Bumpers maxed it costs ${100 - b2.c.hp} (never under ${BLAST.envMin})`);
   const b3 = seg(0, 0); b3.c.shield = 10; X.blastHurt(b3, 6, 'walker'); const sh1 = b3.c.shield, hp1 = b3.c.hp; b3.p.inv = 0; X.blastHurt(b3, 0, 'block', true);
-  ok(sh1 < 10 && hp1 === 100 && b3.c.hp === 100 - BLAST.env && b3.c.shield === sh1, 'the shield takes monster damage first, but not crashes');
+  ok(sh1 < 10 && hp1 === 100 && Math.abs(b3.c.hp - (100 - BLAST.env + sh1)) < 1e-9 && b3.c.shield === 0, 'the shield takes any damage first, crashes too (test 16)');
+  ok(X3T.advShieldMax({ ...G.advNewChar(), aug: { overshield: { lvl: 6, val: 99 } } }) === BLAST.shieldTop && BLAST.shieldTop === 25, 'the shield holds 25 at most, whatever the augments');
   const b4 = seg(0, 0, { ch: { ...G.advNewChar(), aug: { shield: { lvl: 3, val: 50 } } } }); quiet(b4);
   for (let i = 0; i < 5; i++) { const f = X.blastSpawn(b4, 'walker', { at: { x: 0, y: 0, z: 0 } }); X.blastKill(b4, f); }
   ok(b4.c.shield === BLAST.shieldMax, `kills add shield, up to ${BLAST.shieldMax}`);
