@@ -3567,8 +3567,8 @@ const BLAST = {
   tiers: [['silver', 0.64], ['gold', 0.28], ['diamond', 0.08]],
   // monsters. elite: winged, tough; circles you and fires bolts that always hit: kill it
   foes: {
-    walker:  { hp: 1.5, v: 60,  dmg: 4,  xp: 1, r: 12, w: 6 },
-    flyer:   { hp: 1,   v: 85,  dmg: 4,  xp: 1, r: 10, w: 3 },
+    walker:  { hp: 1.5, v: 60,  dmg: 4,  xp: 1, r: 12, w: 6, chase: 1.1, dps: 3 },    // chase: × your speed; dps: bites a second once on you
+    flyer:   { hp: 1,   v: 85,  dmg: 4,  xp: 1, r: 10, w: 3, chase: 1.2, dps: 2.5 },
     charger: { hp: 4,   v: 120, dmg: 10, xp: 2, r: 13, w: 1.4 },
     spitter: { hp: 4,   v: 0,   dmg: 6,  xp: 2, r: 12, w: 1.4, every: 3, flight: 1.15, blobR: 22 },
     brute:   { hp: 26,  v: 45,  dmg: 12, xp: 6, r: 22, w: 0.4 },
@@ -3578,7 +3578,7 @@ const BLAST = {
   zoneDmg: [0.9, 1.05, 1.25, 1.5, 1.8, 2.15, 2.6],        // and their damage
   zoneMore: [1, 1.1, 1.2, 1.32, 1.45, 1.6, 1.8],         // and more of them, and elites more often
   segHp: 0.08,                                             // and × (1 + segHp × segment) through an area
-  spawn: { rate: [1.3, 1.6, 1.9], grow: 0.012, max: 60, from: { charger: [8, 0, 0], spitter: [20, 5, 0], brute: [99, 30, 15] } },
+  spawn: { rate: [0.8, 1.05, 1.3], grow: 0.01, max: 60, from: { charger: [8, 0, 0], spitter: [20, 5, 0], brute: [99, 30, 15] } },
   elite: { first: [25, 15, 10], every: [30, 22, 16] },       // elites in rides: the first after this many seconds, then every
   obs: { gap: [1.3, 2.1], walls: 0.62, area: [1.9, 1.6, 1.4, 1.2, 1.05, 0.92, 0.82] },   // rows of obstacles this many seconds apart (× area: sparser early); walls (jump across) or blocks (jump)
   drop: { fall: 1.8, win: 0.35, half: 13 },                // falling things: start falling when you're 1.8 s away (brake to arrive after)
@@ -3857,6 +3857,7 @@ function newBlast(seed, zi, ch = advNewChar(), opt = {}) {
               boss: null, exitOpen: false, broken: new Set(), taken: new Set(), drops: new Map(), dead: false, won: false, events: [] };
   advStats(b);
   b.eliteT = BLAST.elite.first[blastRunNo(b)];
+  b.handoff = !!opt.handoff;
   return b;
 }
 // p.hp, p.shield, p.coins, p.xp live on the character (b.c) so they carry over
@@ -3986,6 +3987,15 @@ function blastHurt(b, dmg, why, env) {
   if (c.hp <= 0) { c.hp = 0; b.dead = true; b.events.push({ type: 'dead', why }); }
   return true;
 }
+// a monster on you bites: monster damage (zone, Hard, shield first, then plating), every step it's on you
+function blastBite(b, d, why) {
+  const p = b.p, c = b.c; if (b.dead || b.won) return;
+  d *= BLAST.zoneDmg[b.zi] * blastHardK(b, 'dmg') * (1 - p.up.armor);
+  const sh = Math.min(c.shield, d); c.shield -= sh; d -= sh; c.hp -= d;
+  b.biteAcc = (b.biteAcc || 0) + d;
+  if (b.time - (b.biteT || -9) > 0.4 && b.biteAcc > 0.5) { b.events.push({ type: 'hurt', d: b.biteAcc, sh: 0, why, bite: true }); b.biteAcc = 0; b.biteT = b.time; }
+  if (c.hp <= 0) { c.hp = 0; b.dead = true; b.events.push({ type: 'dead', why }); }
+}
 // a monster: near you (rides: ahead and to the sides; arenas: round the loop), or given where
 function blastSpawn(b, kind, opt = {}) {
   const p = b.p, T = b.tracks[p.track], F = BLAST.foes[kind], rng = b.rng, side = rng() < 0.5 ? -1 : 1, tough = blastTough(b);
@@ -4065,9 +4075,9 @@ function blastShotHits(b, f, d, crit) {
 function blastFire(b, from, n, dmgMul) {
   const p = b.p, range = BLAST.gun.range * (1 + p.up.range), cand = [];
   for (const f of b.foes) { const d = blastDist(blastFoePos(b, f), from); if (d < range + (f.kind === 'boss' ? f.r : 0)) cand.push([d, f]); }
-  cand.sort((a, c) => a[0] - c[0]);
-  const ei = cand.findIndex(([, f]) => f.kind === 'elite');
-  if (ei > 0) cand.unshift(cand.splice(ei, 1)[0]);
+  // elites first (their bolts always hit), then whatever is on you or close by with the least health, then the nearest
+  const rank = ([d, f]) => f.kind === 'elite' ? d - 1e7 : (f.latch || d < 220) ? f.hp * 100 - 1e6 : d;
+  cand.sort((a, c) => rank(a) - rank(c));
   const bi = cand.findIndex(([, f]) => f.kind === 'boss');
   if (bi > 0 && (p.glide || (p.priT = !p.priT))) cand.unshift(cand.splice(bi, 1)[0]);   // (gliding out to the boss: every volley)
   for (const [, f] of cand.slice(0, n)) {
@@ -4273,7 +4283,9 @@ function blastStep(b, inp, dt) {
       }
     }
     // the end of the ride: glide into the special stage; an arena cleared: its updraft ends the segment
-    if (!T.closed && p.s >= T.L - 2 && b.kind === 'maze') { b.mazeDue = true; b.events.push({ type: 'maze' }); return; }   // (the maze is played in the maze mode)
+    if (!T.closed && p.s >= T.L - 2 && (b.kind === 'maze' || (b.handoff && (b.kind === 'hunt' || b.kind === 'glide')))) {   // played in its own mode (the
+      b.mazeDue = true; b.events.push({ type: b.kind === 'maze' ? 'maze' : 'handover', kind: b.kind }); return;               // simulator keeps the loop versions)
+    }
     if (!T.closed && p.s >= T.L - 2) { blastFlyTo(b, { track: p.track + 1, s: 0, lane: Math.min(p.lane, 2) }); blastStage(b, p.track + 1); }
     else if (T.closed && b.exitOpen && T.kind !== 'boss') {
       const a = blastWrap(T, sPrev), e = blastWrap(T, p.s);
@@ -4325,6 +4337,7 @@ function blastStep(b, inp, dt) {
   }
   // monsters move and attack
   const lead = { x: me.x + pv.x * 0.35, y: me.y + pv.y * 0.35, z: me.z };
+  const shake = p.jump >= 0 && p.jump <= dt + 1e-9;            // a jump (or a jump across) starting shakes off whatever hangs on
   for (const f of b.foes.slice()) {
     f.t += dt;
     if (f.kind === 'boss') {                             // hovers far out, swoops into the middle now and then; spits at two of the three tracks
@@ -4375,14 +4388,26 @@ function blastStep(b, inp, dt) {
       if (d > 1500) b.foes.splice(b.foes.indexOf(f), 1);
       continue;
     }
-    // walkers, brutes (on the ground) and flyers home in on you
+    // walkers and flyers chase you (faster than you ride), then hang on and bite until they're shot; a jump or a
+    // switch of track shakes them off for a moment. Brutes (big, slow) just hit you if they reach you
+    f.shook = Math.max(0, (f.shook || 0) - dt);
+    if (f.latch) {
+      if (shake) { f.latch = null; f.shook = 0.7; f.x = me.x - fwd.tx * 80 + (rng() - 0.5) * 60; f.y = me.y - fwd.ty * 80 + (rng() - 0.5) * 60; b.events.push({ type: 'shake' }); continue; }
+      f.latch.a += dt * 1.6;
+      const R = 20 + f.r;
+      f.x = me.x + Math.cos(f.latch.a) * R; f.y = me.y + Math.sin(f.latch.a) * R; f.z = me.z + (f.kind === 'flyer' ? 16 : 4);
+      if (!up || p.glide) blastBite(b, F.dps * dt, f.kind);
+      continue;
+    }
     const tx = lead.x - f.x, ty = lead.y - f.y, tz = f.kind === 'flyer' ? lead.z + 6 - f.z : 0, d = Math.hypot(tx, ty, tz) || 1;
-    const sp = F.v + (f.kind === 'flyer' ? p.v * 0.7 : 0) + (f.arena ? 25 : 0);   // (arena monsters close in faster)
+    const sp = F.v + (F.chase ? p.v * F.chase : 0) + (f.arena ? 25 : 0);   // (arena monsters close in faster)
     f.x += tx / d * sp * dt + (f.kind === 'flyer' ? Math.sin(f.t * 3 + f.wob) * 25 * dt : 0); f.y += ty / d * sp * dt; f.z += tz / d * sp * dt;
-    if (d > 1600 && !f.arena) { b.foes.splice(b.foes.indexOf(f), 1); continue; }
-    if (f.kind === 'flyer') { if (blastDist(f, me) < f.r + 12) { blastHurt(b, F.dmg, 'flyer'); blastKill(b, f, 'touch'); } }
-    else if (Math.hypot(f.x - me.x, f.y - me.y) < f.r + 14 && me.z < 70 + f.r) {   // a walker reaches you (not high up)
-      if (blastHurt(b, F.dmg, f.kind)) { const k = 90 / (Math.hypot(f.x - me.x, f.y - me.y) || 1); f.x += (f.x - me.x) * k; f.y += (f.y - me.y) * k; }   // knocked back
+    if (d > 2200 && !f.arena) { b.foes.splice(b.foes.indexOf(f), 1); continue; }
+    const near = Math.hypot(f.x - me.x, f.y - me.y);
+    if (F.dps) {
+      if (f.shook <= 0 && near < f.r + 18 && (f.kind === 'flyer' ? Math.abs(f.z - me.z) < 40 : me.z < 90 + f.r) && mh < 20) { f.latch = { a: Math.atan2(f.y - me.y, f.x - me.x) }; b.events.push({ type: 'latch', kind: f.kind }); }
+    } else if (near < f.r + 14 && me.z < 70 + f.r) {         // a brute reaches you (not high up)
+      if (blastHurt(b, F.dmg, f.kind)) { const k = 90 / (near || 1); f.x += (f.x - me.x) * k; f.y += (f.y - me.y) * k; }   // knocked back
     }
   }
   // spit lands where you were going to be; elite bolts always find you
@@ -4502,6 +4527,7 @@ function blastBot(b, skill = 1) {
     for (const [oid, d] of b.drops) if (!d.done && d.o.lane === p.lane && d.o.s > p.s && p.brakeCool <= 0 && ok('drop' + oid)) out.brake = true;
   }
   if (p.jump >= 0) return out;
+  if (!T.closed && p.cool <= 0 && b.foes.filter(f => f.latch).length >= 2 && !T.obs.some(o => o.s > p.s && o.s - p.s < v * 1.2 && o.lane === p.lane && o.kind !== 'block')) { out.jump = true; return out; }   // shake them off
   if (T.kind === 'glide' && b.cars.length && T.pads.some(pad => { const d = ((pad - p.s) % T.L + T.L) % T.L; return d > 5 && d < 40; })
       && b.cars.some(k => { const d = ((k.s - p.s) % T.L + T.L) % T.L; return d > 250 && d < 900; })) { out.jump = true; return out; }   // up off a pad, with a car ahead to chase
   if (b.cars && b.cars.length) {                           // on the rails: never run into a car (jump a small one, else go across)
@@ -6556,7 +6582,7 @@ function updateHUD() {
   }
   if (mode === 'run' && run && run.hunt) {
     labTime.textContent = 'Kills'; labBest.textContent = 'Level';
-    timeEl.textContent = `${run.hunt.kills}/${run.hunt.quota}`;
+    timeEl.textContent = advHunt ? `${run.hunt.kills}` : `${run.hunt.kills}/${run.hunt.quota}`;
     speedEl.textContent = `${Math.round(run.p.v * KMH)} km/h`;
     bestEl.textContent = String(run.hunt.level);
     return;
@@ -6664,6 +6690,7 @@ function leaveRun() {
 }
 function showTitle() {
   if (advMaze) { scene.remove(advMaze.g); ({ maze3D, traffic, mazeLevel, randomMaze, mazeLoops } = advMaze.prev); advMaze = null; }
+  advHunt = null; advGlide = null;
   leaveRun();
   closeGarage();
   mode = 'maze'; huntLevel = null;
@@ -6707,11 +6734,12 @@ const GUIDE = {
     'The main mode: one coaster and its dog ride from the plains to space. The dog shoots the nearest monsters by itself; you keep the coaster alive.',
     'Each area: five segments (about a minute of track, then a special stage), then a last ride and the boss. Every area has each special stage once or twice:',
     'Elite arena: a loop full of monsters and winged elites; kill them all, then ride into the updraft.',
-    'Hunt: the dog is knocked off and you aim (drag, or hold ← →; the gun fires through the crosshair). Survive a minute.',
-    'Glide\'n\'dive arena (no dog, no gun): jump on a blue pad, glide over a monster car and hold Jump to dive on it. Small cars can be jumped, trucks can\'t; running into one or a slow dive costs 50.',
+    'Hunt: you ride the area\'s Monster Hunt course and the dog is knocked off, so you aim (drag, hold ← → or tilt the phone; the gun fires through the crosshair). Survive a minute.',
+    'Glide\'n\'dive (no dog, no gun): the area\'s Glide\'n\'dive circuit. Jump off the humps and cliffs, glide over a monster car and hold Jump to dive on it; smash them all. A crash or a failed dive costs 50 and puts you back on the rails.',
     'Maze: find the finish (8 loops in the plains, 20 in space, no trains) while monsters keep coming, stronger the longer you take. A crash costs 50 and starts the maze again.',
     'On the track: close tracks (← → / ◀ ▶ jump you across: striped walls need that, blocks need a Jump), one track (hold ← or → to lean away from bars, Jump blocks, Brake when a rock starts falling on you) and two far tracks (lean before the split: one branch is blocked).',
     'Brake (↓) slows you hard for a second, then needs 3 s. Jump (↑ / Space) has a short cooldown.',
+    'Walkers and flyers chase you and hang on, biting until the dog shoots them: jump or jump across to shake them off. The dog shoots elites first, then whatever is on you with the least health.',
     'Health 100. Anything that isn\'t a monster (walls, blocks, bars, falling things, missing the tracks) costs 50; Bumpers bring it down to 30 at best. Shield (from kills, with Soul shield) only stops monster damage. Self repair mends up to 2 a second.',
     'Kills give experience: a level up offers 3 augment cards (silver, gold, diamond). Up to 10 different augments, each up to level 3; Mastery in the shop raises that to 6. One special power per run.',
     'Every level up: +1 max health, mends 10, and you go 5% faster (about 3× as fast by level 40). Levels stop at 50.',
@@ -7001,6 +7029,7 @@ function runSimStep(input, now) {
   runStep(run, input, STEP);
   runPress.jump = runPress.brake = false;
   input.jump = input.brake = false;
+  if (advHunt) { advHuntStep(now); return; }
   if (run.hunt && run.hunt.won) { state = 'won'; crashTime = now; countEl.textContent = ''; SFX.play('finish'); return; }
   if (run.p.dead) {
     state = 'crashed'; crashTime = now; countEl.textContent = '';
@@ -7830,7 +7859,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_5', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_6', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
@@ -8971,6 +9000,8 @@ function madSimStep(input, now) {
   madStep(mad, input, STEP);
   runPress.jump = false;
   for (const ev of mad.events.splice(0)) madEvent(ev);
+  if (advGlide && advGlideStep(now)) return;
+  if (advGlide) return;
   if (mad.won) {                                                     // campaign: every monster car smashed
     state = 'won'; crashTime = now; countEl.textContent = '';
     SFX.play('finish');
@@ -9652,7 +9683,7 @@ function drawRaceHud() {
 }
 
 /* ----- Blast Ride (browser): the runs and arenas, monsters, shots, level-up cards and HUD ----- */
-const BLAST_VERSION = 'Adventure test 2 (hunts, Glide\'n\'dive arenas and mazes; the main mode: plains to space with one character; dog gunner, shop, augments with levels, checkpoints, +5% speed a level; shop 100/200/300, full health and a save after every segment)';
+const BLAST_VERSION = 'Adventure test 3 (hunts and Glide\'n\'dive stages in their own modes; monsters chase and cling; hunts, Glide\'n\'dive arenas and mazes; the main mode: plains to space with one character; dog gunner, shop, augments with levels, checkpoints, +5% speed a level; shop 100/200/300, full health and a save after every segment)';
 const BLAST_TIER = [['Silver', '#c7ced8', '#20263a'], ['Gold', '#ffcf3f', '#2a1f00'], ['Diamond', '#7fe6ff', '#062a38']];
 const BLAST_STAGE_NAME = { run: 'Ride', arena: 'Elite arena', boss: 'Boss', hunt: 'Hunt', glide: 'Glide\'n\'dive arena', maze: 'Maze' };
 // the hunt: you look round (drag, or hold ← →) and the gun fires through the crosshair in the middle of the screen
@@ -9865,7 +9896,7 @@ function showBlastReady() {
 // a segment starts (the run's character, where it is)
 function resetBlast() {
   const plan = advPlan(adv.seed, adv.zi);
-  blast = newBlast(advSegSeed(adv.seed, adv.zi, adv.seg), adv.zi, adv.ch, { seg: adv.seg, kind: plan[adv.seg], hard: adv.hard, pending: adv.pending || 0 }); adv.pending = 0;
+  blast = newBlast(advSegSeed(adv.seed, adv.zi, adv.seg), adv.zi, adv.ch, { seg: adv.seg, kind: plan[adv.seg], hard: adv.hard, pending: adv.pending || 0, handoff: true }); adv.pending = 0;
   dropBlastWorld();
   buildBlastWorld();
   runPress.jump = false; blastPress.hop = 0;
@@ -9975,6 +10006,7 @@ function blastSimStep(input, now) {
     else if (ev.type === 'lock') { SFX.play('whoosh'); pop('LOCKED ON', 700, true); }
     else if (ev.type === 'bounce') pop('TOO SLOW! Hold dive to come down hard', 1200);
     else if (ev.type === 'maze') startAdvMaze();
+    else if (ev.type === 'handover') { if (ev.kind === 'hunt') startAdvHunt(); else startAdvGlide(); }
     else if (ev.type === 'arena') pop(ev.boss ? 'THE BOSS\'S LOOP' : `ELITE ARENA: kill all ${ev.n} to get out`, 2000, true);
     else if (ev.type === 'clear') { SFX.play('zone'); pop('ALL CLEAR! Ride round into the updraft', 2600, true); }
     else if (ev.type === 'updraft' || ev.type === 'launch') SFX.play('rise');
@@ -10074,6 +10106,131 @@ function drawAdvMazeHud() {
   roundRect(x + 10, y + 28, w - 20, 10, 5); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
   roundRect(x + 10, y + 28, (w - 20) * clamp(c.hp / mx, 0, 1), 10, 5); ctx.fillStyle = c.hp / mx < 0.35 ? '#ff3b30' : '#3ecf5a'; ctx.fill();
   ctx.font = '600 11px Fredoka, system-ui, sans-serif'; ctx.fillStyle = C.muted; ctx.fillText('Find the finish fast: the monsters keep getting stronger', x + 10, y + 50);
+}
+// a health panel for the stages played in other modes (top: over the Hunt's hearts; else at the bottom)
+function drawAdvStageHud(c, title, note, top) {
+  const Wd = W, Hp = H_px(), mx = advMaxHp(c), x = 12, w = Math.min(260, Wd * 0.5), y = top ? 54 : Hp - 70;
+  roundRect(x, y, w, 66, 12); ctx.globalAlpha = 0.96; ctx.fillStyle = C.panel; ctx.fill(); ctx.globalAlpha = 1; ctx.strokeStyle = C.edge; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.textAlign = 'left'; ctx.fillStyle = C.text || '#20263A'; ctx.font = '700 14px Fredoka, system-ui, sans-serif';
+  ctx.fillText(`❤ ${Math.ceil(c.hp)} / ${Math.round(mx)}` + (c.shield >= 0.5 ? `  🔰 ${Math.floor(c.shield)}` : '') + `   ${title}`, x + 10, y + 20);
+  roundRect(x + 10, y + 28, w - 20, 10, 5); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
+  roundRect(x + 10, y + 28, (w - 20) * clamp(c.hp / mx, 0, 1), 10, 5); ctx.fillStyle = c.hp / mx < 0.35 ? '#ff3b30' : '#3ecf5a'; ctx.fill();
+  ctx.font = '600 11px Fredoka, system-ui, sans-serif'; ctx.fillStyle = C.muted; ctx.fillText(note, x + 10, y + 55);
+}
+// leave the Adventure's world for another mode (it stays built, just hidden) and come back to it
+function advHideRun() { if (blastW) { blastW.g.visible = false; for (const m of [blastW.wing, blastW.dog, blastW.deck, blastW.bubble]) m.visible = false; } delete document.body.dataset.blast; }
+function advBackToRun(b, won, ups) {
+  mode = 'blast'; document.body.dataset.mode = 'run'; document.body.dataset.blast = '1'; delete document.body.dataset.hunt; delete document.body.dataset.mad;
+  huntLevel = null; blast = b; b.mazeDue = false;
+  if (blastW) blastW.g.visible = true;
+  if (won) { b.level = b.c.level; b.pending += ups || 0; b.won = true; } else b.dead = true;
+  applyZoneEnv(0, true); overlay.hidden = true;
+  state = won ? 'won' : 'crashed'; crashTime = performance.now(); countEl.textContent = '';
+}
+// ---- the hunt stage, played in Monster Hunt (the area's course, no boss): the dog's knocked off, you aim; survive a
+// minute. A monster or throw reaching you = monster damage, broken track / a falling thing = a crash (50); kills give
+// experience; your build sets the gun ----
+let advHunt = null;
+function startAdvHunt() {
+  const b = blast, c = b.c;
+  advHunt = { b, t: 0, ups: 0 };
+  advHideRun();
+  mode = 'run'; document.body.dataset.mode = 'run'; document.body.dataset.hunt = '1';
+  huntLevel = b.zi + 1;
+  for (const pc of runWorld.pieces.keys()) dropRunPiece(pc);
+  runWorld.occ.clear(); runWorld.trk.clear(); runWorld.terrains = [];
+  huntClear();
+  huntLook.yaw = 0; huntLook.pitch = 0.06; huntLook.drag = null; huntLook.tip0 = null; huntLook.base.set(0, 0, 0);
+  const gun = clamp(Math.round(c.items.dmg + advUp(c, 'rate') * 5 + advUp(c, 'dmg') * 3), 0, 6);
+  run = newHunt(advSegSeed(b.seed, b.zi, 70 + b.seg), huntLevel, { gun, life: 0, hearts: 5, hard: b.hard });
+  run.hunt.quota = 1e9;                                   // no boss: just survive
+  runPress.jump = false; elapsed = 0; particles = []; cam.shake = 0;
+  syncRunWorld();
+  runWorld.lastZone = null; runWorld.carY = null; runWorld.toast = { text: `HUNT! The dog's knocked off: aim and survive ${BLAST.hunt.time} s`, until: performance.now() + 3000 };
+  for (const f of runWorld.fallers) runWorld.group.remove(f.mesh);
+  runWorld.fallers = [];
+  applyZoneEnv(0, true); cam.mode = 'follow'; updateCamera(0, true);
+  overlay.hidden = true; state = 'countdown'; countSteps = 0;
+}
+function advHuntStep(now) {
+  const A = advHunt, b = A.b, c = b.c, H = run.hunt;
+  let crash = false;
+  for (const ev of H.events) {
+    if (ev._adv) continue; ev._adv = true;
+    if (ev.type === 'fellin' || ev.type === 'crushed') crash = true;
+    else if (ev.type === 'hurt') {
+      let d;
+      if (crash) { d = Math.max(BLAST.envMin, BLAST.env - advUp(c, 'bumper')); crash = false; }
+      else { d = 10 * BLAST.zoneDmg[b.zi] * blastHardK(b, 'dmg') * (1 - advUp(c, 'armor')); const sh = Math.min(c.shield, d); c.shield -= sh; d -= sh; }
+      c.hp -= d;
+    } else if (ev.type === 'kill') {
+      A.ups += advGainXp(c, BLAST.foes.walker.xp * (1 + advUp(c, 'xp')) * (b.hard ? BLAST.hard.xp : 1));
+      c.shield = Math.min(BLAST.shieldMax, c.shield + advUp(c, 'shield'));
+    }
+  }
+  H.hearts = H.maxHearts; if (run.p.dead === 'hunt') run.p.dead = null;   // (your health is the run's, not hearts)
+  if (advUp(c, 'regen') > 0) c.hp = Math.min(advMaxHp(c), c.hp + Math.min(BLAST.regenMax, advUp(c, 'regen')) * STEP);
+  A.t += STEP;
+  if (c.hp <= 0) { c.hp = 0; advHuntEnd(false); return; }
+  if (A.t >= BLAST.hunt.time || run.p.dead) advHuntEnd(!run.p.dead || A.t >= BLAST.hunt.time);
+}
+function advHuntEnd(won) {
+  const A = advHunt; advHunt = null;
+  for (const pc of runWorld.pieces.keys()) dropRunPiece(pc);
+  runWorld.occ.clear(); runWorld.trk.clear(); huntClear(); run = null;
+  if (won) SFX.play('finish');
+  advBackToRun(A.b, won, A.ups);
+}
+// ---- the Glide'n'dive stage, played in Glide'n'dive (the area's circuit, its monster cars): no dog, no gun; a crash
+// or a failed dive costs 50 and puts you back on the rails; smashing them all gives a fixed experience ----
+let advGlide = null;
+function startAdvGlide() {
+  const b = blast;
+  advGlide = { b };
+  advHideRun();
+  mode = 'mad'; document.body.dataset.mode = 'run'; document.body.dataset.mad = '1';
+  madMode = 'camp'; madLevel = b.zi + 1; madZone = b.zone;
+  mad = newMadness(advSegSeed(b.seed, b.zi, 80 + b.seg), { mode: 'camp', level: b.zi + 1, hard: b.hard });
+  if (madWorld && (madWorld.level !== mad.level || !runWorld.group.children.includes(madWorld.g))) {
+    runWorld.group.remove(madWorld.g);
+    madWorld.g.traverse(o => { if (o.geometry && !Object.values(GEO).includes(o.geometry)) o.geometry.dispose(); });
+    if (madWorld.g.userData.glider) runWorld.player.g.remove(madWorld.g.userData.glider);
+    for (const m of madWorld.foes.values()) runWorld.group.remove(m, m.userData.pin);
+    for (const d of madWorld.fx) runWorld.group.remove(d.mesh);
+    madWorld = null;
+  }
+  if (!madWorld) buildMadWorld();
+  madWorld.g.visible = true;
+  for (const d of madWorld.fx) runWorld.group.remove(d.mesh);
+  madWorld.fx = []; madWorld.pops = [];
+  for (const t of madWorld.trees) t.visible = ['plains', 'mountains', 'sea'].includes(mad.zone);
+  for (const m of madWorld.foes.values()) runWorld.group.remove(m, m.userData.pin);
+  madWorld.foes.clear(); madWorld.warned.clear();
+  runPress.jump = false; elapsed = 0; particles = []; cam.shake = 0;
+  applyZoneEnv(0, true); cam.mode = 'follow'; updateCamera(0, true);
+  overlay.hidden = true; state = 'countdown'; countSteps = 0;
+}
+function advGlideStep(now) {                              // after each Glide'n'dive step; true when the stage is over
+  const b = advGlide.b, c = b.c, p = mad.p;
+  if (mad.won) { advGlideEnd(true); return true; }
+  if (p.dead) {                                             // a crash: 50 off your health, then back on the rails
+    const at = madPlayerPos(mad); explode(at.x, at.y, Math.max(4, at.z + 10)); SFX.play('crash'); cam.shake = 1;
+    c.hp -= Math.max(BLAST.envMin, BLAST.env - advUp(c, 'bumper'));
+    if (c.hp <= 0) { c.hp = 0; advGlideEnd(false); return true; }
+    Object.assign(p, { on: true, s: p.lastS, v: 200, pos: null, vel: null, dead: null, airT: 0, jumpCd: 0.5, lock: null, diveAt: null });
+    runWorld.toast = { text: `CRASH! −${Math.round(Math.max(BLAST.envMin, BLAST.env - advUp(c, 'bumper')))}`, until: now + 1500 };
+  }
+  return false;
+}
+function advGlideEnd(won) {
+  const b = advGlide.b; advGlide = null;
+  if (madWorld) madWorld.g.visible = false;
+  for (const m of madWorld ? madWorld.foes.values() : []) runWorld.group.remove(m, m.userData.pin);
+  if (madWorld) { madWorld.foes.clear(); if (madWorld.g.userData.glider) madWorld.g.userData.glider.visible = false; }
+  mad = null;
+  const ups = won ? advGainXp(b.c, BLAST.maze.xp(b.zi)) : 0;
+  if (won) SFX.play('finish');
+  advBackToRun(b, won, ups);
 }
 // the shop: spend coins on items for the rest of the run; then on to the next segment
 function showAdvShop(title) {
@@ -10466,6 +10623,7 @@ function loop(now) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (state !== 'ready' || overlay.hidden) drawMadHud();
+    if (advGlide && mad) drawAdvStageHud(advGlide.b.c, `🚗 ${mad.foes.filter(f => !f.dead).length} to smash`, 'Glide over a car, then dive on it. Crashes cost health', false);
   } else if (mode === 'run' && run) {
     updateCamera(frame, false);
     syncScene();
@@ -10474,6 +10632,7 @@ function loop(now) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (state !== 'ready' || overlay.hidden) { if (run.hunt) drawHuntHud(); else drawRunHud(); }
+    if (advHunt && run) drawAdvStageHud(advHunt.b.c, `⏱ ${Math.max(0, Math.ceil(BLAST.hunt.time - advHunt.t))} s`, 'Survive! The dog is off: aim with the crosshair', true);
   } else {
     updateCamera(frame, false);
     syncScene();

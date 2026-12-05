@@ -420,18 +420,24 @@ wrapper that shows that file offline.
   rides the same course. **The special stages** (`BLAST.specials`; the user: every kind at least once an area, at most
   twice: `advPlan` = all four + one again, shuffled):
   **elite arena** (a loop of 3 tracks full of monsters and elites; kill them all, then ride into the updraft);
-  **hunt** (`kind 'hunt'`, the user's design: the dog is knocked off and you aim yourself; survive `hunt.time` 60 s on a
-  loop while walkers and flyers come from all round (`hunt.every`), then the updraft; the gun fires along `input.aim`
-  (straight shots `shotV`, `straight: true`) every gun interval; browser: free look `advLook` (drag, or hold ← →),
-  `advHunting`, a fixed crosshair, aim help 60 / 100 px (`advAim`), red arrows to monsters off screen; kills give
-  experience as usual);
-  **Glide'n'dive arena** (`kind 'glide'`, the user: like the mode, no dog / gun / experience from kills, health carries
-  over: `BLAST.cars`, `b.cars`, `blastCarPos`, `blastSmashCar`): 3 + ⌊area / 2⌋ monster cars (every third a truck,
-  `madFoeGeometry`) drive round the loop at a fixed speed (`cars.v` × base, so the glider can catch them; you're faster
-  on the rails); running into one is a crash (50; jump the small ones, 16 tall; trucks 44 can't be jumped); jump on a
-  blue pad to glide; holding dive locks on to the nearest car below (`lock`) and steers to where it will be; coming down
-  on it at ≥ `stompV` smashes it (a few coins; back on the rails there); slower = a failed dive (50) and a bounce; all
-  smashed: a fixed experience (`maze.xp`) and the updraft;
+  **hunt** (`kind 'hunt'`, the user's design: the dog is knocked off and you aim yourself; survive `hunt.time` 60 s);
+  **Glide'n'dive stage** (`kind 'glide'`, the user: like the mode, no dog / gun / experience from kills, health carries
+  over; failed dives and collisions cost 50 instead of ending it; a few coins a car; a fixed experience (`maze.xp`) for
+  smashing them all).
+  **The user: the hunt and the Glide'n'dive stage are played in their own modes, not on a loop** (test 3): with
+  `opt.handoff` (the game sets it) the ride ends like the maze's (`b.mazeDue`, event 'handover') and the browser hands
+  over: **`startAdvHunt`** = Monster Hunt's course for the area (`newHunt(.., level = area + 1, { gun from your build:
+  Gun items + Rapid fire + Heavy rounds })`, `quota` 1e9 so no boss, free look / crosshair / aim help as in Monster
+  Hunt); `advHuntStep` (after each `runStep`) turns hearts into your health (a monster or throw reaching you = 10 ×
+  `zoneDmg` monster damage through shield and plating; broken track / a falling thing ('fellin' / 'crushed') = a crash,
+  50), keeps the hearts full, gives experience and shield per kill, ends after 60 s (`advHuntEnd`); **`startAdvGlide`**
+  = Glide'n'dive's circuit for the area (`newMadness(.., { mode: 'camp', level: area + 1 })`, its monster cars);
+  `advGlideStep` (after each `madStep`): `p.dead` = a crash (50) and you're put back on the rails where you were
+  (`p.lastS`), `mad.won` = cleared + the fixed experience (`advGlideEnd`). Both draw a health panel
+  (`drawAdvStageHud`), hide the run's world while they play (`advHideRun`) and come back with `advBackToRun`. The core
+  still has loop versions of both stages (`blastArena(.., 'hunt' / 'glide')`, aimed shots `input.aim` / `straight`,
+  monster cars `BLAST.cars` / `b.cars` / `blastSmashCar` with a dive lock-on): **only the simulator and tests use them**
+  (no `handoff`), as stand-ins for the modes.
   **maze** (`kind 'maze'`, the user: no traffic, monsters attack all the time and give no experience, hitting harder and
   coming faster with time; a fixed experience for getting out; ~8 loops in the plains → ~20 in space): the ride ends with
   `b.mazeDue` (event 'maze') and the browser hands over to the maze mode (`startAdvMaze`: `mazeLoops` =
@@ -456,7 +462,13 @@ wrapper that shows that file offline.
   after a share of the obstacle rows (`coin.rows` × `obs.area`, so the same coins an area however sparse; `taken`), one
   row on the open branch of a far split, and a few from elites, brutes and the boss (`coin.kill`).
   Monsters as in Blast Ride (walkers, flyers, chargers down a line, spitters (a red ring: jump, switch or brake), brutes,
-  winged elites whose bolts always hit), models from `AREAS` (`blastLook`).
+  winged elites whose bolts always hit), models from `AREAS` (`blastLook`). **Monsters chase and cling** (test 3, the
+  user: they shouldn't just ride past): walkers and flyers chase at `chase` × your speed; once they reach you they hang
+  on (`f.latch`, circling you) and bite `dps` a second (`blastBite`: monster damage through shield and plating, no
+  invulnerability) until they're shot, so they pile up if the gun can't keep up; a jump or a jump across shakes them all
+  off for `shook` 0.7 s (event 'shake'); walkers can't reach you high up; brutes (big, slow) still just hit and get knocked
+  back. Spawns `spawn.rate` 0.8 → 1.3 a second. **Targeting** (`blastFire`): elites first, then whatever is on you or
+  within 220 with the least health, then the nearest.
   **Controls:** ← → tap = jump across to the next close track, hold = lean (bars, far splits); ↑ / Space / Jump = jump
   (`jumpCool` 0.35 s); ↓ / Brake = a hard brake for `brakeT` 1 s at 35% speed, then `brakeCool` 3 s.
   **Health** (on the character `ch.hp`, carried between segments): 100 (`BLAST.hp`) + shop Armour + Tough frame.
