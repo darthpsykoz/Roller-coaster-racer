@@ -2054,7 +2054,7 @@ function huntSpawn(run, view) {
   const H = run.hunt, rng = H.rng, L = H.level, g = huntGun(run), p = run.p;
   const make = def => {
     const k = 1 + HUNT.hpGrow * (L - 1);
-    const m = { id: H.nextId++, name: def.name, move: def.move, hp: Math.round(def.hp * k), r: def.r * HUNT.big, v: def.v * HUNT.foeSpeed * (1 + HUNT.speedGrow * (L - 1)), wob: def.wob || 0, t: rng() * 6 };
+    const m = { id: H.nextId++, name: def.name, move: def.move, hp: H.adv ? def.hp * k * H.adv.hp : Math.round(def.hp * k), r: def.r * HUNT.big, v: def.v * HUNT.foeSpeed * (1 + HUNT.speedGrow * (L - 1)), wob: def.wob || 0, t: rng() * 6 };
     m.maxHp = m.hp;
     return m;
   };
@@ -2184,11 +2184,11 @@ function huntStep(run, input, dt) {
   // monsters: keep them coming until the quota is reached, then the boss
   const alive = H.foes.length;
   H.spawnT -= dt;
-  if (!H.boss && H.spawnT <= 0 && alive < HUNT.maxAlive[0] + HUNT.maxAlive[1] * L && H.kills + alive < H.quota) {
+  if (!H.boss && H.spawnT <= 0 && alive < HUNT.maxAlive[0] + HUNT.maxAlive[1] * L + (H.adv ? H.adv.more : 0) && H.kills + alive < H.quota) {
     huntSpawn(run, input.view);
     if (H.rng() < HUNT.pair && H.kills + alive + 1 < H.quota) huntSpawn(run, input.view);     // two at once
     const prog = Math.min(1, H.kills / H.quota), ramp = HUNT.spawnRamp[0] + (HUNT.spawnRamp[1] - HUNT.spawnRamp[0]) * prog;   // slow at first, busy near the boss
-    H.spawnT = HUNT.spawnAvg[L - 1] * ramp * (0.6 + 0.8 * H.rng());
+    H.spawnT = HUNT.spawnAvg[L - 1] * ramp * (0.6 + 0.8 * H.rng()) * (H.adv ? H.adv.spawn : 1);
   }
   if (!H.boss && H.kills >= H.quota) {
     const b = HUNT_BOSS[H.zone];
@@ -2281,7 +2281,7 @@ function huntStep(run, input, dt) {
       b.dead = true;
       if (tg.body) { huntBodyHit(run, tg.c); break; }
       if (tg.part) { huntPartHit(run, m, tg.c); break; }
-      m.hp--;
+      m.hp -= H.adv && !H.shots.includes(m) ? H.adv.dmg : 1;   // (the Adventure's hunt: your build's damage)
       if (m.hp > 0) { H.events.push({ type: 'hit', at: tg.c }); break; }
       m.dead = 'shot';
       if (H.shots.includes(m)) huntShotDown(run, m);
@@ -3545,7 +3545,8 @@ const BLAST = {
   segs: 4,                                                 // segments in an area (the user: a maze, a Glide'n'dive, a hunt, then the boss)
   specials: ['maze', 'glide', 'hunt'],                     // the special stages, in this order
   // hunt: the dog is knocked off and you aim (a fixed crosshair); survive `time` s (monsters from all round) to open the way out
-  hunt: { time: 60, every: 1.25, ring: [450, 800], shotV: 2600, life: 0.35 },
+  hunt: { time: 60, every: 1.25, ring: [450, 800], shotV: 2600, life: 0.35,
+          hp: 3.2, hpPow: 0.6, spawn: [0.32, 0.29], spawnArea: [1, 1, 1, 1, 1, 1.1, 1.5], more: [2, 3], hit: [0.07, 0.088] },   // (Hard's extra comes in over the areas: 30% in the plains → all of it in space)   // (a monster reaching you: hit × your max health (Normal, Hard), less plating and shield)   // (played in Monster Hunt: monsters × hp × the area's health, ÷ the base walker's; spawn pace ×; more at once (Normal, Hard); a monster reaching you: dmg × the area's damage)
   // Glide'n'dive arena (gun off): monster cars drive round the loop; glide off a pad and dive onto them (`stompV`);
   // touching one on the rails is a crash; small ones (16 tall) can be jumped, trucks (44) can't
   cars: { n: zi => 3 + Math.floor(zi / 2), v: 0.72, small: 16, big: 44, stompV: 110, reach: 40, lock: 320, coins: 3 },   // (no dog, gun or experience here)
@@ -3625,7 +3626,6 @@ const BLAST = {
 const BLAST_UP = {
   rate:       { name: 'Rapid fire',      icon: '🔫', vals: [0.08, 0.14, 0.24], text: v => `Fire rate +${Math.round(v * 100)}%` },
   dmg:        { name: 'Heavy rounds',    icon: '💥', vals: [0.1, 0.18, 0.3],   text: v => `Damage +${Math.round(v * 100)}%` },
-  multi:      { name: 'Twin guns',       icon: '🎯', vals: [0.2, 0.4, 0.6],     text: v => blastMultiText(v) },   // (the user: strength Y = floor(Y) more targets at full damage, and one more at what's left)
   range:      { name: 'Long barrel',     icon: '🔭', vals: [0.08, 0.14, 0.24], text: v => `Range +${Math.round(v * 100)}%` },
   crit:       { name: 'Sharpshooter',    icon: '✴️', vals: [0.05, 0.09, 0.15], text: v => `+${Math.round(v * 100)}% chance of a double-damage hit` },
   maxhp:      { name: 'Tough frame',     icon: '❤️', vals: [15, 25, 40],       text: v => `Max health +${Math.round(v)}, and mend ${Math.round(v)}` },
@@ -3929,7 +3929,7 @@ function swarmStep(sw, me, c, dt) {
     const range = (wid === 'sword' ? blastSp.swordR : S.range * (wid === 'shotgun' ? blastSp.shotgunRange : 1)) * (1 + up('range'));
     const list = sw.foes.map(f => [Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z), f]).filter(([d]) => d < range).sort((a, b) => a[0] - b[0]);
     if (list.length) {
-      const Y = up('multi'), full = 1 + Math.floor(Y + 1e-9), mults = Array(full).fill(1); if (Y + 1 - full > 0.005) mults.push(Y + 1 - full);
+      const mults = [1];   // (one target: Twin guns is gone, the Shotgun shoots more)
       const base = BLAST.gun.dmg * advDmgMul(c) * advWpMul(c), tg = list.slice(0, wid === 'sword' ? Math.max(blastSp.swordHits, mults.length) : mults.length).map(([, f]) => f);
       tg.forEach((f, i) => { const crit = rng() < up('crit'), d = base * (mults[i] ?? 1) * (crit ? 2 : 1);
         if (wid === 'sword') { f.hp -= d; return; }
@@ -4139,7 +4139,8 @@ function blastGunEvery(b) {
   return BLAST.gun.every / (1 + p.up.rate) * (w && w.id === 'bazooka' ? blastSp.bazookaSlow : 1);
 }
 // fire at the nearest monsters in range; an elite in range comes first (it's the one hurting you); a boss every other volley
-// Y: extra targets (Twin guns: floor(Y) more at full damage and one more at what's left); the weapon type changes how
+// Y: extra targets (floor(Y) more at full damage and one more at what's left; 0 now Twin guns is gone, the user: the
+// Shotgun shoots more); the weapon type changes how
 function blastFire(b, from, Y, dmgMul, own = true) {
   const p = b.p, w = own ? b.c.weapon : null, wl = w ? p.wS : 0, cand = [];
   const range = (w && w.id === 'sword' ? blastSp.swordR : BLAST.gun.range * (w && w.id === 'shotgun' ? blastSp.shotgunRange : 1)) * (1 + p.up.range);
@@ -4218,6 +4219,13 @@ function blastSmashCar(b, k) {
   const pos = blastCarPos(b, k), mul = k.big ? 2 : 1;
   const coins = BLAST.cars.coins * mul * (1 + p.up.greed); c.coins += coins; b.coinsGot += coins;   // (no experience in this stage)
   b.events.push({ type: 'carsmash', id: k.id, big: k.big, pos: { x: pos.x, y: pos.y, z: pos.z }, coins });
+}
+// the Adventure's hunt stage, played in Monster Hunt: monsters as tough as the area's (its walker ×hp × zoneHp, Hard
+// more), your build's damage a shot, twice as many coming and more at once (more again in Hard)
+function advHuntTune(b) {
+  const H = BLAST.hunt, base = HUNT_FOES[b.zone][0].hp;
+  const hk = b.hard ? 0.3 + 0.7 * b.zi / 6 : 0, mix = a => a[0] + (a[1] - a[0]) * hk;
+  return { hp: H.hp * BLAST.zoneHp[b.zi] ** H.hpPow * (1 + BLAST.segHp * b.seg) * blastHardK(b, 'hp') / base, dmg: advDmgMul(b.c) * advWpMul(b.c), spawn: mix(H.spawn) * H.spawnArea[b.zi] / Math.sqrt(blastMore(b)), more: Math.round(mix(H.more)), hit: mix(H.hit) };
 }
 // the boss is open to your gun: on the innermost track (a ranged boss: only while you glide)
 function blastBossOpen(b) {
@@ -4574,7 +4582,7 @@ function blastStep(b, inp, dt) {
   if (huntNow) {                                            // the dog's off: your gun fires along your aim (the crosshair)
     if (p.gunT <= 0 && inp.aim) {
       p.gunT = BLAST.gun.every / (1 + p.up.rate);
-      const n = 1 + Math.floor(p.up.multi + 1e-9), H = BLAST.hunt;
+      const n = 1, H = BLAST.hunt;
       for (let i = 0; i < n; i++) {
         const sp2 = (i - (n - 1) / 2) * 0.05, ca = Math.cos(sp2), sa = Math.sin(sp2), a = inp.aim;
         const dx = a.x * ca - a.y * sa, dy = a.x * sa + a.y * ca, crit = rng() < p.up.crit;
@@ -4582,8 +4590,8 @@ function blastStep(b, inp, dt) {
       }
       b.events.push({ type: 'shoot' });
     }
-  } else if (!gunOff && p.gunT <= 0) p.gunT = blastFire(b, { x: me.x, y: me.y, z: me.z + 10 }, p.up.multi, 1) ? blastGunEvery(b) : 0.05;
-  if (p.pounce && !gunOff && !huntNow) { blastFire(b, { x: me.x, y: me.y, z: me.z + 10 }, p.up.multi, p.up.pounce); b.events.push({ type: 'pounce' }); }   // (Pounce: a free volley as you jump)
+  } else if (!gunOff && p.gunT <= 0) p.gunT = blastFire(b, { x: me.x, y: me.y, z: me.z + 10 }, 0, 1) ? blastGunEvery(b) : 0.05;
+  if (p.pounce && !gunOff && !huntNow) { blastFire(b, { x: me.x, y: me.y, z: me.z + 10 }, 0, p.up.pounce); b.events.push({ type: 'pounce' }); }   // (Pounce: a free volley as you jump)
   p.pounce = false;
   const sp = c.summon;
   if (sp && sp.id === 'drone' && !gunOff) { p.droneT -= dt; if (p.droneT <= 0) { const dp = { x: me.x - fwd.ty * 35, y: me.y + fwd.tx * 35, z: me.z + 45 }; p.droneT = blastFire(b, dp, 0, 0.8, false) ? blastSp.droneEvery(p.sS) : 0.05; } }
@@ -8021,7 +8029,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_16', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_17', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
@@ -9845,7 +9853,7 @@ function drawRaceHud() {
 }
 
 /* ----- Blast Ride (browser): the runs and arenas, monsters, shots, level-up cards and HUD ----- */
-const BLAST_VERSION = 'Adventure test 8 (a tail you can see sweep; bosses hit harder, less health; quieter plains)';
+const BLAST_VERSION = 'Adventure test 9 (a tail you can time; no Twin guns; a hunt with teeth)';
 const BLAST_TIER = [['Silver', '#c7ced8', '#20263a'], ['Gold', '#ffcf3f', '#2a1f00'], ['Diamond', '#7fe6ff', '#062a38']];
 const BLAST_STAGE_NAME = { run: 'Ride', arena: 'Elite arena', boss: 'Boss', hunt: 'Hunt', glide: 'Glide\'n\'dive arena', maze: 'Maze' };
 // the hunt: you look round (drag, or hold ← →) and the gun fires through the crosshair in the middle of the screen
@@ -10317,6 +10325,7 @@ function startAdvHunt() {
   const gun = clamp(Math.round(c.items.dmg + advUp(c, 'rate') * 5 + advUp(c, 'dmg') * 3), 0, 6);
   run = newHunt(advSegSeed(b.seed, b.zi, 70 + b.seg), huntLevel, { gun, life: 0, hearts: 5, hard: b.hard });
   run.hunt.quota = 1e9;                                   // no boss: just survive
+  run.hunt.adv = advHuntTune(b);                          // (the Adventure's numbers: tougher, busier, your build's damage)
   runPress.jump = false; elapsed = 0; particles = []; cam.shake = 0;
   syncRunWorld();
   runWorld.lastZone = null; runWorld.carY = null; runWorld.toast = { text: `HUNT! The dog's knocked off: aim and survive ${BLAST.hunt.time} s`, until: performance.now() + 3000 };
@@ -10334,7 +10343,7 @@ function advHuntStep(now) {
     else if (ev.type === 'hurt') {
       let d;
       if (crash) { d = Math.max(BLAST.envMin, BLAST.env - advUp(c, 'bumper')); crash = false; }
-      else { d = 10 * BLAST.zoneDmg[b.zi] * blastHardK(b, 'dmg') * (1 - advUp(c, 'armor')); const sh = Math.min(c.shield, d); c.shield -= sh; d -= sh; }
+      else { d = H.adv.hit * advMaxHp(c) * (1 - advUp(c, 'armor')); const sh = Math.min(c.shield, d); c.shield -= sh; d -= sh; }
       c.hp -= d;
     } else if (ev.type === 'kill') {
       A.ups += advGainXp(c, BLAST.foes.walker.xp * (1 + advUp(c, 'xp')) * (b.hard ? BLAST.hard.xp : 1));
@@ -10595,8 +10604,11 @@ function syncBlastScene() {
           let da = Math.atan2(q1.y - BT.cy, q1.x - BT.cx) - a0; da = Math.atan2(Math.sin(da), Math.cos(da));
           const dir = Math.sign(da) || 1, hit = a0 + dir * Math.max(p.v, 1) / BT.R * (A.T - A.t), k = clamp(A.t / A.T, 0, 1);
           W.tailLast = { at: now, a: { hit, dir, k } };
-          W.tail.rotation.y = -(hit + dir * 2.2 * (1 - k) * (1 - k));   // (from ahead of you, faster as it comes)
-          W.tail.position.y = BT.z + 14 + 60 * (1 - k);                      // (lifted, then down onto the rails)
+          // (the user couldn't dodge it: it used to reach you just as it hit, too late to react. Now it swings in raised and is
+          // over you `hold` s before it hits, then slams down onto the rails in the last `slam` s: jump when it's over you)
+          const hold = 0.45, slam = 0.2, ks = clamp(A.t / Math.max(0.1, A.T - hold), 0, 1), left = A.T - A.t;
+          W.tail.rotation.y = -(hit + dir * 2.2 * (1 - ks) * (1 - ks));   // (from ahead of you, faster as it comes)
+          W.tail.position.y = BT.z + 14 + 70 * (left > slam ? 1 : left / slam) ** 2;   // (raised, then slammed down)
         } else { const L = W.tailLast.a; L.k = Math.min(1.4, L.k + 0.03); W.tail.rotation.y = -(L.hit - L.dir * 0.8 * (L.k - 1)); }
       }
     }

@@ -96,17 +96,14 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   const pr = []; for (let i = 0; i < 3; i++) { pr.push(X.advPrice(c, 'dmg')); G.advBuy(c, 'dmg'); }
   ok(pr.join() === '100,200,300', `an item's upgrades cost ${pr.join(', ')}`);
 }
-// ---- weapon types, summons, Twin guns (the user's design, test 6) ----
+// ---- weapon types and summons (the user's design, test 6) ----
 {
   const X3 = new Function(src + 'return { blastFire, blastMultiText, blastCardAfter, advNorm, BLAST_WEAPON, BLAST_SUMMON, blastSp, blastGunEvery };')();
   const arena = (ch = {}) => { const b = seg(0, 0, { ch: { ...G.advNewChar(), ...ch } }); quiet(b); b.tracks[0].obs.length = 0; b.p.s = 2000; return b; };
   const crowd = (b, n, d = 150) => { const me = X.blastPt(b.tracks[0], 2000, 0), out = []; for (let i = 0; i < n; i++) { const f = X.blastSpawn(b, 'walker', { at: { x: me.x + d + i * 25, y: me.y + (i % 2 ? 30 : -30), z: 0 } }); f.hp = f.max = 1e6; out.push(f); } return { me, out }; };
-  // Twin guns: strength Y = floor(Y) more targets at full damage and one more at what's left
-  let b = arena({ aug: { multi: { lvl: 2, val: 1.4 } } }); let { me } = crowd(b, 5); b.shots.length = 0; X3.blastFire(b, me, X.advUp(b.c, 'multi'), 1);
-  const ds = b.shots.map(s => s.d / b.shots[0].d).sort((a, c) => c - a).map(x => +x.toFixed(2));
-  ok(ds.join() === '1,1,0.4', `Twin guns at 1.4: shots at ${ds.join(', ')} damage (2 full, one at 40%)`);
-  ok(X3.blastMultiText(0.4) === 'Shoot one more target at 40% damage' && X3.blastMultiText(2.6).startsWith('Shoot 2 more targets at full damage, and one more at 60%'), `Twin guns' text: "${X3.blastMultiText(0.4)}" / "${X3.blastMultiText(2.6)}"`);
-  ok(X3.blastCardAfter({ ...G.advNewChar(), aug: { multi: { lvl: 1, val: 0.4 } } }, { id: 'multi', tier: 2 }).toFixed(1) === '1.0', 'a card shows the total you\'ll have after picking it');
+  // Twin guns is gone (the user: the Shotgun shoots more); an old save's Twin guns is dropped
+  ok(!X.BLAST_UP.multi && !X3.advNorm({ ...G.advNewChar(), aug: { multi: { lvl: 2, val: 1 } } }).aug.multi, 'no Twin guns (the Shotgun shoots more); old saves drop it');
+  ok(Math.abs(X3.blastCardAfter({ ...G.advNewChar(), aug: { rate: { lvl: 1, val: 0.14 } } }, { id: 'rate', tier: 2 }) - 0.38) < 1e-9, 'a card shows the total you\'ll have after picking it');
   // weapons
   const fire = w => { const bb = arena({ weapon: w ? { id: w, lvl: 3, n: 2 } : null }); const { me, out } = crowd(bb, 6, 120); bb.shots.length = 0; X3.blastFire(bb, me, 0, 1); return { bb, out }; };
   const basic = fire(null), sg = fire('shotgun'), bz = fire('bazooka'), sw = fire('sword'), st = fire('staff');

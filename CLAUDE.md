@@ -432,7 +432,14 @@ wrapper that shows that file offline.
   Gun items + Rapid fire + Heavy rounds })`, `quota` 1e9 so no boss, free look / crosshair / aim help as in Monster
   Hunt); `advHuntStep` (after each `runStep`) turns hearts into your health (a monster or throw reaching you = 10 ×
   `zoneDmg` monster damage through shield and plating; broken track / a falling thing ('fellin' / 'crushed') = a crash,
-  50), keeps the hearts full, gives experience and shield per kill, ends after 60 s (`advHuntEnd`); **`startAdvGlide`**
+  50), keeps the hearts full, gives experience and shield per kill, ends after 60 s (`advHuntEnd`); test 9 (the user: all
+  monsters died in one hit and did nothing): **the hunt gets the Adventure's numbers** (`advHuntTune` → `run.hunt.adv`, read
+  by `huntSpawn` / the spawn pace / shot hits only when set, so the Monster Hunt mode is unchanged): monsters `hunt.hp` ×
+  `zoneHp`^`hpPow` (÷ the area's base walker), your build's damage a shot (`advDmgMul` × `advWpMul`), spawns ×`spawn` ×
+  `spawnArea` (space a little slower), `more` alive at once, and a monster reaching you costs `hit` × your max health
+  (7% Normal, 8.8% Hard; Hard's extra comes in over the areas, 30% → 100%), less plating and shield.
+  `node tools/adventure-hunt.js 0.35` (Monster Hunt's human-like player with a simulated run's characters): Normal costs
+  about 20-60% of your health, Hard 30-160% (the volcano and Sky City often fatal); **`startAdvGlide`**
   = Glide'n'dive's circuit for the area (`newMadness(.., { mode: 'camp', level: area + 1 })`, its monster cars);
   `advGlideStep` (after each `madStep`): a crash costs 50 once; **running into a monster car wrecks it** (the user's
   call: it counts as smashed, and you ride on from there); any other crash (a fall, flying into something) puts you
@@ -462,7 +469,8 @@ wrapper that shows that file offline.
   2.5-3.3 s (30% sooner under 40% health; a quick follow-up now and then, `combo`) a telegraphed attack (`b.atk`, a
   toast with its name, the HUD counts down): **sweep** over all three tracks (`sweepT` 1.4 s, a red band on the loop and
   a **giant tail** (`W.tail`; a red laser beam for the ranged bosses) swinging round from ahead of you, lifted, then
-  down onto the rails right where you'll be as it lands: Jump as it lands; a jump across counts), **volley** at two of the three tracks (jump or go across), **rain** from
+  down onto the rails where you'll be; test 9, the user couldn't dodge it: it now arrives over the tracks ahead of you
+  0.45 s before the hit and slams down in the last 0.2 s, so you jump as you reach it; Jump as it lands; a jump across counts), **volley** at two of the three tracks (jump or go across), **rain** from
   above on your track and sometimes the next (`high` blobs: a jump doesn't help: go across or brake); and the **bite**:
   stay on the inner track over `innerFor` 3 s and it bites (`biteT` 0.8 s warning, the inner track's cyan glow turns
   red) unless you've moved out: the trade-off between hitting it and staying safe. The camera turns over half way
@@ -510,9 +518,8 @@ wrapper that shows that file offline.
   splits and obstacle spacing scale with m, so a ride still lasts about a minute and obstacles come the same seconds
   apart; what you can see ahead shrinks. A level up also pauses for **3 cards** (tier silver 64% / gold 28% / diamond 8% sets the value); each card shows
   what you'll have **after** picking it (`blastCardAfter`, the total with your Power; augments add "(now: …)").
-  **Augments** (`BLAST_UP`): fire rate, damage, **Twin guns** (`multi`, test 6, the user's rule: vals 0.2 / 0.4 / 0.6;
-  strength Y = floor(Y) more targets at full damage and one more at Y − floor(Y) damage, `blastMultiText`, `blastFire`),
-  range, crits, Tough frame (max health), Monster plating, Soul shield (shield per kill), Self repair (regen), Bumpers
+  **Augments** (`BLAST_UP`): fire rate, damage (Twin guns is gone since test 9, the user: the Shotgun shoots more; old
+  saves drop it; `blastFire` still takes a fractional extra-target count Y, 0 now), range, crits, Tough frame (max health), Monster plating, Soul shield (shield per kill), Self repair (regen), Bumpers
   (crash damage), Spring wheels (jump), Double jump (`dbljump`: Jump again in mid-air, `jBase`/`jumpH2`), Quick springs
   (jump cooldown), Quick brakes (brake cooldown), jump augments **that a jump across triggers too** (the user's call):
   Stomp wave (`jumpshock`: landing hits monsters near you), Bounce back (`jumpheal`: landing mends), Pounce (`pounce`: a
@@ -743,6 +750,7 @@ wrapper that shows that file offline.
   editing the game.
 - `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
 - `tools/test-adventure.js`: Adventure checks (rides, dodges, health rules, augments and the shop, stages, balance, determinism).
+- `tools/adventure-hunt.js [reaction]`: the Adventure's hunt stage, 60 s by Monster Hunt's human-like player with a simulated run's characters (health lost per area, Normal and Hard).
 - `tools/adventure-sim.js [runs] [skill] [maxTries]`: Adventure balance: whole runs plains → space with retries from checkpoints (`HARD=1`, `LOG=1`).
 - `tools/test-race.js`: Race checks (lanes, fairness, overtaking, powers, a perfect rider wins, determinism).
 - `tools/test-madness.js`: Glide'n'dive checks (circuit, physics, jumps and landings, monster cars, determinism).
