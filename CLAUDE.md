@@ -478,8 +478,10 @@ wrapper that shows that file offline.
   stay on the inner track over `innerFor` 3 s and it bites (`biteT` 0.8 s warning, the inner track's cyan glow turns
   red) unless you've moved out: the trade-off between hitting it and staying safe. **Knocked out in a boss fight on Normal**
   (test 10, the user: the bosses were too hard; `blastBossRespawn`): back up in the arena with full health, and the boss
-  too (the user: else it's too easy), its attacks and monsters cleared, `respawnInv` 3 s unhurtable; **Hard the same**
-  since test 13 (the user's call; was back to the checkpoint). Hard bosses have `hardHp` 1.4× health and attack `hardEvery` 0.75× as far apart. **Sounds** (test 11, the
+  too (the user: else it's too easy), `respawnInv` 3 s unhurtable; test 14 (the user: so players see what's going on):
+  you're put back on the ride ~2.5 s before the arena (like the Test screen's "the stage") and glide in again to a fresh
+  boss (`b.boss` cleared, `blastStage` makes a new one); **Hard the same** since test 13 (the user's call; was back to
+  the checkpoint). Hard bosses have `hardHp` 1.4× health and attack `hardEvery` 0.75× as far apart. **Sounds** (test 11, the
   user couldn't tell if a hit landed): a big attack sounds when it starts (`windup` roar with alarm beeps for the sweep,
   `snarl` for the bite, a whistle for rain, a growl for volleys), a `whoosh` as the tail swings in, and then either
   `smashed` (the coaster being smashed: every big hit, crashes included) or a miss: `thud` + DODGED! (the sweep, a
@@ -560,7 +562,9 @@ wrapper that shows that file offline.
   grow: +25 coins instead of cards.
   **See your build** (test 12, the user): **My build** (`showAdvBuild(c, back)`: every augment with its tag, level and
   what it does now, the shop items and totals: damage ×, max health, shield, crits, plating, crash cost) from the level-up
-  cards, the shop and the Adventure screen (a saved run). The **Guide** has an **Augments** tab (`GUIDE.aug`, built
+  cards, the shop and the Adventure screen (a saved run), and **Pause** (test 14, the user: `#pause-btn` top right
+  during a ride or boss fight, P / Esc, or the Android back gesture, which no longer drops the ride: `pauseBlast` /
+  `resumeBlast`, state 'build'; the same view titled Paused with Resume / Main menu). The **Guide** has an **Augments** tab (`GUIDE.aug`, built
   from `BLAST_UP`): a row of tags, and that tag's augments at a silver card's level-1 value.
   **Shop** (`BLAST.shop`, after every cleared segment, `showAdvShop`; the user: an item's first upgrade costs 100, the
   second 200 and so on, `advPrice`): Gun (+25% base damage, max 8), Armour (+25 max health, max 8), Power (+15% to every
@@ -595,7 +599,7 @@ wrapper that shows that file offline.
   each, never underground, walls and bars with a free track beside; an area = maze, glide, hunt, boss; the dodges:
   wall/jump across, block/jump, bar/lean away (not into it, not a jump), rockfall/brake; the bosses: in the middle, hit
   only from the inner track, the bite after 3 s (not if you move out), the sweep unless jumped, monsters with no
-  experience, 100 coins, a ranged boss far out, the tank filling in 20 s, the powered glide, bolts dodged by a jump, the small monsters mending you, knocked out = back up in the arena (Normal and Hard), the bot beats the T-rex and the
+  experience, 100 coins, a ranged boss far out, the tank filling in 20 s, the powered glide, bolts dodged by a jump, the small monsters mending you, knocked out = full health, back just before the arena, glide in to a fresh boss (Normal and Hard), the bot beats the T-rex and the
   mothership; crash 50 → 30 with Bumpers; shield only vs monsters,
   max 10; regen ≤ 2/s; no vampire; 10 slots, level cap 3, Mastery to 6; every augment tagged, 3 cards of 3 tags, at most 2 a tag, weapons/summons not on the first cards, the reroll (once, not with 10 fixed); each weapon type, two stacking, the Flamethrower's burn spreading, the Sword's slashes; Frenzy, Rage, Brutal crits, Overshield; the fairy mends; jump augments on a jump across; Pounce; Brake guard; old saves converted; upgrades cost 100, 200, 300; 200-330 coins on
   an area's rides; full health after a segment; double jump, Stomp wave, Brake

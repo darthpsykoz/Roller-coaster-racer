@@ -187,9 +187,11 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   ok(BLAST.boss.sweepT >= 5, `the sweep is announced ${BLAST.boss.sweepT} s ahead`);
   // knocked out in a boss fight: back up in the arena, and so is the boss (Normal and Hard, test 13)
   const ko = hard => { const ch = G.advNewChar(); ch.level = 12; ch.hp = G.advMaxHp(ch); const bb = G.newBlast(321, 0, ch, { seg: 3, kind: 'boss', hard }); quiet(bb); bb.p.s = bb.tracks[0].L - 1; G.blastStep(bb, none, STEP); for (let k = 0; k < 900 && bb.p.fly; k++) G.blastStep(bb, none, STEP);
-    bb.boss.hp *= 0.5; const hp0 = bb.boss.hp; bb.c.hp = 1; bb.p.inv = 0; X.blastHurt(bb, 50, 'bite'); return { dead: bb.dead, full: bb.c.hp === G.advMaxHp(bb.c), boss: bb.boss && bb.boss.hp === bb.boss.max && hp0 < bb.boss.max }; };
+    bb.boss.hp *= 0.5; bb.c.hp = 1; bb.p.inv = 0; X.blastHurt(bb, 50, 'bite'); const back = bb.p.track === 0 && !bb.boss && bb.tracks[0].L - bb.p.s < 3000, full = bb.c.hp === G.advMaxHp(bb.c);
+    for (let k = 0; k < 120 * 15 && !bb.boss; k++) G.blastStep(bb, none, STEP);
+    return { dead: bb.dead, full, back, boss: bb.boss && bb.boss.hp === bb.boss.max }; };
   const kn = ko(false), kh = ko(true);
-  ok(!kn.dead && kn.full && kn.boss && !kh.dead && kh.full && kh.boss, 'knocked out by a boss: back up in the arena with full health, the boss too (Normal and Hard)');
+  ok(!kn.dead && kn.full && kn.back && kn.boss && !kh.dead && kh.full && kh.back && kh.boss, 'knocked out by a boss: full health, back on the ride just before the arena, glide in to a fresh boss (Normal and Hard)');
   // bolts at you on the tracks (a ranged boss's rockets, elites) miss if you jump them
   const bolt = jump => { const bb = seg(0, 0, {}); quiet(bb); bb.tracks[0].obs.length = 0; bb.p.s = 2000; const me = X.blastPt(bb.tracks[0], 2000, 0);
     bb.bolts.push({ id: 1, x: me.x + 300, y: me.y, z: 100, t: 0, T: 0.5, dmg: 20, why: 'boss', dodge: true }); const hp0 = bb.c.hp;
