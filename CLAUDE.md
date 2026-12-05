@@ -478,7 +478,11 @@ wrapper that shows that file offline.
   red) unless you've moved out: the trade-off between hitting it and staying safe. **Knocked out in a boss fight on Normal**
   (test 10, the user: the bosses were too hard; `blastBossRespawn`): back up in the arena with full health, and the boss
   too (the user: else it's too easy), its attacks and monsters cleared, `respawnInv` 3 s unhurtable. Hard: back to the
-  checkpoint; Hard bosses have `hardHp` 1.4× health and attack `hardEvery` 0.75× as far apart. The camera turns over half way
+  checkpoint; Hard bosses have `hardHp` 1.4× health and attack `hardEvery` 0.75× as far apart. **Sounds** (test 11, the
+  user couldn't tell if a hit landed): a big attack sounds when it starts (`windup` roar with alarm beeps for the sweep,
+  `snarl` for the bite, a whistle for rain, a growl for volleys), a `whoosh` as the tail swings in, and then either
+  `smashed` (the coaster being smashed: every big hit, crashes included) or a miss: `thud` + DODGED! (the sweep, a
+  boss volley or rain landing beside you) / `snap` + MISSED YOU! (the bite, event 'bitemiss'). The camera turns over half way
   towards it (`blastW.bossCam`) so you see its attacks coming. **Sky City and space**: ranged bosses circling far out
   (`far` 1050, never near the tracks), attacking with the same moves plus homing bolts; **fuel cans** (`b.can`, one at
   a time, `fuel.gap` 3.4 s apart, so ≥ 10 s on the tracks for `fuel.need` 3) charge a **powered jump**: Jump launches a
@@ -554,6 +558,12 @@ wrapper that shows that file offline.
   { seed, zi, seg, ch, cp }, wins, furthest; `advStore(checkpoint)`): **saved after every segment** (and after each
   buy), so Continue resumes there; `cp` = the checkpoint: before an area's boss segment and after its boss (= the next area's start). **Knocked out: back to the checkpoint** (that becomes the resume point too).
   The Adventure screen: Continue / New run (erases the saved run, asks first), Difficulty Normal/Hard.
+  **Test screen** (test builds only, `TEST_BUILD`; the user: testing bosses meant playing all the way there): Adventure >
+  Test… (`showAdvTest`, `advTestGo`): pick an area, a stage (maze, Glide'n'dive, hunt, boss), start at the ride or a
+  couple of seconds before the stage, Normal/Hard; you play it with the character a bot had at that point
+  (`ADV_TEST_CHARS`, written into index.html between its markers by `node tools/adventure-snapshots.js`: rerun it after
+  changes that change characters). `adv.test`: never saved (`advStore` returns), knocked out = the same test again;
+  the picks are remembered in `advSave.test`.
   **Hard** (`BLAST.hard`): monsters' health ×1.9, damage ×1.45, numbers ×1.3 and obstacles 0.85× as far apart, each
   ramped in over the areas (`blastHardK`: 15% of the extra in the plains, all of it in space; obstacles 30% → 100%),
   experience and coins ×0.85.
@@ -759,6 +769,7 @@ wrapper that shows that file offline.
 - `tools/test-hunt.js`: Monster Hunt checks (perfect aim clears every level, no aim loses, determinism).
 - `tools/test-adventure.js`: Adventure checks (rides, dodges, health rules, augments and the shop, stages, balance, determinism).
 - `tools/adventure-hunt.js [reaction]`: the Adventure's hunt stage, 60 s by Monster Hunt's human-like player with a simulated run's characters (health lost per area, Normal and Hard).
+- `tools/adventure-snapshots.js`: writes `ADV_TEST_CHARS` (a bot's character at every area and stage, Normal and Hard) into index.html for the Test screen.
 - `tools/adventure-sim.js [runs] [skill] [maxTries]`: Adventure balance: whole runs plains → space with retries from checkpoints (`HARD=1`, `LOG=1`).
 - `tools/test-race.js`: Race checks (lanes, fairness, overtaking, powers, a perfect rider wins, determinism).
 - `tools/test-madness.js`: Glide'n'dive checks (circuit, physics, jumps and landings, monster cars, determinism).
