@@ -7867,7 +7867,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_8', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_9', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
@@ -10221,14 +10221,30 @@ function startAdvGlide() {
   overlay.hidden = true; state = 'countdown'; countSteps = 0;
 }
 function advGlideStep(now) {                              // after each Glide'n'dive step; true when the stage is over
-  const b = advGlide.b, c = b.c, p = mad.p;
+  const A = advGlide, b = A.b, c = b.c, p = mad.p;
   if (mad.won) { advGlideEnd(true); return true; }
-  if (p.dead) {                                             // a crash: 50 off your health, then back on the rails
+  A.inv = Math.max(0, (A.inv || 0) - STEP);
+  if (p.dead) {                                             // a crash costs 50 (once) and you carry on
+    const d = Math.max(BLAST.envMin, BLAST.env - advUp(c, 'bumper')), car = p.dead === 'small' || p.dead === 'big';
     const at = madPlayerPos(mad); explode(at.x, at.y, Math.max(4, at.z + 10)); SFX.play('crash'); cam.shake = 1;
-    c.hp -= Math.max(BLAST.envMin, BLAST.env - advUp(c, 'bumper'));
+    if (A.inv <= 0) { c.hp -= d; runWorld.toast = { text: `CRASH! −${Math.round(d)}`, until: now + 1500 }; }
     if (c.hp <= 0) { c.hp = 0; advGlideEnd(false); return true; }
-    Object.assign(p, { on: true, s: p.lastS, v: 200, pos: null, vel: null, dead: null, airT: 0, jumpCd: 0.5, lock: null, diveAt: null });
-    runWorld.toast = { text: `CRASH! −${Math.round(Math.max(BLAST.envMin, BLAST.env - advUp(c, 'bumper')))}`, until: now + 1500 };
+    if (car) {                                              // into a monster car (the user's call): it's wrecked too, and you ride on from there
+      let f = null, bd = 1e9;
+      for (const o of mad.foes) { if (o.dead) continue; const q = madFoePos(mad, o), dd = Math.hypot(q.x - at.x, q.y - at.y, q.z - at.z); if (dd < bd) { bd = dd; f = o; } }
+      if (f) {
+        const q = madFoePos(mad, f); f.dead = true; mad.kills++;
+        madEvent({ type: 'stomp', size: f.size, at: { x: q.x, y: q.y, z: q.z } });
+        mad.foes = mad.foes.filter(o => !o.dead);
+        if (!mad.foes.length) mad.won = true;
+        Object.assign(p, { on: true, s: f.s, lastS: f.s, v: 200, pos: null, vel: null, dead: null, airT: 0, jumpCd: 0.5, lock: null, diveAt: null });
+      }
+      if (mad.won) { advGlideEnd(true); return true; }
+    } else {                                                // a fall or flying into something: back on the rails a little before where you left them,
+      Object.assign(p, { on: true, s: madWrap(mad.T, p.lastS - 120), v: 200, pos: null, vel: null, dead: null, airT: 0, jumpCd: 0.5, lock: null, diveAt: null });
+      A.inv = 2;                                            // with 2 s in which another crash costs nothing
+    }
+    p.dead = null;
   }
   return false;
 }

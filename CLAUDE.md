@@ -435,8 +435,11 @@ wrapper that shows that file offline.
   `zoneDmg` monster damage through shield and plating; broken track / a falling thing ('fellin' / 'crushed') = a crash,
   50), keeps the hearts full, gives experience and shield per kill, ends after 60 s (`advHuntEnd`); **`startAdvGlide`**
   = Glide'n'dive's circuit for the area (`newMadness(.., { mode: 'camp', level: area + 1 })`, its monster cars);
-  `advGlideStep` (after each `madStep`): `p.dead` = a crash (50) and you're put back on the rails where you were
-  (`p.lastS`), `mad.won` = cleared + the fixed experience (`advGlideEnd`). Both draw a health panel
+  `advGlideStep` (after each `madStep`): a crash costs 50 once; **running into a monster car wrecks it** (the user's
+  call: it counts as smashed, and you ride on from there); any other crash (a fall, flying into something) puts you
+  back on the rails 120 before where you left them, with 2 s in which another crash costs nothing (`advGlide.inv`;
+  before this fix the same car hit you every step: 100 → 0 at once); `mad.won` = cleared + the fixed experience
+  (`advGlideEnd`). Both draw a health panel
   (`drawAdvStageHud`), hide the run's world while they play (`advHideRun`) and come back with `advBackToRun`. The core
   still has loop versions of both stages (`blastArena(.., 'hunt' / 'glide')`, aimed shots `input.aim` / `straight`,
   monster cars `BLAST.cars` / `b.cars` / `blastSmashCar` with a dive lock-on): **only the simulator and tests use them**
