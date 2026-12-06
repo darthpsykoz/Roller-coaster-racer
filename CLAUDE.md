@@ -461,6 +461,21 @@ wrapper that shows that file offline.
   (`advMazeStep`); a crash costs 50 and the maze starts again; the finish: `advMazeEnd(true)` = `advGainXp(maze.xp)`
   and the segment is cleared; knocked out (health 0): back to the checkpoint. Cards still due carry into the next
   segment (`adv.pending`).
+  **Boss moves** (test 22, the user's design: every boss used the same sweep, and lots of small attacks did big damage):
+  **each boss has its own 3-4 big moves used one after another** (`BLAST.bossMoves[zone].seq`: [kind, name, pattern]),
+  one at a time, with a break of `rest` 4 s on Normal, 2 s on Hard (a quarter shorter under 40% health) after each
+  lands; kinds: **sweep** (jump as it lands), **lanes** (the tracks struck one after another in a pattern,
+  `BLAST.bossLanes`: lr / rl / outin / inout; each strike is a long red strip down the track shown in its last 2 s,
+  `stripeM`; hop off the next one; a jump doesn't help; it covers ±0.9 s of riding so braking doesn't dodge the whole
+  pattern) and **stomp** (lands across all three tracks where you'll be: brake). T-rex: TAIL SWEEP, STAMPEDE (L→R),
+  STOMP; spider queen: WEB DROP (outer, then middle), LEG SWEEP, CAVE-IN, WEB DROP (R→L); kraken: TENTACLE SLAM
+  (middle, then outer), TIDAL WAVE, TENTACLE SLAM (L→R), WHIRLPOOL; dragon: FIRE BREATH (L→R), METEOR, TAIL LASH, FIRE
+  BREATH (R→L); Bigfoot: GROUND SLAM, ICE PILLARS (outer → middle), AVALANCHE, ICE PILLARS (middle → outer); mech: LASER
+  SWEEP, MISSILE RUN (L→R), BOMB DROP, MISSILE RUN (outer → middle); mothership: PLASMA LANES (R→L), BEAM SWEEP, METEOR
+  SHOWER, PLASMA LANES (middle → outer). Damage: big `dmg` sweep 30, lanes 24, stomp 30, bite 36; **small**: one lob
+  (5) or a rocket volley (2 each, ranged bosses) in a long enough break. Strikes and stomps are aimed where you'll be
+  at full speed (speeding up included). HUD: the move's name and how to dodge it as it starts, then which track(s) in
+  how long (HOP OFF! if yours) / BRAKE NOW. The bot dodges them (`blastBot`: hops off struck tracks, brakes for stomps).
   **Bosses** (test 5, the user's design; `BLAST.boss`, `BLAST.bossMoves` (each area's names for its attacks),
   `blastBossStep`, `blastBossOpen`): the zone's Monster Hunt boss model on a loop of 3 tracks (`blastArena`, R 380),
   health `hp` 170 × `zoneHp` (test 8, the user: less health, but its telegraphed attacks hit hard: `dmg` sweep 30, bite 36, volley 15, rain 22), **monsters keep coming** (`harass`, flagged `noXp`: no experience,
@@ -647,7 +662,7 @@ wrapper that shows that file offline.
   wall/jump across, block/jump, bar/lean away (not into it, not a jump), rockfall/brake; the bosses: in the middle, hit
   only from the inner track, the bite after 3 s (not if you move out), the sweep unless jumped, monsters with no
   experience, 100 coins, a ranged boss far out, the tank filling in 20 s, the powered glide, bolts dodged by a jump, the small monsters mending you, knocked out = full health, back just before the arena, glide in to a fresh boss (Normal and Hard), the bot beats the T-rex and the
-  mothership; one boss attack at a time with a 3 s (Hard 2 s) break after each lands; crash 50 → 30 with Bumpers; shield only vs monsters,
+  mothership; one boss attack at a time with a 4 s (Hard 2 s) break after each lands; each boss its own 3-4 moves of all three kinds; staying on a struck track hurts, hopping off in turn doesn't; braking dodges a stomp; small attacks light; crash 50 → 30 with Bumpers; shield only vs monsters,
   the shield takes crashes too and holds 25 at most; regen ≤ 2/s; no vampire; 5+ augments a tag, base crits 10%, each of test 15's augments; 10 slots, level cap 3, Mastery to 6; every augment tagged, 3 cards of 3 tags, at most 2 a tag, weapons/summons not on the first cards, the reroll (once, not with 10 fixed); each weapon type, two stacking, the Flamethrower's burn spreading, the Sword's slashes; Frenzy, Rage, Brutal crits, Overshield; the fairy mends; jump augments on a jump across; Pounce; Brake guard; old saves converted; upgrades cost 100, 200, 300; 200-330 coins on
   an area's rides; full health after a segment; double jump, Stomp wave, Brake
   blast; rides: loops and spirals (more with the area), no ride running into itself, nothing to dodge on them, lanes

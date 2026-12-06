@@ -253,7 +253,7 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   const bite = leave => { const bb = boss(0); bb.boss.next = 1e9; bb.p.lane = bb.inner; bb.events.length = 0; for (let k = 0; k < 120 * 5; k++) { if (leave && Math.abs(bb.innerT - 2) < 0.01 && bb.p.jump < 0) G.blastStep(bb, { ...none, hop: 1 - bb.p.lane }, STEP); else G.blastStep(bb, none, STEP); } return bb.events.filter(e => e.type === 'hurt' && e.why === 'bite').length; };
   ok(bite(false) >= 1 && bite(true) === 0, `staying on the inner track over ${B.innerFor} s gets you bitten; moving out in time doesn't`);
   // a sweep over all three tracks: jump it
-  const sweep = jump => { const bb = boss(0); bb.boss.next = 0; bb.boss.last = null; bb.rng = () => 0; bb.p.lane = 1; bb.events.length = 0;
+  const sweep = jump => { const bb = boss(0); bb.boss.restUntil = 0; bb.boss.mi = -1; bb.p.lane = 1; bb.events.length = 0;   // (the T-rex's first move is its sweep)
     for (let k = 0; k < 120 * (BLAST.boss.sweepT + 2); k++) { const a = bb.atk; G.blastStep(bb, { ...none, jump: jump && a && a.kind === 'sweep' && a.T - a.t < 0.2 }, STEP); } return bb.events.filter(e => e.type === 'hurt' && e.why === 'sweep').length; };
   ok(sweep(false) === 1 && sweep(true) === 0, 'a sweep over the tracks hits unless you jump as it lands');
   ok(BLAST.boss.sweepT >= 5, `the sweep is announced ${BLAST.boss.sweepT} s ahead`);
@@ -285,8 +285,24 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   ok(!!b.p.glide && b.fuel === 0 && X2.blastBossOpen(b), 'with a full tank, Jump launches a powered glide (and now it can be hit)');
   // test 20 (the user: big attacks came with no break): one attack at a time, and a quiet break after each lands
   for (const hard of [false, true]) { const bb = boss(4, 30); bb.hard = hard; bb.c.hp = 1e6; bb.botRng = G.mulberry32(3); let lastLand = -9, ok2 = true, n = 0;
-    for (let k = 0; k < 120 * 60 && bb.boss; k++) { G.blastStep(bb, G.blastBot(bb, 0.8), STEP); for (const e of bb.events) if (e.type === 'bossatk' && e.kind !== 'bite') { if (bb.time < lastLand + (hard ? BLAST.boss.rest.hard : BLAST.boss.rest.normal) - 0.02) ok2 = false; lastLand = bb.time + e.T; n++; } bb.events.length = 0; }
+    for (let k = 0; k < 120 * 60 && bb.boss; k++) { G.blastStep(bb, G.blastBot(bb, 0.8), STEP); for (const e of bb.events) if (e.type === 'bossatk' && e.kind !== 'bite' && !e.small) { if (bb.time < lastLand + (hard ? BLAST.boss.rest.hard : BLAST.boss.rest.normal) - 0.02) ok2 = false; lastLand = bb.time + e.T; n++; } bb.events.length = 0; }
     ok(ok2 && n > 3, `${hard ? 'Hard' : 'Normal'} boss: ${n} attacks, each after the last one landed plus a ${hard ? BLAST.boss.rest.hard : BLAST.boss.rest.normal} s break`); }
+  // test 22 (the user's design): every boss has its own moves in order; a track strike hits the tracks in its pattern
+  // (hop off), a stomp hits all three where you'll be (brake); only the big moves hit hard
+  { const seqs = Object.values(BLAST.bossMoves).map(m => m.seq.map(x => x[0] + (x[2] || '')).join(','));
+    ok(new Set(seqs).size === seqs.length && Object.values(BLAST.bossMoves).every(m => m.seq.length >= 3 && new Set(m.seq.map(x => x[0])).size === 3), `7 bosses, each its own 3-4 moves of all three kinds (jump, hop, brake): ${seqs.join(' | ')}`);
+    const D = BLAST.boss.dmg; ok(D.lob <= 6 && D.bolt <= 3 && Math.min(D.sweep, D.lanes, D.stomp, D.bite) >= 20, 'small lobs and rockets hit lightly, the big moves hard');
+    const play = (zi, idx, inp) => { const bb = boss(zi); bb.boss.restUntil = 0; bb.boss.mi = idx - 1; bb.p.lane = 1; bb.c.hp = 1e6; bb.spawnAcc = -1e9; bb.boss.harassT = 1e9; bb.events.length = 0; let hurt = 0;
+      for (let k = 0; k < 120 * 6; k++) { G.blastStep(bb, inp(bb), STEP); for (const e of bb.events) if (e.type === 'hurt' && (e.why === 'lanes' || e.why === 'stomp')) hurt++; bb.events.length = 0; } return hurt; };
+    const stay = () => none;
+    const dodgeLanes = bb => { const nx = bb.blobs.filter(o => o.why === 'lanes').sort((a, c) => (a.T - a.t) - (c.T - c.t)); const hit = nx.length && nx.filter(o => o.step === nx[0].step).map(o => o.lane);
+      if (!hit || bb.p.hop || bb.p.cool > 0) return none; const me = bb.p.lane; if (!hit.includes(me)) return none;
+      const later = nx.filter(o => o.step === nx[0].step + 1).map(o => o.lane), to = [me - 1, me + 1].filter(l => l >= 0 && l < 3 && !hit.includes(l)).sort((a, c) => later.includes(a) - later.includes(c))[0];
+      return to === undefined ? none : { ...none, hop: to - me }; };
+    const brk = bb => ({ ...none, brake: bb.blobs.some(o => o.why === 'stomp' && o.T - o.t < 1) });
+    ok(play(0, 1, stay) > 0 && play(0, 1, dodgeLanes) === 0, 'STAMPEDE (left, middle, right): staying on a struck track hurts; hopping off each in turn doesn\'t');
+    ok(play(0, 2, stay) > 0 && play(0, 2, brk) === 0, 'STOMP (all three tracks): braking as it falls dodges it');
+    ok(play(1, 0, stay) > 0 && play(1, 0, dodgeLanes) === 0, 'WEB DROP (outer tracks, then the middle): hop off in turn'); }
   // a boss's small monsters mend you when killed (or add shield when you're full)
   { const bb = boss(0, 10); bb.boss.next = 1e9; bb.boss.harassT = 0; G.blastStep(bb, none, STEP); const m = bb.foes.find(f => f.mend); const mx = G.advMaxHp(bb.c); bb.c.hp = mx / 2; X.blastKill(bb, m);
     const sm = bb.foes.find(f => f.mend) || (bb.boss.harassT = 0, G.blastStep(bb, none, STEP), bb.foes.find(f => f.mend)); const h1 = bb.c.hp; bb.c.hp = mx; bb.c.shield = 0; if (sm) X.blastKill(bb, sm);

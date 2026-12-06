@@ -3602,20 +3602,26 @@ const BLAST = {
   // Small monsters keep coming (`harass`, no experience; each kill mends you or tops up the shield). Beating a boss: `coins` coins.
   boss: { hp: 170, rangedHp: 0.6, h: 55, r: 42, xp: 40, coins: 100, rangedFrom: 5,
           every: [3.3, 3.1, 2.9, 2.7, 2.5, 2.7, 2.5], enrage: 0.4,   // seconds between attacks (at least the landing + `rest`); under 40% health 30% sooner
-          innerFor: 3, biteT: 0.8, sweepT: 5, rainT: 1.6, volleyT: 1.15, respawnInv: 3, hardHp: 1, hardEvery: 0.75, rest: { normal: 3, hard: 2 },   // (sweepT: announced 5 s ahead, the user's call; respawnInv: unhurtable after getting back up)
-          dmg: { sweep: 30, bite: 36, volley: 15, rain: 22, bolt: 2 },   // (bolt: 3.5 until test 13, the user: the rockets hit too hard)   // (the user: telegraphed attacks should hurt)
+          innerFor: 3, biteT: 0.8, sweepT: 5, rainT: 1.6, volleyT: 1.15, respawnInv: 3, hardHp: 1, hardEvery: 0.75, rest: { normal: 4, hard: 2 },   // (sweepT: announced 5 s ahead, the user's call; respawnInv: unhurtable after getting back up)
+          dmg: { sweep: 30, lanes: 24, stomp: 30, bite: 36, lob: 5, bolt: 2 },   // (test 22, the user: only the big telegraphed moves hit hard; lobs and rockets are small)
+          lanesT: 1.8, lanesGap: 1.0, stompT: 2.2,   // a track strike's first landing and the gap between strikes; a stomp's landing
           harass: { every: 2.6, max: 7, hp: 0.5, heal: 0.03, shield: 2 },   // (test 13: small ones (`hp` ×), each kill mends `heal` × max health, or adds shield when full)
           far: 1050, farH: 150, orbit: 0.08, boltEvery: 1.6, glideMul: 4,
           fuel: { time: 20, launch: 300 } },   // (test 13, the user: the tank fills by itself over `time` s on the tracks, no cans)
-  bossMoves: {                                             // what each area's boss calls its attacks
-    plains:    { sweep: 'TAIL SWEEP', volley: 'ROCK THROW', rain: 'BOULDERS', bite: 'BITE' },
-    cave:      { sweep: 'LEG SWEEP', volley: 'WEB SPIT', rain: 'CAVE-IN', bite: 'BITE' },
-    sea:       { sweep: 'TENTACLE SLAM', volley: 'INK BALLS', rain: 'WAVE', bite: 'GRAB' },
-    volcano:   { sweep: 'TAIL LASH', volley: 'FIREBALLS', rain: 'LAVA RAIN', bite: 'BITE' },
-    mountains: { sweep: 'GROUND SLAM', volley: 'SNOWBALLS', rain: 'AVALANCHE', bite: 'GRAB' },
-    city:      { sweep: 'LASER SWEEP', volley: 'MISSILES', rain: 'BOMBS', bolt: 'HOMING ROCKETS' },
-    space:     { sweep: 'BEAM SWEEP', volley: 'PLASMA', rain: 'METEORS', bolt: 'DRONES' },
+  // each boss's big moves, used one after another (test 22, the user's design): 'sweep' = jump it as it lands; 'lanes'
+  // = the tracks struck one after another in the pattern shown (hop off the next one); 'stomp' = something lands across
+  // all three tracks where you're about to be (brake). Lane patterns: lr / rl (left → right / right → left),
+  // outin (both outer tracks, then the middle), inout (the middle, then both outer ones)
+  bossMoves: {
+    plains:    { bite: 'BITE', seq: [['sweep', 'TAIL SWEEP'], ['lanes', 'STAMPEDE', 'lr'], ['stomp', 'STOMP']] },
+    cave:      { bite: 'BITE', seq: [['lanes', 'WEB DROP', 'outin'], ['sweep', 'LEG SWEEP'], ['stomp', 'CAVE-IN'], ['lanes', 'WEB DROP', 'rl']] },
+    sea:       { bite: 'GRAB', seq: [['lanes', 'TENTACLE SLAM', 'inout'], ['sweep', 'TIDAL WAVE'], ['lanes', 'TENTACLE SLAM', 'lr'], ['stomp', 'WHIRLPOOL']] },
+    volcano:   { bite: 'BITE', seq: [['lanes', 'FIRE BREATH', 'lr'], ['stomp', 'METEOR'], ['sweep', 'TAIL LASH'], ['lanes', 'FIRE BREATH', 'rl']] },
+    mountains: { bite: 'GRAB', seq: [['sweep', 'GROUND SLAM'], ['lanes', 'ICE PILLARS', 'outin'], ['stomp', 'AVALANCHE'], ['lanes', 'ICE PILLARS', 'inout']] },
+    city:      { bite: 'GRAB', seq: [['sweep', 'LASER SWEEP'], ['lanes', 'MISSILE RUN', 'lr'], ['stomp', 'BOMB DROP'], ['lanes', 'MISSILE RUN', 'outin']] },
+    space:     { bite: 'GRAB', seq: [['lanes', 'PLASMA LANES', 'rl'], ['sweep', 'BEAM SWEEP'], ['stomp', 'METEOR SHOWER'], ['lanes', 'PLASMA LANES', 'inout']] },
   },
+  bossLanes: { lr: [[0], [1], [2]], rl: [[2], [1], [0]], outin: [[0, 2], [1]], inout: [[1], [0, 2]] },
   glide: { pads: 3, launch: 280, v: 300, sink: 42, dive: 220, turn: 2.3, fallT: 1 },   // missing the tracks: a crash (50)
   fly: { v: 330, arc: 140 },                                // the glide into the special stage
   normalHp: 0.9,                                           // Normal's monsters and bosses: 10% less health (test 16: Normal more forgiving, Hard as it was)
@@ -4425,28 +4431,42 @@ function blastBossStep(b, T, dt) {
     if (a.t >= a.T + 0.3) b.atk = null;
     return;                                                  // (nothing else while a sweep winds up, Normal and Hard)
   }
-  // test 20 (the user: the boss chained its big attacks with no break, no time to do damage): one attack at a time, and
-  // after it lands a quiet break of `rest` s (Normal 3, Hard 2) before the next can start; no quick follow-ups
-  bs.next -= dt * (bs.hp < bs.max * B.enrage ? 1 / 0.7 : 1);
-  if (bs.next > 0 || up || b.time < (bs.restUntil || 0)) return;
-  if (b.blobs.some(o => o.boss) || b.bolts.some(o => o.why === 'boss')) return;
-  const landIn = { sweep: B.sweepT, volley: B.volleyT, rain: B.rainT, bolt: 1.7 };
-  const kinds = bs.ranged ? ['sweep', 'volley', 'rain', 'bolt'] : ['sweep', 'volley', 'rain'];
-  let kind; do kind = kinds[Math.floor(rng() * kinds.length)]; while (kind === bs.last && rng() < 0.7);
-  bs.last = kind;
-  bs.next = B.every[b.zi] * (0.8 + 0.4 * rng()) * (b.hard ? B.hardEvery : 1);
-  bs.restUntil = b.time + landIn[kind] + (b.hard ? B.rest.hard : B.rest.normal);
-  const v = Math.max(p.v, 60), from = { x: bs.x, y: bs.y, z: bs.z };
-  if (kind === 'sweep') { b.atk = { id: b.nid++, kind, t: 0, T: B.sweepT }; }
-  else if (kind === 'volley') {                            // at two of the three tracks: jump or go across
-    const at = blastWrap(T, p.s + v * B.volleyT), safe = Math.floor(rng() * 3);
-    for (let l = 0; l < 3; l++) if (l !== safe) b.blobs.push({ track: p.track, s: at, lat: blastLaneLat(T, at, l), from, t: 0, T: B.volleyT, dmg: D.volley, boss: true, why: 'volley' });
-  } else if (kind === 'rain') {                            // on your track (and now and then the next): go across or brake
-    const at = blastWrap(T, p.s + v * B.rainT), ls = [blastLaneNow(b)]; if (rng() < 0.5) ls.push(ls[0] === 1 ? (rng() < 0.5 ? 0 : 2) : 1);
-    for (const l of ls) b.blobs.push({ track: p.track, s: at, lat: blastLaneLat(T, at, l), from, t: 0, T: B.rainT, dmg: D.rain, boss: true, high: true, why: 'rain' });
-  } else for (let i = 0; i < 3; i++) b.bolts.push({ id: b.nid++, x: bs.x, y: bs.y, z: bs.z, t: -0.1 * i, T: 1.2, dmg: D.bolt, why: 'boss', dodge: true });   // (one jump clears all three)
-  b.events.push({ type: 'bossatk', kind, name: bs.moves[kind] || kind.toUpperCase(), T: kind === 'sweep' ? B.sweepT : kind === 'rain' ? B.rainT : B.volleyT });
+  // its big moves one after another (`bossMoves[zone].seq`), one at a time; after each lands a break of `rest` s (Normal
+  // 4, Hard 2; a quarter shorter under 40% health), with one small lob (a rocket volley from a ranged boss) in a long
+  // enough break (tests 20 and 22, the user's design)
+  if (up) return;
+  if (bs.restUntil === undefined) bs.restUntil = b.time + 3;   // (a moment before its first move)
+  const v = Math.max(p.v, 60), from = { x: bs.x, y: bs.y, z: bs.z }, laneLat = l => blastLaneLat(T, p.s, l);
+  const top = BLAST.v * advSpeed(b.level), acc = BLAST.accel * advSpeed(b.level);
+  const ahead = t => { const tu = Math.max(0, (top - p.v) / acc); return t <= tu ? p.v * t + acc * t * t / 2 : p.v * tu + acc * tu * tu / 2 + top * (t - tu); };   // (where you'll be, speeding up to full speed)
+  if (b.time < (bs.restUntil || 0)) {
+    if (bs.lobAt && b.time >= bs.lobAt) {
+      bs.lobAt = 0;
+      if (bs.ranged) for (let i = 0; i < 3; i++) b.bolts.push({ id: b.nid++, x: bs.x, y: bs.y, z: bs.z, t: -0.1 * i, T: 1.2, dmg: D.bolt, why: 'boss', dodge: true });
+      else { const at = blastWrap(T, p.s + ahead(B.volleyT)); b.blobs.push({ track: p.track, s: at, lat: laneLat(blastLaneNow(b)), from, t: 0, T: B.volleyT, dmg: D.lob, boss: true, why: 'lob' }); }
+      b.events.push({ type: 'bossatk', kind: 'lob', name: bs.ranged ? (bs.moves.bolt || 'ROCKETS') : 'LOB', small: true });
+    }
+    return;
+  }
+  if (b.blobs.some(o => o.big)) return;
+  const seq = bs.moves.seq, mv = seq[(bs.mi = (bs.mi ?? -1) + 1) % seq.length], kind = mv[0], name = mv[1];
+  let land;
+  if (kind === 'sweep') { b.atk = { id: b.nid++, kind, name, t: 0, T: B.sweepT }; land = B.sweepT; }
+  else if (kind === 'lanes') {                             // the tracks struck in turn: be off the next one when it lands
+    const pat = BLAST.bossLanes[mv[2]];
+    pat.forEach((ls, k) => { const tt = B.lanesT + k * B.lanesGap, at = blastWrap(T, p.s + ahead(tt));
+      for (const l of ls) b.blobs.push({ track: p.track, s: at, lat: blastLaneLat(T, at, l), lane: l, from, t: 0, T: tt, dmg: D.lanes, boss: true, high: true, big: true, half: top * 0.9, why: 'lanes', step: k }); });
+    land = B.lanesT + (pat.length - 1) * B.lanesGap;
+  } else {                                                 // a stomp: across all three tracks where you'll be: brake
+    const at = blastWrap(T, p.s + ahead(B.stompT));
+    for (let l = 0; l < 3; l++) b.blobs.push({ track: p.track, s: at, lat: blastLaneLat(T, at, l), lane: l, from, t: 0, T: B.stompT, dmg: D.stomp, boss: true, high: true, big: true, why: 'stomp' });
+    land = B.stompT;
+  }
+  const rest = (b.hard ? B.rest.hard : B.rest.normal) * (bs.hp < bs.max * B.enrage ? 0.75 : 1);
+  bs.restUntil = b.time + land + rest; bs.lobAt = rest >= 1.8 ? b.time + land + rest * 0.25 : 0;
+  b.events.push({ type: 'bossatk', kind, name, T: land, pat: mv[2] });
 }
+
 function blastStep(b, inp, dt) {
   if (b.dead || b.won || b.choice || b.mazeDue) return;
   const p = b.p, c = b.c, rng = b.rng, T = b.tracks[p.track];
@@ -4732,7 +4752,7 @@ function blastStep(b, inp, dt) {
     if (o.t >= o.T) {
       b.blobs.splice(i, 1);
       const ds = TT.closed ? Math.abs(((p.s - o.s) % TT.L + TT.L * 1.5) % TT.L - TT.L / 2) : Math.abs(p.s - o.s);
-      const hit = !up && o.track === p.track && ds < BLAST.foes.spitter.blobR && Math.abs(lat - o.lat) < BLAST.foes.spitter.blobR && (mh < 14 || o.high);   // (a rain comes from above: a jump doesn't help)
+      const hit = !up && o.track === p.track && ds < (o.half || BLAST.foes.spitter.blobR) && Math.abs(lat - o.lat) < BLAST.foes.spitter.blobR && (mh < 14 || o.high);   // (a rain comes from above: a jump doesn't help)
       b.events.push({ type: 'splat', hit, boss: !!o.boss });
       if (hit) blastHurt(b, o.dmg, o.why || 'spit');
     }
@@ -4894,6 +4914,8 @@ function blastBot(b, skill = 1) {
       if (!b.boss.ranged && p.lane === b.inner && b.innerT > 1.2) { out.hop = 1 - p.lane; b.botOff = b.time; } else out.jump = true;
       return out;
     }
+    const st = b.blobs.find(o => o.why === 'stomp' && o.T - o.t < 1.1 && o.T - o.t > 0.2);   // a stomp across all the tracks: brake
+    if (st && p.brakeCool <= 0 && ok('st' + Math.floor(st.T * 100) + Math.floor(b.time / 3))) { out.brake = true; return out; }
     if (b.boss.ranged && b.fuel >= BLAST.boss.fuel.time && left > 1 && !b.blobs.some(o => o.T - o.t < 1.3) && ok('go' + Math.floor(b.time / 2))) { out.jump = true; return out; }
   }
   const n = blastN(T, p.s);
@@ -4906,7 +4928,7 @@ function blastBot(b, skill = 1) {
     }
     if (!wallsOnly) {
       for (const f of b.foes) if (f.kind === 'charger' && f.track === p.track && f.lane === l && f.s > p.s) { const tt = (f.s - p.s - f.r) / (v + BLAST.foes.charger.v); if (tt < t) { t = tt; jumpable = true; } }
-      for (const o of b.blobs) if (o.track === p.track && Math.abs(o.lat - blastLaneLat(T, o.s, l)) < 20 && Math.abs(blastWrap(T, o.s) - blastWrap(T, p.s + v * (o.T - o.t))) < BLAST.foes.spitter.blobR + 10) { const tt = o.T - o.t; if (tt < t) { t = tt; jumpable = !o.high; } }
+      for (const o of b.blobs) if (o.track === p.track && Math.abs(o.lat - blastLaneLat(T, o.s, l)) < 20 && Math.abs(blastWrap(T, o.s) - blastWrap(T, p.s + v * (o.T - o.t))) < (o.half || BLAST.foes.spitter.blobR) + 10) { const tt = o.T - o.t; if (tt < t) { t = tt; jumpable = !o.high; } }
     }
     return { t, jumpable };
   };
@@ -8258,7 +8280,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_29', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_30', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
@@ -10248,7 +10270,8 @@ function buildBlastWorld() {
   const shotM = new THREE.InstancedMesh(new THREE.SphereGeometry(2.6, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe066, toneMapped: false }), 160);
   const boltM = new THREE.InstancedMesh(new THREE.SphereGeometry(5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3df2, toneMapped: false }), 40);
   const blobM = new THREE.InstancedMesh(huntGeometries().fireball || new THREE.SphereGeometry(6, 10, 8), MAT.car, 40), ringM = new THREE.InstancedMesh(G.marker, MAT.marker, 40);
-  for (const m of [shotM, boltM, blobM, ringM]) { m.frustumCulled = false; g.add(m); }
+  const stripeM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xff1a0a, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }), 40 * 7);   // (a boss's track strikes: a red strip down the track, its last 2 s)
+  for (const m of [shotM, boltM, blobM, ringM, stripeM]) { m.frustumCulled = false; g.add(m); }
   const wing = raceWing(profile.color); runWorld.player.g.add(wing);
   const dog = dogMesh(); dog.position.set(-13.5, 8.5, 0); runWorld.player.g.add(dog);
   const deck = new THREE.Mesh(new THREE.BoxGeometry(6, 1.4, 9), MAT.pillar); deck.position.set(-13.5, 7.6, 0); runWorld.player.g.add(deck);
@@ -10260,7 +10283,7 @@ function buildBlastWorld() {
   const novaMat = new THREE.MeshBasicMaterial({ color: 0x8fd8ff, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
   const nova = new THREE.Mesh(new THREE.TorusGeometry(1, 0.04, 6, 48).rotateX(Math.PI / 2), novaMat); nova.visible = false; g.add(nova);
   runWorld.group.add(g);
-  blastW = { g, tracks: blast.tracks, cars: new Map(), foes: new Map(), obsMeshes, exits, shotM, boltM, blobM, ringM, coinM, coinIdx, drops, wing, dog, deck, bubble, blades, drone, nova, novaT: -9, bubbleUntil: 0, fx: [], pops: [], hurtT: -9 };
+  blastW = { g, tracks: blast.tracks, cars: new Map(), foes: new Map(), obsMeshes, exits, shotM, boltM, blobM, ringM, stripeM, coinM, coinIdx, drops, wing, dog, deck, bubble, blades, drone, nova, novaT: -9, bubbleUntil: 0, fx: [], pops: [], hurtT: -9 };
 }
 function dropBlastWorld() {
   if (!blastW) return;
@@ -10441,7 +10464,12 @@ function blastSimStep(input, now) {
     else if (ev.type === 'elite') { SFX.play('monster'); if (!ev.boss) pop('ELITE! Its bolts always hit: it\'s shot first', 1600); }
     else if (ev.type === 'bolt') SFX.play('pew');
     else if (ev.type === 'boss') { SFX.play('monster'); pop(ev.ranged ? `${HUNT_BOSS[blast.zone].name.toUpperCase()}! Survive ${BLAST.boss.fuel.time} s to fill the tank, then Jump to fly to it` : `${HUNT_BOSS[blast.zone].name.toUpperCase()}! The inner track hits it: never stay there over ${BLAST.boss.innerFor} s`, 3200); }
-    else if (ev.type === 'bossatk') { SFX.play({ sweep: 'windup', bite: 'snarl', rain: 'whistle', volley: 'monster', bolt: 'monster' }[ev.kind] || 'monster'); pop(`${ev.name}! ${{ sweep: 'JUMP when it lands', volley: 'jump or go across', rain: 'go across or brake', bolt: 'incoming', bite: 'off the inner track!' }[ev.kind]}`, Math.max(900, Math.min(2, ev.T) * 1000), true); }
+    else if (ev.type === 'bossatk') {
+      if (ev.small) { SFX.play('monster'); }                 // (a small lob or rockets: no banner)
+      else { SFX.play({ sweep: 'windup', bite: 'snarl', lanes: 'windup', stomp: 'whistle' }[ev.kind] || 'monster');
+        const how = { sweep: 'JUMP when it lands', bite: 'off the inner track!', stomp: 'BRAKE as it falls', lanes: { lr: 'left, middle, right: hop off each', rl: 'right, middle, left: hop off each', outin: 'outer tracks, then the middle', inout: 'middle, then the outer tracks' }[ev.pat] }[ev.kind];
+        pop(`${ev.name}! ${how}`, 1800, true); }
+    }
     else if (ev.type === 'sweep') { if (!ev.hit) { SFX.play('thud'); pop('DODGED!', 900, true); } cam.shake = Math.max(cam.shake, ev.hit ? 1 : 0.5); W.sweepT = now; }
     else if (ev.type === 'bossbite') { cam.shake = Math.max(cam.shake, 1); }
     else if (ev.type === 'bitemiss') { SFX.play('snap'); pop('MISSED YOU!', 900, true); }
@@ -10870,6 +10898,15 @@ function syncBlastScene() {
     } else { put(W.blobM, i, 0, 0, -9999, 1); put(W.ringM, i, 0, 0, -9999, 1); }
   }
   W.blobM.instanceMatrix.needsUpdate = W.ringM.instanceMatrix.needsUpdate = true;
+  for (let i = 0; i < 40; i++) {                            // a track strike: a red strip along its length, in its last 2 s
+    const s = b.blobs[i], on = s && s.half && s.T - s.t <= 2;
+    for (let k = 0; k < 7; k++) {
+      if (!on) { put(W.stripeM, i * 7 + k, 0, 0, -9999, 1); continue; }
+      const T = b.tracks[s.track], d = (k - 3) / 3 * s.half, q = blastPt(T, s.s + d, s.lat, 1.5), fr = frameAt(q), len = 2 * s.half / 7 + 4;
+      o.position.set(q.x, q.z, q.y); o.quaternion.setFromRotationMatrix(tmpM.makeBasis(fr.f, fr.up, fr.right)); o.scale.set(len, 2 + 4 * (1 - (s.T - s.t) / 2), 52); o.updateMatrix(); W.stripeM.setMatrixAt(i * 7 + k, o.matrix); o.quaternion.identity();
+    }
+  }
+  W.stripeM.instanceMatrix.needsUpdate = true;
   // the boss's loop: the inner track glows (red when a bite is coming), a sweep's band over all three tracks, the fuel can
   const BT = b.boss && b.tracks[p.track].kind === 'boss' ? b.tracks[p.track] : null;
   if (BT && !W.inner) {
@@ -11069,10 +11106,15 @@ function drawBlastHud() {
     ctx.font = '700 12px Fredoka, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffffff'; ctx.fillText(`✈ air ${air.toFixed(1)} s · back ${need.toFixed(1)} s`, 20, by + 13);
   } else if (state === 'running' && st === 'boss' && B && !p.fly && !(p.fall > 0)) {   // the boss: what's coming, and where to be
     const BB = BLAST.boss, A = b.atk && !b.atk.done ? b.atk : null, v2 = Math.max(p.v, 1), lat = blastLat(b);
-    const blob = b.blobs.find(o => o.boss && Math.abs(o.lat - lat) < 25 && Math.abs(blastWrap(T, o.s) - blastWrap(T, p.s + v2 * (o.T - o.t))) < 50);
+    const blob = b.blobs.find(o => o.boss && Math.abs(o.lat - lat) < 25 && Math.abs(blastWrap(T, o.s) - blastWrap(T, p.s + v2 * (o.T - o.t))) < (o.half || 0) + 50);
+    const strike = b.blobs.filter(o => o.why === 'lanes').sort((a2, c2) => (a2.T - a2.t) - (c2.T - c2.t))[0], stomp = b.blobs.find(o => o.why === 'stomp');
+    const LN = ['LEFT', 'MIDDLE', 'RIGHT'];
     if (b.bite) hint = [`${B.moves.bite}! Off the inner track NOW`, '#ff3b30', '#ffffff'];
-    else if (A) { const left = Math.max(0, A.T - A.t); hint = [left > 1 ? `${B.moves.sweep} in ${left.toFixed(1)} s: get ready to jump` : `${B.moves.sweep}: JUMP as it reaches you! ${left.toFixed(1)} s`, left > 1 ? '#ff8a3d' : '#ff3b30', '#ffffff']; }
-    else if (blob) hint = [blob.high ? `${B.moves.rain} on your track: go across or brake` : `${B.moves.volley} on your track: jump or go across`, '#ff3b30', '#ffffff'];
+    else if (A) { const left = Math.max(0, A.T - A.t), nm = A.name || 'SWEEP'; hint = [left > 1 ? `${nm} in ${left.toFixed(1)} s: get ready to jump` : `${nm}: JUMP as it reaches you! ${left.toFixed(1)} s`, left > 1 ? '#ff8a3d' : '#ff3b30', '#ffffff']; }
+    else if (stomp) { const left = stomp.T - stomp.t; hint = [left < 1.1 ? 'BRAKE NOW!' : `Falling on all three tracks in ${left.toFixed(1)} s: brake when it's close`, left < 1.1 ? '#ff3b30' : '#ff8a3d', '#ffffff']; }
+    else if (strike) { const ls = b.blobs.filter(o => o.why === 'lanes' && o.step === strike.step).map(o => o.lane), mine = ls.includes(blastLaneNow(b)), left = strike.T - strike.t;
+      hint = [`${ls.map(l => LN[l]).join(' + ')} track${ls.length > 1 ? 's' : ''} in ${left.toFixed(1)} s` + (mine ? ': HOP OFF!' : ': stay off'), mine ? '#ff3b30' : '#ff8a3d', '#ffffff']; }
+    else if (blob) hint = [blob.high ? 'Falling on your track: go across or brake' : 'Coming at your track: jump or go across', '#ff8a3d', '#ffffff'];
     else if (B.ranged) hint = b.fuel >= BB.fuel.time ? [coarse ? 'FUEL FULL: Jump to fly to the boss!' : 'FUEL FULL: Jump (↑) to fly to the boss!', '#3ecf5a', '#ffffff'] : [`Fuel filling: fly to the boss in ${Math.ceil(BB.fuel.time - b.fuel)} s`, '#ffb020', '#2a1f00'];
     else hint = blastLaneNow(b) === b.inner ? [`Inner track: hitting it! Out in ${Math.max(0, BB.innerFor - b.innerT).toFixed(1)} s`, '#ffd23f', '#2a1f00'] : [coarse ? 'Get on the inner track (◀ ▶) to hit the boss' : 'Get on the inner track (← →) to hit the boss', '#b44bff', '#ffffff'];
   }
