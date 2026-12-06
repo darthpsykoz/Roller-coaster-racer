@@ -606,7 +606,7 @@ wrapper that shows that file offline.
   the user's design, after Hades: builds should matter): every hit is ⚔️ physical, 🔥 fire, ⚡ lightning or ❄️ cold
   (`BLAST_EL`: physical = the gun, Shotgun, Sword, Chakrams, Stomp wave, Spiked shield, Retaliation; fire =
   Flamethrower, Bazooka, Brake blast; lightning = Staff, Storm cloud, Attack drone, Shield bash; cold = **Ice blaster**
-  (`frost`, a weapon) and **Frost sprite** (`frostsprite`, a summon: every `frostCd` s a cold blast at the 3 nearest);
+  (`frost`, a weapon: its shots shatter, `shards` more monsters within 140 take 50%, cold) and **Frost sprite** (`frostsprite`, a summon: every `frostCd` s a cold blast at the 3 nearest);
   the dog's gun takes its strongest weapon's type, `advGunEl`; Shotgun pellets stay physical); **each level of an
   augment of a type adds `elem.per` 10% to all your damage of that type** (`advElMul`, `p.elMul`; three fire augments
   at level 3 ×1.9 vs one ×1.3). What each type does (`BLAST.elem`, in `blastDamage(b, f, d, crit, el, src)`): physical

@@ -3657,7 +3657,7 @@ const BLAST_UP = {
   bazooka:    { tag: 'weapon', name: 'Bazooka',         icon: '🚀', vals: [1, 2, 3], from: 2, text: l => `Shots explode ${blastSp.boomR(l)} wide (${Math.round(blastSp.boomDmg(l) * 100)}% damage round the target); fires ${Math.round((blastSp.bazookaSlow - 1) * 100)}% slower` },
   sword:      { tag: 'weapon', name: 'Sword',           icon: '🗡', vals: [1, 2, 3], from: 2, text: l => `The dog also slashes ${blastSp.slashes(l).toFixed(1)} times a second at up to ${blastSp.swordHits} monsters within ${blastSp.swordR}` },
   staff:      { tag: 'weapon', name: 'Staff',           icon: '🪄', vals: [1, 2, 3], from: 2, text: l => `Lightning: shots jump on to ${blastSp.jumps(l)} more monsters (−25% a jump)` },
-  frost:      { tag: 'weapon', name: 'Ice blaster',     icon: '🧊', vals: [1, 2, 3], from: 2, text: l => `Shots are cold: each chills (slows ${Math.round(BLAST.elem.chillSlow * 100)}%, cold hits +${Math.round(BLAST.elem.chillDmg * 100)}%, up to ${BLAST.elem.chillMax}), and the gun +${Math.round(blastSp.wpDmg * l * 100)}%` },
+  frost:      { tag: 'weapon', name: 'Ice blaster',     icon: '🧊', vals: [1, 2, 3], from: 2, text: l => `Cold shots that shatter: ${blastSp.shards(l)} more monsters near the target take ${Math.round(blastSp.shardDmg * 100)}%; every hit chills (slows ${Math.round(BLAST.elem.chillSlow * 100)}%, cold hits +${Math.round(BLAST.elem.chillDmg * 100)}%, up to ${BLAST.elem.chillMax})` },
   flame:      { tag: 'weapon', name: 'Flamethrower',    icon: '🔥', vals: [1, 2, 3], from: 2, text: l => `Shots set monsters burning: ${Math.round(blastSp.burn(l) * 100)}% of a shot's damage a second for ${blastSp.burnT} s, spreading to monsters nearby` },
   // damage
   dmg:        { tag: 'damage', name: 'Heavy rounds',    icon: '💥', vals: [0.1, 0.18, 0.3],   text: v => `Damage +${Math.round(v * 100)}%` },
@@ -3739,7 +3739,7 @@ const blastSp = {
   fairyHeal: l => 3.3 + 1.65 * l, fairyCd: l => Math.max(4, 7 - 0.5 * l), banner: l => 0.15 + 0.1 * l, wpDmg: 0.08,
   pellets: l => 1 + Math.floor(0.75 * l), pelletDmg: 0.45, boomR: l => 50 + 10 * l, boomDmg: l => 0.45 + 0.07 * l, bazookaSlow: 1.3,
   slashes: l => 1.2 + 0.4 * l, swordR: 190, swordHits: 2, zap: l => 1 + 0.08 * l, jumps: l => 1 + Math.floor(0.75 * l), fall: 0.75,
-  burn: l => 0.3 + 0.12 * l, burnT: 3, burnSpread: 90, frostCd: l => Math.max(2, 4.5 - 0.5 * l), frostDmg: l => 1.5 + 0.6 * l, frostHits: 3, frostR: 300, frenzy: 0.1, frenzyMax: 8,
+  burn: l => 0.3 + 0.12 * l, burnT: 3, burnSpread: 90, shards: l => 1 + Math.floor(0.75 * l), shardDmg: 0.5, shardR: 140, frostCd: l => Math.max(2, 4.5 - 0.5 * l), frostDmg: l => 1.5 + 0.6 * l, frostHits: 3, frostR: 300, frenzy: 0.1, frenzyMax: 8,
 };
 // ---- the course: a ride (one track, two far apart, or 2-4 close ones that split and merge; turns, twists) and a special stage ----
 const blastLatN = (n, j, g = BLAST.gap) => (j - (n - 1) / 2) * g;
@@ -4294,6 +4294,10 @@ function blastShotHits(b, f, d, crit, s = {}) {
     b.events.push({ type: 'boom', pos: q, r: s.boom });
   }
   if (s.burn) blastIgnite(b, f, s.burn, 'flame');   // (the Flamethrower: it burns, and spreads)
+  if (s.shards) {                                            // (the Ice blaster: shards hit the nearest few round the target, cold)
+    const near = b.foes.filter(o => o !== f).map(o => [blastDist(blastFoePos(b, o), q), o]).filter(([dd]) => dd < blastSp.shardR).sort((a2, c2) => a2[0] - c2[0]).slice(0, s.shards);
+    for (const [, o] of near) blastDamage(b, o, d * blastSp.shardDmg, false, 'cold');
+  }
   if (s.chain) {
     let from = q, k2 = d; const hit = new Set([f.id]);
     for (let k = 0; k < s.chain; k++) {
@@ -4347,6 +4351,7 @@ function blastFire(b, from, Y, dmgMul, own = true, el) {
     if (u.bazooka > 0) { shot.boom = blastSp.boomR(u.bazooka); shot.boomK = blastSp.boomDmg(u.bazooka); }
     if (u.staff > 0) shot.chain = blastSp.jumps(u.staff);
     if (u.flame > 0) shot.burn = blastSp.burn(u.flame) * d;
+    if (u.frost > 0) shot.shards = blastSp.shards(u.frost);   // (the Ice blaster: shards)
     b.shots.push(shot);
   });
   if (u.shotgun > 0) for (let k = 0; k < blastSp.pellets(u.shotgun); k++) {   // pellets over the nearest few
@@ -8327,7 +8332,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_32', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_33', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
