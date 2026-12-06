@@ -534,7 +534,7 @@ wrapper that shows that file offline.
   **Health** (on the character `ch.hp`, carried between segments): 100 (`BLAST.hp`) + shop Armour + Tough frame.
   **Everything that isn't a monster costs `env` 50** (walls, gates, blocks, bars, falling rocks, missing the tracks),
   Bumpers bring it down to `envMin` 30 at best, and it goes past shield and plating. Monster damage × `zoneDmg` (0.75 in
-  the plains → 2.6 in space) × Monster plating; **shield** (`ch.shield`, from kills with Soul shield etc., max `shieldMax`
+  the plains → 2.6 in space) × Monster plating; **shield** (`ch.shield`, from kills with the shop's Shield generator, Brake guard, crits etc., max `shieldMax`
   10, **at most `shieldTop` 25 with Overshield**) **takes any damage first, crashes and boss attacks too** (test 16, the
   user: so a tanky build is a choice worth several slots; was monster damage only), in the stages too. **No vampire augment**; Self repair mends up to `regenMax` 2 a second.
   A retry or Continue from a checkpoint starts with full health (else a checkpoint saved with low health could never be
@@ -572,7 +572,9 @@ wrapper that shows that file offline.
   `blastRateBonus`); **health**: Tough frame, Self repair, **Second wind** (`revive`, the user's: knocked out → back up
   with x% health (top 50%), once a stage: `advRevive(c, o)` with the ride's `b`, the maze's swarm, the hunt's /
   Glide'n'dive's stage object; before a boss respawn), Coin snack (`coinheal`: a coin mends x), Iron will (`ironwill`:
-  under 30% health take x% less); **shield**: Soul shield (shield per kill), **Overshield** (more max shield,
+  under 30% health take x% less); **shield**: **Shield amplifier** (`shieldamp`, test 19, the user: replaced Soul shield, whose shield per kill is now the
+  shop's Shield generator: +25/40/60% shield from every source, `advShieldMul`, `blastShieldAdd`; old saves' Soul shield
+  becomes it at the same level), **Overshield** (more max shield,
   `advShieldMax`), Recharge (`shieldregen`: x a second after 3 s unhurt, `p.hurtAt`), Shield bash (`shieldbash`: the
   shield breaking blasts monsters within 150, `blastShieldBreak`), Spiked shield (`shieldspike`: monsters clinging to
   you take x a second while you have shield); **defense**: Monster plating, Bumpers, **Turtle shell** (`turtle`, the
@@ -601,9 +603,10 @@ wrapper that shows that file offline.
   during a ride or boss fight, P / Esc, or the Android back gesture, which no longer drops the ride: `pauseBlast` /
   `resumeBlast`, state 'build'; the same view titled Paused with Resume / Main menu). The **Guide** has an **Augments** tab (`GUIDE.aug`, built
   from `BLAST_UP`): a row of tags, and that tag's augments at a silver card's level-1 value.
-  **Shop** (`BLAST.shop`, after every cleared segment, `showAdvShop`; the user: an item's first upgrade costs 100, the
+  **Shop** (`BLAST.shop`, after every cleared segment; your augments are behind its My build button, `showAdvShop`; the user: an item's first upgrade costs 100, the
   second 200 and so on, `advPrice`): Gun (+25% base damage, max 8), Armour (+25 max health, max 8), Power (+15% to every
-  augment, max 5), Mastery (augment level cap +1, max 3). No repairs (every segment ends with full health).
+  augment, max 5), Mastery (augment level cap +1, max 3), **Shield generator** (test 19, the user: the balance assumes
+  imperfect players' shield refills in long fights; +0.5 shield a kill per purchase, max 8, `advShieldKill`). No repairs (every segment ends with full health).
   **Saves and checkpoints** (`rollercoasterracer.adventure`, `advSave`: one run per difficulty `runs.normal/hard` =
   { seed, zi, seg, ch, cp }, wins, furthest; `advStore(checkpoint)`): **saved after every segment** (and after each
   buy), so Continue resumes there; `cp` = the checkpoint: before an area's boss segment and after its boss (= the next area's start). **Knocked out: back to the checkpoint** (that becomes the resume point too).
@@ -633,7 +636,9 @@ wrapper that shows that file offline.
   builds) at 0.92 with sensible picks finishes about half (test 16: 5 of 9), stuck in rides and stages, not bosses;
   **Hard with random picks and perfect play (skill 1) finishes under 1 in 10** (the user's target; test 16: 1 of 10).
   Normal (test 16): sensible picks 8 of 8, random about 1 in 3 (4 of 12), bad 0 of 4. Test 17 (with show pieces): Hard
-  random/perfect 0 of 10, Hard sensible 3 of 9 (test 18: 5 of 9), Normal sensible 7 of 8, Normal random 8 of 24 (`SEED=n` shifts the
+  random/perfect 0 of 10, Hard sensible 3 of 9 (test 18: 5 of 9; test 19 with the Shield generator: Hard sensible 5 of 9,
+  Hard random/perfect 1 of 10, Normal sensible 8 of 8, Normal random 2 of 12; the sim buys gun, armour and shield
+  generator by turns), Normal sensible 7 of 8, Normal random 8 of 24 (`SEED=n` shifts the
   sim's seeds for bigger samples). The maze is simulated
   roughly (the swarm for ~5 s a loop, a crash now and then).
   `node tools/test-adventure.js` must pass (every ride only close tracks (2-4), ~90 s, walls/blocks/bars/rockfalls in

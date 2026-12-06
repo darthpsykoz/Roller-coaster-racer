@@ -97,9 +97,14 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   const b3 = seg(0, 0); b3.c.shield = 10; X.blastHurt(b3, 6, 'walker'); const sh1 = b3.c.shield, hp1 = b3.c.hp; b3.p.inv = 0; X.blastHurt(b3, 0, 'block', true);
   ok(sh1 < 10 && hp1 === 100 && Math.abs(b3.c.hp - (100 - BLAST.env + sh1)) < 1e-9 && b3.c.shield === 0, 'the shield takes any damage first, crashes too (test 16)');
   ok(X3T.advShieldMax({ ...G.advNewChar(), aug: { overshield: { lvl: 6, val: 99 } } }) === BLAST.shieldTop && BLAST.shieldTop === 25, 'the shield holds 25 at most, whatever the augments');
-  const b4 = seg(0, 0, { ch: { ...G.advNewChar(), aug: { shield: { lvl: 3, val: 50 } } } }); quiet(b4);
-  for (let i = 0; i < 5; i++) { const f = X.blastSpawn(b4, 'walker', { at: { x: 0, y: 0, z: 0 } }); X.blastKill(b4, f); }
-  ok(b4.c.shield === BLAST.shieldMax, `kills add shield, up to ${BLAST.shieldMax}`);
+  const kill = (b, n) => { for (let i = 0; i < n; i++) { const f = X.blastSpawn(b, 'walker', { at: { x: 0, y: 0, z: 0 } }); X.blastKill(b, f); } };
+  const b4 = seg(0, 0, { ch: { ...G.advNewChar(), items: { dmg: 0, hp: 0, power: 0, cap: 0, shield: 8 } } }); quiet(b4); kill(b4, 5);
+  ok(b4.c.shield === BLAST.shieldMax, `kills add shield (the shop's Shield generator), up to ${BLAST.shieldMax}`);
+  { const g2 = { ...G.advNewChar(), items: { dmg: 0, hp: 0, power: 0, cap: 0, shield: 2 } }, a2 = { ...g2, aug: { shieldamp: { lvl: 1, val: 0.4 } } }, b0 = seg(0, 0, {}), b5 = seg(0, 0, { ch: g2 }), b6 = seg(0, 0, { ch: a2 });
+    [b0, b5, b6].forEach(quiet); kill(b0, 1); kill(b5, 1); kill(b6, 1);
+    ok(b0.c.shield === 0 && b5.c.shield === 1 && Math.abs(b6.c.shield - 1.4) < 1e-9, `Shield generator: 0.5 shield a kill per purchase (2 bought: ${b5.c.shield}); Shield amplifier +40%: ${b6.c.shield.toFixed(1)}`);
+    const pr = []; const g3 = G.advNewChar(); g3.coins = 1e6; for (let i = 0; i < 9; i++) pr.push(G.advBuy(g3, 'shield')); ok(pr.filter(Boolean).length === 8, 'the Shield generator can be bought 8 times'); }
+  { const old = seg(0, 0, { ch: { ...G.advNewChar(), aug: { shield: { lvl: 2, val: 1.5 } } } }); ok(!old.c.aug.shield && old.c.aug.shieldamp && old.c.aug.shieldamp.lvl === 2, 'an old save\'s Soul shield becomes Shield amplifier'); }
   const b5 = seg(0, 0, { ch: { ...G.advNewChar(), hp: 10, aug: { regen: { lvl: 6, val: 9 } } } }); quiet(b5); step(b5, none, 5);
   ok(Math.abs(b5.c.hp - 10 - 5 * BLAST.regenMax) < 0.5, `Self repair mends at most ${BLAST.regenMax} a second (+${(b5.c.hp - 10).toFixed(1)} in 5 s)`);
   ok(!X.BLAST_UP.leech, 'no vampire augment');
