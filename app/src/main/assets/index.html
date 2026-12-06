@@ -7256,11 +7256,11 @@ function showTitle() {
 const GUIDE = {
   blast: ['Adventure', [
     'One coaster and its dog ride plains → space. The dog shoots by itself; you dodge. Each area: 90 s rides ending in a maze, a Glide\'n\'dive, a hunt, then the boss.',
-    'Tracks: tap ← → / ◀ ▶ to jump across (walls), Jump (↑) over blocks, hold ← or → to lean away from bars, Brake (↓) when rocks fall. Monsters cling on: a jump shakes them off (every 3 s at most). From the sea, gunners hover out of reach and their shots always hit: only killing them stops it.',
-    'Bosses: on the inner (cyan) track the dog hits it, but over 3 s there and it bites. Jump its sweeps; go across from volleys and rain. In Sky City and space: survive 20 s on the tracks to fill the tank, then Jump to glide out to it. Jump the rockets. A boss\'s small monsters mend you (or your shield) when the dog kills them.',
+    'Tracks: tap ← → / ◀ ▶ to jump across (walls), Jump (↑) over blocks, hold ← or → to lean away from bars, Brake (↓) when rocks fall. Monsters cling on: a jump shakes them off (every 3 s at most). Gunners (from the sea) always hit: kill them.',
+    'Bosses: the dog hits it from the inner (cyan) track, but over 3 s there and it bites. Its big moves: jump, hop off the struck track or brake. Sky City and space: fill the tank (20 s), then Jump to glide out to it. Its small monsters mend you when killed.',
     'Stages: Maze = find the finish fast; Glide\'n\'dive = smash the monster cars (a crash costs 50); Hunt = you aim, survive a minute.',
     'Health 100; anything that isn\'t a monster costs 50. Each level up: 3 cards, +1 max health and 5% speed. Up to 10 augments, at most 2 of each tag (weapon, damage, crit, attack rate, health, shield, defense, summon, jump, brake, utility); the 3 cards are always of 3 different tags, and you can reroll them once a level up. The Augments tab lists them all.',
-    'After every segment: full health, the shop and a save. Knocked out: back to the checkpoint (before and after each boss).']],
+    'After every segment: full health, the shop and a save. Knocked out in a maze, Glide\'n\'dive, hunt or boss: that stage again; on a ride: back to the checkpoint.']],
   maze: ['Maze', [
     'A maze of one-way looping tracks: find a route from your start loop to the finish.',
     'You speed up on your own. Hold Brake (↓) to slow down; with traffic off, keep holding to reverse back the way you came.',
@@ -8393,7 +8393,7 @@ const HUNT_KEY = 'rollercoasterracer.hunt';  // highest level cleared, and best 
 const TEST_BUILD = true;
 // the build's name at the foot of the main menu (the user's call): side branches 'internal-test-<branch>v_<n>' (bump n with
 // every push), main 'Beta version x.y' (main builds turn TEST_BUILD off)
-const BUILD_TEST = 'internal-test-adventurev_39', BUILD_BETA = 'Beta version 1.0';
+const BUILD_TEST = 'internal-test-adventurev_40', BUILD_BETA = 'Beta version 1.0';
 const buildLabel = () => TEST_BUILD ? BUILD_TEST : BUILD_BETA;
 const huntLevelUps = L => ({ gun: Math.ceil((L - 1) / 2), life: Math.floor((L - 1) / 2) });   // a campaign's usual upgrades by level L (alternating)
 const HUNT_VERSION = 'Monster Hunt test 21 (monsters stand out from every area: outline glow, new colours)';   // shown on the start screen, to tell which version you have
