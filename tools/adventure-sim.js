@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'index.html'), 'utf8');
 let src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).pop();
 src = src.slice(src.indexOf("'use strict';") + 13, src.indexOf('/* ======================= DOM, RENDERING, GAME'));
-const G = new Function(src + 'return { advStats, newBlast, blastStep, blastBot, blastPick, blastCards, newSwarm, swarmStep, advGainXp, advUp, advNewChar, advChar, advPlan, advSegSeed, advBuy, advCanBuy, advMaxHp, blastCap, blastSpawn, blastPt, mulberry32, BLAST };')();
+const G = new Function(src + 'return { advStats, newBlast, blastStep, blastBot, blastPick, blastCards, newSwarm, swarmStep, advGainXp, advUp, advNewChar, advChar, advPlan, advSegSeed, advBuy, advCanBuy, advMaxHp, blastCap, blastSpawn, blastPt, mulberry32, advSpeed, BLAST };')();
 const { BLAST } = G, STEP = 1 / 120;
 // a sensible card picker: the gun first, then a weapon type and a summon, then staying alive
 const RANK = ['dmg', 'rate', 'staff', 'shotgun', 'flame', 'bazooka', 'frost', 'sword', 'banner', 'orbit', 'drone', 'frostsprite', 'frenzy', 'crit', 'brutal', 'fate', 'execute', 'warmup', 'storm', 'fairy', 'guardian', 'rage', 'shieldamp', 'overshield', 'shieldregen', 'revive', 'regen', 'bumper', 'maxhp', 'armor', 'dodge', 'ironwill', 'steady', 'adren', 'deadeye', 'critshield', 'retal', 'shieldspike', 'shieldbash', 'range', 'pounce', 'airdmg', 'jumpshock', 'jumpheal', 'brakeshock', 'brakeguard', 'brakeheal', 'brakerate', 'coinheal', 'dbljump', 'xp', 'greed', 'discount', 'jump', 'jumpcd', 'brakecd', 'magnet', 'berserk', 'turtle'];
@@ -37,10 +37,15 @@ function shop(c) {
   }
 }
 // one segment, played by the bot; returns the finished blast
-function playSeg(seed, zi, seg, ch, hard, skill, luck) {
+function playSeg(seed, zi, seg, ch, hard, skill, luck, atStage) {
   const kind = G.advPlan(seed, zi)[seg], b = G.newBlast(G.advSegSeed(seed, zi, seg), zi, ch, { seg, kind, hard });
   b.botRng = G.mulberry32(luck);
-  for (let k = 0; k < 420 * 120 && !b.dead && !b.won && !b.mazeDue; k++) { if (b.choice) G.blastPick(b, pick(b)); G.blastStep(b, G.blastBot(b, skill), STEP); b.events.length = 0; }
+  if (atStage) { const R = b.tracks[0]; b.p.s = Math.max(b.p.s, R.L - BLAST.v * G.advSpeed(b.level) * 2.5); }   // (a retry of the stage: the ride's last seconds)
+  for (let k = 0; k < 420 * 120 && !b.dead && !b.won && !b.mazeDue; k++) {
+    if (b.choice) G.blastPick(b, pick(b)); G.blastStep(b, G.blastBot(b, skill), STEP); b.events.length = 0;
+    if (!b.reached && b.stage > 0) b.reached = JSON.parse(JSON.stringify(b.c));   // (reaching the stage is saved, test 26)
+  }
+  if (b.mazeDue && !b.reached) b.reached = JSON.parse(JSON.stringify(b.c));
   if (b.mazeDue) {                                         // the maze (played in the maze mode): ~5 s a loop under the swarm, now and then a crash
     const loops = BLAST.maze.loops(zi), sw = G.newSwarm(b.seed, zi, hard), rng = G.mulberry32(luck * 31 + 1), T = 5 * loops / (0.5 + 0.5 * skill);
     for (let t = 0; t < T && !sw.dead; t += STEP) G.swarmStep(sw, { x: 0, y: 0, z: 30 }, b.c, STEP);
@@ -55,15 +60,16 @@ function campaign(seed, { hard = false, skill = 0.9, maxTries = 12, log = false 
   let cp = { zi: 0, seg: 0, ch: G.advNewChar() }, cur = JSON.parse(JSON.stringify(cp)), tries = 0, luck = seed * 7;
   const triesBy = Array(BLAST.zones.length).fill(0), deaths = {};
   while (cur.zi < BLAST.zones.length) {
-    const b = playSeg(seed, cur.zi, cur.seg, cur.ch, hard, skill, ++luck);
+    const b = playSeg(seed, cur.zi, cur.seg, cur.ch, hard, skill, ++luck, cur.atStage);
     if (!b.won) {
       triesBy[cur.zi]++; tries++;
       { const key = b.zone + ':' + (b.mazeOut ? 'maze' : b.plan[b.stage]); deaths[key] = (deaths[key] || 0) + 1; }
       if (log) console.log(`   out: ${b.zone} seg ${cur.seg + 1} (${b.plan[b.stage]}), level ${b.level}, t ${b.time.toFixed(0)}`);
       if (tries >= maxTries) return { reached: cur.zi * BLAST.segs + cur.seg, done: false, triesBy, deaths, ch: cur.ch };
+      if (b.reached) { cur = { zi: cur.zi, seg: cur.seg, ch: b.reached, atStage: true }; cur.ch.hp = G.advMaxHp(cur.ch); continue; }   // (out at a stage: that stage again)
       cur = JSON.parse(JSON.stringify(cp)); cur.ch.hp = G.advMaxHp(cur.ch); continue;   // (a retry from a checkpoint: full health)
     }
-    cur.ch = G.advChar(b); shop(cur.ch);
+    cur.ch = G.advChar(b); cur.atStage = false; shop(cur.ch);
     cur.seg++; if (cur.seg >= BLAST.segs) { cur.zi++; cur.seg = 0; }
     if (cur.seg === 0 || cur.seg === BLAST.segs - 1) { cp = JSON.parse(JSON.stringify(cur)); tries = 0; }
     if (log && cur.seg === 0) console.log(`   ${BLAST.zones[cur.zi - 1]} cleared: level ${cur.ch.level}, hp ${Math.round(cur.ch.hp)}/${Math.round(G.advMaxHp(cur.ch))}, items ${JSON.stringify(cur.ch.items)}, coins ${Math.round(cur.ch.coins)}, dps ${dps(cur.ch).toFixed(1)}, augs ${Object.entries(cur.ch.aug).map(([k, a]) => k + a.lvl).join(' ')}`);
