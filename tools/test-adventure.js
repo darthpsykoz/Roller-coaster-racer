@@ -169,6 +169,29 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   { const bb = arena({ aug: { rage: { lvl: 1, val: 1 } }, hp: 50 }); G.advStats(bb); G.blastStep(bb, none, STEP); const miss = G.advMaxHp(bb.c) - bb.c.hp;
     ok(Math.abs(bb.p.dmgNow / bb.p.dmgAll - (1 + miss / 100)) < 0.01, `Rage: ${Math.round(miss)} health missing = damage ×${(bb.p.dmgNow / bb.p.dmgAll).toFixed(2)}`); }
   ok(X3.advCritMul({ ...G.advNewChar(), aug: { brutal: { lvl: 1, val: 0.5 } } }) === 2.5 && X3.advShieldMax({ ...G.advNewChar(), aug: { overshield: { lvl: 1, val: 7 } } }) === BLAST.shieldMax + 7, 'Brutal crits ×2.5, Overshield holds 7 more');
+  // test 24: damage types; every level of an augment of a type adds 10% to that type's damage; the gun takes its strongest weapon's type
+  { const T4 = new Function(src + 'return { advElMul, advGunEl, BLAST_EL };')();
+    const one = { ...G.advNewChar(), aug: { flame: { lvl: 3, val: 3 } } }, three = { ...G.advNewChar(), aug: { flame: { lvl: 3, val: 3 }, bazooka: { lvl: 3, val: 3 }, brakeshock: { lvl: 3, val: 5 } } };
+    ok(Math.abs(T4.advElMul(one, 'fire') - 1.3) < 1e-9 && Math.abs(T4.advElMul(three, 'fire') - 1.9) < 1e-9 && T4.advElMul(three, 'lightning') === 1, 'damage types: one fire augment at level 3 = fire ×1.3, three = ×1.9; lightning untouched');
+    ok(T4.advGunEl(G.advNewChar()) === 'physical' && T4.advGunEl(three) === 'fire' && T4.advGunEl({ ...G.advNewChar(), aug: { staff: { lvl: 1, val: 3 }, flame: { lvl: 1, val: 1 } } }) === 'lightning', 'the gun is physical, or its strongest weapon\'s type');
+    const fireDmg = aug => { const bb = arena({ aug }); G.advStats(bb); const { me, out } = crowd(bb, 1, 120); bb.shots.length = 0; X3.blastFire(bb, me, 0, 1); return bb.shots[0].d; };
+    ok(fireDmg(three.aug) / fireDmg(one.aug) > 1.4, `stacking fire augments: a gun shot does ${(fireDmg(three.aug) / fireDmg(one.aug)).toFixed(2)}× as much with three as with one`); }
+  // test 25 (the user's design, after Hades): what each type does
+  { const T5 = new Function(src + 'return { blastDamage, blastIgnite };')(), E = BLAST.elem;
+    const two = aug => { const bb = arena({ aug }); G.advStats(bb); const { out } = crowd(bb, 2, 100); out.forEach(f => { f.hp = f.max = 1e6; }); return { bb, out }; };
+    { const { bb, out } = two({}); out[0].shock = 1; out[1].shock = 1; T5.blastDamage(bb, out[0], 10, false, 'lightning');
+      ok(Math.abs(out[1].max - out[1].hp - 10 * E.arc) < 1e-6 && out[0].shock === 2, `lightning: a hit on a shocked monster arcs ${Math.round(E.arc * 100)}% to another shocked one, and shocks stack`); }
+    { const { bb, out } = two({}); T5.blastDamage(bb, out[0], 10, false, 'cold'); T5.blastDamage(bb, out[0], 10, false, 'cold'); const h = out[0].max - out[0].hp;
+      ok(out[0].chill === 2 && Math.abs(h - (10 + 10 * (1 + E.chillDmg))) < 1e-6, `cold: each hit chills (2 chills), and a chilled monster takes ${Math.round(E.chillDmg * 100)}% more from cold`); }
+    { const run = n => { const { bb, out } = two({}); const f = out[0]; ['flame', 'bazooka', 'brakeshock'].slice(0, n).forEach(sr => T5.blastIgnite(bb, f, 2, sr)); for (let k = 0; k < 120; k++) { bb.p.gunT = 1e9; G.blastStep(bb, none, STEP); } return f.max - f.hp; };
+      const a1 = run(1), a3 = run(3); ok(a3 / a1 > 1 + 2 * E.burnStack - 0.1, `fire: three different burn sources burn ${(a3 / a1).toFixed(1)}× as hard as one`); }
+    { const bb = arena({ aug: { storm: { lvl: 1, val: 3 } } }); G.advStats(bb); const { out } = crowd(bb, 2, 60); out.forEach(f => { f.hp = f.max = 1e6; }); out[0].shock = 3; bb.p.novaT = 0; G.blastStep(bb, none, STEP);
+      const d0 = out[0].max - out[0].hp, d1 = out[1].max - out[1].hp; ok(out[0].shock <= 1 && d0 > d1 * (1 + 3 * E.detonate) * 0.8, `the Storm cloud detonates shocks (and its own hit leaves one): ${d0.toFixed(1)} on a 3-shock monster vs ${d1.toFixed(1)}`); }
+    { const slow = c => { const bb = arena({}); G.advStats(bb); bb.spawnAcc = -1e9; const me = X.blastPt(bb.tracks[0], 2000, 0); const f = X.blastSpawn(bb, 'walker', { at: { x: me.x + 600, y: me.y, z: 0 } }); f.hp = f.max = 1e6; f.chill = c; f.chillT = 99; const x0 = Math.hypot(f.x - me.x, f.y - me.y); G.blastStep(bb, none, STEP); return x0 - Math.hypot(f.x - me.x, f.y - me.y); };
+      ok(slow(3) < slow(0) * 0.7, 'cold: chilled monsters close in slower'); }
+    { const bb = arena({ aug: { frostsprite: { lvl: 1, val: 3 } } }); G.advStats(bb); const { out } = crowd(bb, 2, 100); out.forEach(f => { f.hp = f.max = 1e6; }); bb.p.frostT = 0; G.blastStep(bb, none, STEP);
+      ok(out.every(f => f.chill === 1 && f.hp < f.max), 'the Frost sprite blasts and chills the nearest monsters'); }
+    ok(X.BLAST_UP.frost.tag === 'weapon' && X.BLAST_UP.frostsprite.tag === 'summon', 'cold has a weapon (Ice blaster) and a summon (Frost sprite)'); }
   // test 15: base crits, more crit / damage / defense / health / shield / rate / brake / utility augments (five or so a tag)
   { const counts = {}; for (const U of Object.values(X.BLAST_UP)) counts[U.tag] = (counts[U.tag] || 0) + 1;
     ok(Object.values(counts).every(n => n >= 5), `every tag has at least 5 augments (${Object.entries(counts).map(([k, n]) => k + ' ' + n).join(', ')})`); }

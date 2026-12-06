@@ -602,7 +602,22 @@ wrapper that shows that file offline.
   (a jump across triggers them too, the user's call): Spring wheels, Double jump (`dbljump`), Quick springs, Stomp wave
   (`jumpshock`), Bounce back (`jumpheal`), Pounce; **brake**: Quick brakes, Brake blast, Brake guard, Brake mend
   (`brakeheal`), Brake trigger (`brakerate`: +x% fire rate for 2 s, `p.brakeRateT`); **utility**: Long barrel (range),
-  Fast learner, Lucky dog, Coin magnet, Bargain (`discount`: shop prices −x%, `advPrice`). **About five a tag** (the
+  Fast learner, Lucky dog, Coin magnet, Bargain (`discount`: shop prices −x%, `advPrice`). **Damage types** (test 24-25,
+  the user's design, after Hades: builds should matter): every hit is ⚔️ physical, 🔥 fire, ⚡ lightning or ❄️ cold
+  (`BLAST_EL`: physical = the gun, Shotgun, Sword, Chakrams, Stomp wave, Spiked shield, Retaliation; fire =
+  Flamethrower, Bazooka, Brake blast; lightning = Staff, Storm cloud, Attack drone, Shield bash; cold = **Ice blaster**
+  (`frost`, a weapon) and **Frost sprite** (`frostsprite`, a summon: every `frostCd` s a cold blast at the 3 nearest);
+  the dog's gun takes its strongest weapon's type, `advGunEl`; Shotgun pellets stay physical); **each level of an
+  augment of a type adds `elem.per` 10% to all your damage of that type** (`advElMul`, `p.elMul`; three fire augments
+  at level 3 ×1.9 vs one ×1.3). What each type does (`BLAST.elem`, in `blastDamage(b, f, d, crit, el, src)`): physical
+  just the bonus; **fire**: Flamethrower shots, Bazooka blasts and Brake blast set monsters burning (`blastIgnite`,
+  `f.burnSrc`), and each extra different source burning a monster makes its burn `burnStack` 60% stronger; **lightning**:
+  hits shock (up to 3, 4 s); a lightning hit on a shocked monster arcs 50% to another shocked one; the Storm cloud
+  detonates shocks (+150% of its damage a shock) and clears them; **cold**: hits chill (up to 3, 2.5 s), each slowing the
+  monster 15% and making cold hits on it +10%. The maze's swarm uses the type bonuses but no statuses (so `mazeK` keeps
+  its health and damage at test 23's). Guide › Augments › Types explains them; cards show an augment's type.
+  **Monster health and damage** were raised in the later areas for it (test 24, the user: random builds should do much
+  worse): `zoneHp` [1, 1.8, 3.3, 5.2, 7.8, 12.3, 18.2], `zoneDmg` up to 3.1 in space. **About five a tag** (the
   user, test 15; weapon 5, summon 6, jump 6, the rest 5). Test 16 (the user found some numbers far too high) lowered
   Executioner 15/25/40%, Fatal destiny +20/35/50%, Deadeye 6/10/15%, Hot barrel 2/3/5% a second, Adrenaline 10/15/25%,
   Steady aim 8/12/20%, Iron will (top 50%), Evasion (top 40%), Brake trigger, Shield bash and Spiked shield. The hunt, maze and Glide'n'dive stages apply Turtle shell,
@@ -651,7 +666,10 @@ wrapper that shows that file offline.
   about 1 in 6 (test 15: more situational augments), bad picks get stuck in the cave, the sea or the mountains; Hard (test 7, the user: only very good and a bit lucky
   builds) at 0.92 with sensible picks finishes about half (test 16: 5 of 9), stuck in rides and stages, not bosses;
   **Hard with random picks and perfect play (skill 1) finishes under 1 in 10** (the user's target; test 16: 1 of 10).
-  Normal (test 16): sensible picks 8 of 8, random about 1 in 3 (4 of 12), bad 0 of 4. Test 17 (with show pieces): Hard
+  Normal (test 16): sensible picks 8 of 8, random about 1 in 3 (4 of 12), bad 0 of 4. **Test 25 targets (the user):
+  Normal random cards with perfect play about 1 in 4 to 1 in 12, Hard under 1 in 10**: Normal sensible 17 of 20, Normal
+  random/perfect 4 of 12, Hard sensible 6 of 10, Hard random/perfect 0 of 12 (the sim's sensible picker favours
+  augments of a type it already holds). Test 17 (with show pieces): Hard
   random/perfect 0 of 10, Hard sensible 3 of 9 (test 18: 5 of 9; test 19 with the Shield generator: Hard sensible 5 of 9,
   Hard random/perfect 1 of 10, Normal sensible 8 of 8, Normal random 2 of 12; the sim buys gun, armour and shield
   generator by turns), Normal sensible 7 of 8, Normal random 8 of 24 (`SEED=n` shifts the
@@ -663,7 +681,7 @@ wrapper that shows that file offline.
   only from the inner track, the bite after 3 s (not if you move out), the sweep unless jumped, monsters with no
   experience, 100 coins, a ranged boss far out, the tank filling in 20 s, the powered glide, bolts dodged by a jump, the small monsters mending you, knocked out = full health, back just before the arena, glide in to a fresh boss (Normal and Hard), the bot beats the T-rex and the
   mothership; one boss attack at a time with a 4 s (Hard 2 s) break after each lands; each boss its own 3-4 moves of all three kinds; staying on a struck track hurts, hopping off in turn doesn't; braking dodges a stomp; small attacks light; crash 50 → 30 with Bumpers; shield only vs monsters,
-  the shield takes crashes too and holds 25 at most; regen ≤ 1.1/s; no vampire; 5+ augments a tag, base crits 10%, each of test 15's augments; 10 slots, level cap 3, Mastery to 6; every augment tagged, 3 cards of 3 tags, at most 2 a tag, weapons/summons not on the first cards, the reroll (once, not with 10 fixed); each weapon type, two stacking, the Flamethrower's burn spreading, the Sword's slashes; Frenzy, Rage, Brutal crits, Overshield; the fairy mends; jump augments on a jump across; Pounce; Brake guard; old saves converted; upgrades cost 100, 200, 300; 200-330 coins on
+  the shield takes crashes too and holds 25 at most; regen ≤ 1.1/s; no vampire; 5+ augments a tag, base crits 10%, each of test 15's augments; damage types (×1.3 for one fire augment at level 3, ×1.9 for three; the gun's type), fire burns stacking by source, lightning arcs and the Storm cloud's detonation, chills slowing and boosting cold, the Frost sprite; 10 slots, level cap 3, Mastery to 6; every augment tagged, 3 cards of 3 tags, at most 2 a tag, weapons/summons not on the first cards, the reroll (once, not with 10 fixed); each weapon type, two stacking, the Flamethrower's burn spreading, the Sword's slashes; Frenzy, Rage, Brutal crits, Overshield; the fairy mends; jump augments on a jump across; Pounce; Brake guard; old saves converted; upgrades cost 100, 200, 300; 200-330 coins on
   an area's rides; full health after a segment; double jump, Stomp wave, Brake
   blast; rides: loops and spirals (more with the area), no ride running into itself, nothing to dodge on them, lanes
   keeping their sides at a loop's top; hunt: aim-only gun, survive 60 s; Glide'n'dive arena: no gun, a car on the rails 50, a fast dive smashes, a slow one 50, all smashed = experience, the bot clears one; maze: the hand-over, 8 → 20 loops, its monsters give no experience and get worse; Normal finishes runs; doing nothing loses; determinism).
