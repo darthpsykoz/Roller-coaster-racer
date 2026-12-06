@@ -539,11 +539,11 @@ wrapper that shows that file offline.
   winged elites whose bolts home in on you: dodged by a jump or a jump across as they arrive (test 13; they always hit
   before), HUD 'BOLT! JUMP'), models from `AREAS` (`blastLook`). **Monsters chase and cling** (test 3, the
   user: they shouldn't just ride past): walkers and flyers chase at `chase` × your speed; once they reach you they hang
-  on (`f.latch`, circling you) and bite `dps` a second (`blastBite`: monster damage through shield and plating, no
+  on (`f.latch`, circling you) and bite `dps` a second (walker 6, flyer 5 since test 27, the user: if you don't kill them fast enough they overrun you; were 3 / 2.5) (`blastBite`: monster damage through shield and plating, no
   invulnerability) until they're shot, so they pile up if the gun can't keep up; a jump or a jump across shakes them all
-  off for `shook` 0.7 s (event 'shake'); walkers can't reach you high up; brutes (big, slow) still just hit and get knocked
+  off for `shook` 0.7 s (event 'shake'), at most every `shakeCd` 3 s (test 27); walkers can't reach you high up; brutes (big, slow) still just hit and get knocked
   back. Spawns `spawn.rate` 1.05 → 1.65 a second (by segment), × `spawn.area` (0.5 in the plains, 0.75 in the
-  cave, the user's call: a new character's gun can't keep up with more). **Targeting** (`blastFire`): elites first, then whatever is on you or
+  cave, the user's call: a new character's gun can't keep up with more); test 27: 1.15 / 1.25 / 1.3 from the sea on, with less experience a kill (`spawn.xp`) so an area gives the same. **Targeting** (`blastFire`): elites first, then whatever is on you or
   within 220 with the least health, then the nearest.
   **Controls:** ← → tap = jump across to the next close track, hold = lean (bars, far splits); ↑ / Space / Jump = jump
   (`jumpCool` 0.35 s); ↓ / Brake = a hard brake for `brakeT` 1 s at 35% speed, then `brakeCool` 3 s.
@@ -639,7 +639,7 @@ wrapper that shows that file offline.
   imperfect players' shield refills in long fights; +0.5 shield a kill per purchase, max 8, `advShieldKill`). No repairs (every segment ends with full health).
   **Saves and checkpoints** (`rollercoasterracer.adventure`, `advSave`: one run per difficulty `runs.normal/hard` =
   { seed, zi, seg, ch, cp }, wins, furthest; `advStore(checkpoint)`): **saved after every segment** (and after each
-  buy), so Continue resumes there; `cp` = the checkpoint: before an area's boss segment and after its boss (= the next area's start). **Knocked out: back to the checkpoint** (that becomes the resume point too), **except in a stage** (test 26, the user: dying in a maze / hunt / dive meant replaying from the checkpoint): **reaching a stage (maze, Glide'n'dive, hunt or the boss's loop) is saved** (`advReachStage`, `adv.stage` / the save's `stage` = { zi, seg, kind, ch, pending }: the character you reached it with), and a knockout there, or Continue, starts that stage again (`advStageGo`: the ride's last ~2.5 s, like the boss respawn) with that character at full health, so dying and restarting can't redeal cards; cleared segments drop it. The sim (`tools/adventure-sim.js`) retries the stage too.
+  buy), so Continue resumes there; `cp` = the checkpoint: before an area's boss segment and after its boss (= the next area's start). **Knocked out: back to the checkpoint** (that becomes the resume point too), **except in a stage** (test 26, the user: dying in a maze / hunt / dive meant replaying from the checkpoint): **reaching a stage (maze, Glide'n'dive, hunt or the boss's loop) is saved** (`advReachStage`, `adv.stage` / the save's `stage` = { zi, seg, kind, ch, pending }: the character you reached it with), and a knockout there, or Continue, starts that stage again (`advStageGo`: the ride's last ~2.5 s, like the boss respawn) with that character at full health, so dying and restarting can't redeal cards; cleared segments drop it. The sim (`tools/adventure-sim.js`) retries the stage too. Sims after test 27: Normal sensible 8 of 10, Normal random/perfect 9 of 24, Hard sensible 5 of 10.
   The Adventure screen: Continue / New run (erases the saved run, asks first), Difficulty Normal/Hard.
   **Test screen** (test builds only, `TEST_BUILD`; the user: testing bosses meant playing all the way there): Adventure >
   Test… (`showAdvTest`, `advTestGo`): pick an area, a stage (maze, Glide'n'dive, hunt, boss), start at the ride or a
