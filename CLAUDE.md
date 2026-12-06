@@ -647,7 +647,7 @@ wrapper that shows that file offline.
   (`ADV_TEST_CHARS`, written into index.html between its markers by `node tools/adventure-snapshots.js`: rerun it after
   changes that change characters). `adv.test`: never saved (`advStore` returns), knocked out = the same test again;
   the picks are remembered in `advSave.test`.
-  **Normal**: monsters' and bosses' health × `normalHp` 0.9 (test 16, the user: Normal more forgiving, about 1 in 4 with
+  **Normal**: monsters' and bosses' health × `normalHp` 1 (0.9 until test 25, raised so random picks finish less; test 16, the user: Normal more forgiving, about 1 in 4 with
   random picks is fine; Hard as it was).
   **Hard** (`BLAST.hard`): monsters' health ×2.1 (test 12, from 1.9 after two weapons could stack; the hunt stage keeps
   1.9, `huntHp`), damage ×1.45, numbers ×1.3 and obstacles 0.85× as far apart, each
@@ -668,7 +668,7 @@ wrapper that shows that file offline.
   Normal (test 16): sensible picks 8 of 8, random about 1 in 3 (4 of 12), bad 0 of 4. **Test 25 targets (the user):
   Normal random cards with perfect play about 1 in 4 to 1 in 12, Hard under 1 in 10**: Normal sensible 17 of 20, Normal
   random/perfect 4 of 12, Hard sensible 6 of 10, Hard random/perfect 0 of 12 (the sim's sensible picker favours
-  augments of a type it already holds). Test 17 (with show pieces): Hard
+  augments of a type it already holds). Test 25 (every augment in the maze, a summon at level 3 and a weapon at level 5, the later areas tougher, Normal at full health): Normal sensible 10 of 10, Normal random/perfect 8 of 24 (random runs either clear with no retries or get stuck: more health barely moves it), Hard sensible 7 of 10, Hard random/perfect 1 of 12. Test 17 (with show pieces): Hard
   random/perfect 0 of 10, Hard sensible 3 of 9 (test 18: 5 of 9; test 19 with the Shield generator: Hard sensible 5 of 9,
   Hard random/perfect 1 of 10, Normal sensible 8 of 8, Normal random 2 of 12; the sim buys gun, armour and shield
   generator by turns), Normal sensible 7 of 8, Normal random 8 of 24 (`SEED=n` shifts the
