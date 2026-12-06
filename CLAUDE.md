@@ -472,7 +472,8 @@ wrapper that shows that file offline.
   before the next can start (`bs.restUntil`); no quick follow-ups, nothing else during a sweep's wind-up, Hard too) (`b.atk`, a
   toast with its name, the HUD counts down): **sweep** over all three tracks (`sweepT` 5 s: test 10, the user: announced
   at least 5 s ahead, the tail rears up, swings in over the last 1.9 s; on Normal the boss does nothing else meanwhile, on
-  Hard it keeps attacking; a red band on the loop and
+  Hard it keeps attacking; a red band on the loop (test 21, the user: the whole screen was red all the time: only in the
+  last 2 s before the hit, brightening, plus a flash as it lands) and
   a **giant tail** (`W.tail`; a red laser beam for the ranged bosses) swinging round from ahead of you, lifted, then
   down onto the rails where you'll be; test 9, the user couldn't dodge it: it now arrives over the tracks ahead of you
   0.45 s before the hit and slams down in the last 0.2 s, so you jump as you reach it; Jump as it lands; a jump across counts), **volley** at two of the three tracks (jump or go across), **rain** from
