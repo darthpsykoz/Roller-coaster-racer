@@ -467,7 +467,9 @@ wrapper that shows that file offline.
   no coins; test 13, the user: **small** (`harass.hp` 0.5 × health) and **each kill mends `harass.heal` 3% of your max
   health, or adds `harass.shield` 2 shield when you're full**, `f.mend`, event 'mend'), beating it gives `coins` 100. **Plains to mountains** (`zi < rangedFrom` 5): it stands in the middle;
   **only the dog on the innermost track can hit it** (`b.inner`; the dog shoots an open boss first); every `every`
-  2.5-3.3 s (30% sooner under 40% health; a quick follow-up now and then, `combo`) a telegraphed attack (`b.atk`, a
+  2.5-3.3 s (30% sooner under 40% health) a telegraphed attack (test 20, the user: it chained big attacks with no
+  time to do damage: **one attack at a time, and after it lands a quiet break of `rest` 3 s on Normal, 2 s on Hard**
+  before the next can start (`bs.restUntil`); no quick follow-ups, nothing else during a sweep's wind-up, Hard too) (`b.atk`, a
   toast with its name, the HUD counts down): **sweep** over all three tracks (`sweepT` 5 s: test 10, the user: announced
   at least 5 s ahead, the tail rears up, swings in over the last 1.9 s; on Normal the boss does nothing else meanwhile, on
   Hard it keeps attacking; a red band on the loop and
@@ -481,11 +483,9 @@ wrapper that shows that file offline.
   too (the user: else it's too easy), `respawnInv` 3 s unhurtable; test 14 (the user: so players see what's going on):
   you're put back on the ride ~2.5 s before the arena (like the Test screen's "the stage") and glide in again to a fresh
   boss (`b.boss` cleared, `blastStage` makes a new one); **Hard the same** since test 13 (the user's call; was back to
-  the checkpoint). Hard bosses attack `hardEvery` 0.75× as far apart and keep attacking during a sweep's wind-up, but
-  (test 18, the user: on Hard you died to "random stuff" even dodging every big attack; a perfect bot took ~400 a
-  Bigfoot fight from attacks landing together) **no attack is timed to land within `apart` 1.2 s of another** (the
-  sweep, volleys, rain, rockets), so each can be dodged on its own; `hardHp` 1 (was 1.4: with Hard's monster health it
-  made Hard bosses ~2.9× Normal's and fights ~2 minutes). Perfect bot vs Hard Bigfoot: ~140 damage, ~80 s. **Sounds** (test 11, the
+  the checkpoint). Hard bosses attack `hardEvery` 0.75× as far apart (but never inside the break) (test 18, the user: on Hard you died to "random stuff" even dodging every big attack; a perfect bot took ~400 a
+  Bigfoot fight from attacks landing together) attacks no longer overlap (test 20: one at a time); `hardHp` 1 (was 1.4: with Hard's monster health it
+  made Hard bosses ~2.9× Normal's and fights ~2 minutes). Perfect bot vs Hard Bigfoot: ~140 damage, ~80 s (test 20: ~10 damage, ~25 s; an 85% player ~40, ~25 s). **Sounds** (test 11, the
   user couldn't tell if a hit landed): a big attack sounds when it starts (`windup` roar with alarm beeps for the sweep,
   `snarl` for the bite, a whistle for rain, a growl for volleys), a `whoosh` as the tail swings in, and then either
   `smashed` (the coaster being smashed: every big hit, crashes included) or a miss: `thud` + DODGED! (the sweep, a
@@ -646,7 +646,7 @@ wrapper that shows that file offline.
   wall/jump across, block/jump, bar/lean away (not into it, not a jump), rockfall/brake; the bosses: in the middle, hit
   only from the inner track, the bite after 3 s (not if you move out), the sweep unless jumped, monsters with no
   experience, 100 coins, a ranged boss far out, the tank filling in 20 s, the powered glide, bolts dodged by a jump, the small monsters mending you, knocked out = full health, back just before the arena, glide in to a fresh boss (Normal and Hard), the bot beats the T-rex and the
-  mothership; crash 50 → 30 with Bumpers; shield only vs monsters,
+  mothership; one boss attack at a time with a 3 s (Hard 2 s) break after each lands; crash 50 → 30 with Bumpers; shield only vs monsters,
   the shield takes crashes too and holds 25 at most; regen ≤ 2/s; no vampire; 5+ augments a tag, base crits 10%, each of test 15's augments; 10 slots, level cap 3, Mastery to 6; every augment tagged, 3 cards of 3 tags, at most 2 a tag, weapons/summons not on the first cards, the reroll (once, not with 10 fixed); each weapon type, two stacking, the Flamethrower's burn spreading, the Sword's slashes; Frenzy, Rage, Brutal crits, Overshield; the fairy mends; jump augments on a jump across; Pounce; Brake guard; old saves converted; upgrades cost 100, 200, 300; 200-330 coins on
   an area's rides; full health after a segment; double jump, Stomp wave, Brake
   blast; rides: loops and spirals (more with the area), no ride running into itself, nothing to dodge on them, lanes

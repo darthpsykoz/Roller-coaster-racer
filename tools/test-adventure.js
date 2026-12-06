@@ -283,6 +283,10 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   ok(!X2.blastBossOpen(b), 'on the tracks your gun can\'t reach it');
   G.blastStep(b, { ...none, jump: true }, STEP);
   ok(!!b.p.glide && b.fuel === 0 && X2.blastBossOpen(b), 'with a full tank, Jump launches a powered glide (and now it can be hit)');
+  // test 20 (the user: big attacks came with no break): one attack at a time, and a quiet break after each lands
+  for (const hard of [false, true]) { const bb = boss(4, 30); bb.hard = hard; bb.c.hp = 1e6; bb.botRng = G.mulberry32(3); let lastLand = -9, ok2 = true, n = 0;
+    for (let k = 0; k < 120 * 60 && bb.boss; k++) { G.blastStep(bb, G.blastBot(bb, 0.8), STEP); for (const e of bb.events) if (e.type === 'bossatk' && e.kind !== 'bite') { if (bb.time < lastLand + (hard ? BLAST.boss.rest.hard : BLAST.boss.rest.normal) - 0.02) ok2 = false; lastLand = bb.time + e.T; n++; } bb.events.length = 0; }
+    ok(ok2 && n > 3, `${hard ? 'Hard' : 'Normal'} boss: ${n} attacks, each after the last one landed plus a ${hard ? BLAST.boss.rest.hard : BLAST.boss.rest.normal} s break`); }
   // a boss's small monsters mend you when killed (or add shield when you're full)
   { const bb = boss(0, 10); bb.boss.next = 1e9; bb.boss.harassT = 0; G.blastStep(bb, none, STEP); const m = bb.foes.find(f => f.mend); const mx = G.advMaxHp(bb.c); bb.c.hp = mx / 2; X.blastKill(bb, m);
     const sm = bb.foes.find(f => f.mend) || (bb.boss.harassT = 0, G.blastStep(bb, none, STEP), bb.foes.find(f => f.mend)); const h1 = bb.c.hp; bb.c.hp = mx; bb.c.shield = 0; if (sm) X.blastKill(bb, sm);
