@@ -46,7 +46,7 @@ function playSeg(seed, zi, seg, ch, hard, skill, luck) {
     for (let t = 0; t < T && !sw.dead; t += STEP) G.swarmStep(sw, { x: 0, y: 0, z: 30 }, b.c, STEP);
     for (let i = 0; i < loops && !sw.dead; i++) if (rng() < (1 - skill) * 0.3) { b.c.hp -= Math.max(BLAST.envMin, BLAST.env - G.advUp(b.c, 'bumper')); if (b.c.hp <= 0) sw.dead = true; }
     b.mazeDue = false;
-    if (sw.dead) { b.dead = true; b.mazeOut = true; } else { const ups = G.advGainXp(b.c, BLAST.maze.xp(zi)); b.level = b.c.level; for (let i = 0; i < ups; i++) { b.pending = 1; const cards = G.blastCards(b); if (cards.length) { b.choice = cards; G.blastPick(b, pick(b)); } b.pending = 0; } b.won = true; }
+    if (sw.dead) { b.dead = true; b.mazeOut = true; } else { const ups = G.advGainXp(b.c, BLAST.maze.xp(zi)); b.level = b.c.level; for (let i = 0; i < ups; i++) { b.pending = 1; b.cardLvl = b.c.level - ups + 1 + i; const cards = G.blastCards(b); if (cards.length) { b.choice = cards; G.blastPick(b, pick(b)); } b.pending = 0; } b.won = true; }
   }
   return b;
 }

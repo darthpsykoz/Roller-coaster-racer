@@ -566,7 +566,7 @@ wrapper that shows that file offline.
   what you'll have **after** picking it (`blastCardAfter`, the total with your Power; augments add "(now: …)").
   **Augments with tags** (test 12, the user's design after Hades / League Arena; `BLAST_UP`, every entry has a `tag`,
   `BLAST_TAGS`): **at most `perTag` 2 of each tag** (`advTagCount`) and **`slots` 10 in all**; **the 3 cards are always
-  of 3 different tags** (`blastCards` picks 3 tags, then an augment of each); **Reroll**: once a level up
+  of 3 different tags** (test 25, the user, for build planning: **level 3's cards always offer a summon and level 5's a weapon**, rerolls too, `BLAST.mustTag`, `b.cardLvl`) (`blastCards` picks 3 tags, then an augment of each); **Reroll**: once a level up
   (`BLAST.rerolls`, `b.rerolls`), all 3 cards are dealt again (`blastReroll`, button on the card screen, key R), only
   while slots are free (`blastCanReroll`). Each pick again = one more level, up to the cap (`blastCap`: `cap.base` 3,
   +1 per Mastery, up to 6); `top` caps some totals (regen 2, plating 60%, Bumpers 20). Tags and augments:
@@ -614,10 +614,9 @@ wrapper that shows that file offline.
   `f.burnSrc`), and each extra different source burning a monster makes its burn `burnStack` 60% stronger; **lightning**:
   hits shock (up to 3, 4 s); a lightning hit on a shocked monster arcs 50% to another shocked one; the Storm cloud
   detonates shocks (+150% of its damage a shock) and clears them; **cold**: hits chill (up to 3, 2.5 s), each slowing the
-  monster 15% and making cold hits on it +10%. The maze's swarm uses the type bonuses but no statuses (so `mazeK` keeps
-  its health and damage at test 23's). Guide › Augments › Types explains them; cards show an augment's type.
+  monster 15% and making cold hits on it +10%. **Every augment works in the maze's swarm** (test 25, the user's call; `swarmStep`): the same burn / shock / chill, arcs, the Storm cloud's detonation, ice shards, crits with Fatal destiny and Crit to live, Executioner, Rage, Frenzy / Hot barrel / Adrenaline / Steady aim, the Shield generator and Shield amplifier, Recharge, Shield bash, Spiked shield (a jab as a monster reaches you), Retaliation, Evasion; jump and brake augments have nothing to do there. Guide › Augments › Types explains them; cards show an augment's type.
   **Monster health and damage** were raised in the later areas for it (test 24, the user: random builds should do much
-  worse): `zoneHp` [1, 1.8, 3.3, 5.2, 7.8, 12.3, 18.2], `zoneDmg` up to 3.1 in space. **About five a tag** (the
+  worse): `zoneHp` [1, 1.8, 3.4, 5.6, 8.7, 14.2, 21.5] (test 25 raised the sea on: random picks should finish less), `zoneDmg` up to 3.1 in space. **About five a tag** (the
   user, test 15; weapon 5, summon 6, jump 6, the rest 5). Test 16 (the user found some numbers far too high) lowered
   Executioner 15/25/40%, Fatal destiny +20/35/50%, Deadeye 6/10/15%, Hot barrel 2/3/5% a second, Adrenaline 10/15/25%,
   Steady aim 8/12/20%, Iron will (top 50%), Evasion (top 40%), Brake trigger, Shield bash and Spiked shield. The hunt, maze and Glide'n'dive stages apply Turtle shell,

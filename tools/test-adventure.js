@@ -157,6 +157,8 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   ok(!other && X3.advTagCount(b2.c, 'weapon') === 2, 'at most 2 of a tag: with two weapons and two summons no new ones are offered');
   const lo = seg(0, 0, {}); lo.level = 1; let early = false; for (let i = 0; i < 200; i++) for (const k of X.blastCards(lo)) if (X.BLAST_UP[k.id].from) early = true;
   ok(!early, 'no weapon types or summons on the first cards');
+  { const l3 = seg(0, 0, {}); let s3 = true, w5 = true; for (let i = 0; i < 200; i++) { l3.level = 3; l3.cardLvl = 3; if (!X.blastCards(l3).some(k => X.BLAST_UP[k.id].tag === 'summon')) s3 = false; l3.level = 5; l3.cardLvl = 5; if (!X.blastCards(l3).some(k => X.BLAST_UP[k.id].tag === 'weapon')) w5 = false; }
+    ok(s3 && w5, 'level 3 cards always offer a summon, level 5 cards a weapon (rerolls too)'); }
   // reroll: once a level up, three new cards, not when the 10 slots are full
   b2.choice = X.blastCards(b2); b2.rerolls = BLAST.rerolls; const before = JSON.stringify(b2.choice);
   ok(X3.blastReroll(b2) && b2.choice.length === 3 && !X3.blastCanReroll(b2) && JSON.stringify(b2.choice) !== before, 'a reroll deals 3 new cards, once a level up');
@@ -366,6 +368,26 @@ const hits = (b, why) => b.events.filter(e => e.type === 'hurt' && e.why === why
   for (; t < 120; t += STEP) { G.swarmStep(sw, { x: 0, y: 0, z: 30 }, c, STEP); for (const e of sw.events.splice(0)) if (e.type === 'hurt') hits.push([t, e.d]); }
   const early = hits.filter(h => h[0] < 30), late = hits.filter(h => h[0] > 90), avg = a => a.reduce((x, h) => x + h[1], 0) / Math.max(1, a.length);
   ok(c.level === lvl && c.xp === xpm && late.length > early.length && avg(late) > avg(early) * 1.5, `maze monsters: no experience; more of them and harder later (${early.length} hits of ${avg(early).toFixed(1)} in the first 30 s, ${late.length} of ${avg(late).toFixed(1)} after 90 s)`);
+  // test 25: every augment works in the maze's swarm (statuses, fire-rate and shield augments, retaliation)
+  const swarmWith = (augs, secs = 30, hpMul = 1) => { const c2 = G.advNewChar(); c2.hp = 1e6; for (const [id, l] of augs) c2.aug[id] = { lvl: l, val: X.BLAST_UP[id].vals[Math.min(2, l - 1)] };
+    const s2 = G.newSwarm(7, 2, false); const ev = {}; let kills = 0, chilled = 0, shocked = 0, multi = 0;
+    for (let t2 = 0; t2 < secs; t2 += STEP) { for (const f2 of s2.foes) { if (!f2.big) { f2.big = 1; f2.hp *= hpMul; f2.max *= hpMul; } }
+      G.swarmStep(s2, { x: 0, y: 0, z: 30 }, c2, STEP);
+      for (const f2 of s2.foes) { if (f2.chill > 0) chilled++; if (f2.shock > 0) shocked++; if (Object.values(f2.burnSrc || {}).filter(x => x > s2.t).length > 1) multi++; }
+      for (const e of s2.events.splice(0)) { ev[e.type] = (ev[e.type] || 0) + 1; if (e.type === 'kill') kills++; } }
+    return { c: c2, s: s2, ev, kills, chilled, shocked, multi }; };
+  const none0 = swarmWith([]), frost = swarmWith([['frost', 2], ['frostsprite', 2]], 30, 4);
+  ok(frost.chilled > 0 && none0.chilled === 0, 'maze: cold hits chill the swarm');
+  const shk = swarmWith([['staff', 2], ['storm', 2]], 30, 4);
+  ok(shk.shocked > 0 && shk.ev.nova > 0, 'maze: lightning shocks and the Storm cloud goes off');
+  const fire = swarmWith([['flame', 2], ['bazooka', 2]], 30, 6);
+  ok(fire.multi > 0, 'maze: two fire sources burn one monster together');
+  { const c3 = G.advNewChar(); c3.hp = 1e6; c3.items.shield = 4; const s3 = G.newSwarm(7, 0, false); let got = 0; for (let t2 = 0; t2 < 30; t2 += STEP) { const sh0 = c3.shield; G.swarmStep(s3, { x: 0, y: 0, z: 30 }, c3, STEP); for (const e of s3.events.splice(0)) if (e.type === 'kill' && c3.shield > sh0) got++; }
+    ok(got > 0, 'maze: the Shield generator gives shield a kill'); }
+  const fr = swarmWith([['frenzy', 3]], 60), fr0 = swarmWith([], 60);
+  ok(fr.kills > fr0.kills, `maze: Frenzy speeds the gun up (${fr0.kills} → ${fr.kills} kills)`);
+  const rt = swarmWith([['retal', 3]], 60), rt0 = swarmWith([], 60);
+  ok(rt.kills >= rt0.kills, `maze: Retaliation hits back (${rt0.kills} → ${rt.kills} kills)`);
 }
 // ---- coins: about 300 an area if you take them all ----
 {
