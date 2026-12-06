@@ -481,7 +481,11 @@ wrapper that shows that file offline.
   too (the user: else it's too easy), `respawnInv` 3 s unhurtable; test 14 (the user: so players see what's going on):
   you're put back on the ride ~2.5 s before the arena (like the Test screen's "the stage") and glide in again to a fresh
   boss (`b.boss` cleared, `blastStage` makes a new one); **Hard the same** since test 13 (the user's call; was back to
-  the checkpoint). Hard bosses have `hardHp` 1.4× health and attack `hardEvery` 0.75× as far apart. **Sounds** (test 11, the
+  the checkpoint). Hard bosses attack `hardEvery` 0.75× as far apart and keep attacking during a sweep's wind-up, but
+  (test 18, the user: on Hard you died to "random stuff" even dodging every big attack; a perfect bot took ~400 a
+  Bigfoot fight from attacks landing together) **no attack is timed to land within `apart` 1.2 s of another** (the
+  sweep, volleys, rain, rockets), so each can be dodged on its own; `hardHp` 1 (was 1.4: with Hard's monster health it
+  made Hard bosses ~2.9× Normal's and fights ~2 minutes). Perfect bot vs Hard Bigfoot: ~140 damage, ~80 s. **Sounds** (test 11, the
   user couldn't tell if a hit landed): a big attack sounds when it starts (`windup` roar with alarm beeps for the sweep,
   `snarl` for the bite, a whistle for rain, a growl for volleys), a `whoosh` as the tail swings in, and then either
   `smashed` (the coaster being smashed: every big hit, crashes included) or a miss: `thud` + DODGED! (the sweep, a
@@ -629,7 +633,7 @@ wrapper that shows that file offline.
   builds) at 0.92 with sensible picks finishes about half (test 16: 5 of 9), stuck in rides and stages, not bosses;
   **Hard with random picks and perfect play (skill 1) finishes under 1 in 10** (the user's target; test 16: 1 of 10).
   Normal (test 16): sensible picks 8 of 8, random about 1 in 3 (4 of 12), bad 0 of 4. Test 17 (with show pieces): Hard
-  random/perfect 0 of 10, Hard sensible 3 of 9, Normal sensible 7 of 8, Normal random 8 of 24 (`SEED=n` shifts the
+  random/perfect 0 of 10, Hard sensible 3 of 9 (test 18: 5 of 9), Normal sensible 7 of 8, Normal random 8 of 24 (`SEED=n` shifts the
   sim's seeds for bigger samples). The maze is simulated
   roughly (the swarm for ~5 s a loop, a crash now and then).
   `node tools/test-adventure.js` must pass (every ride only close tracks (2-4), ~90 s, walls/blocks/bars/rockfalls in
