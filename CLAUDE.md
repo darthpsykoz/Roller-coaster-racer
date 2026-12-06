@@ -496,7 +496,17 @@ wrapper that shows that file offline.
   `rangedHp` 0.6 (test 12, doubled: the user killed the space boss in seconds). The test bot (`blastBot`) beats them: it jumps sweeps (or hops out if it's been on the
   inner track a while), leaves the inner track a second before the bite, hops back in, jumps rockets, flies once the tank is full.
   **Rides** (`blastRun`; test 5, the user: the far split with a blocked branch was hard to spot and its warning too long,
-  so it's gone): **always 2-4 close tracks** (`gap` 60 apart that split and merge, corkscrew twists; jump across with
+  so it's gone). **Show pieces** (test 17, the user: rides were too flat; like Coin Run's): **vertical loops** (R
+  `show.loopR(m)`, drifting sideways by the tracks' width + 200 so they come out beside the way in; all lanes go round
+  side by side, upside down at the top) and **spirals** (`helix`: a flat turn of radius `helixR(m)` climbing `climb`
+  200, banked, then level past the spiral and a plunge back down); per ride `show.loops(zi)` 1 → 3 and `helix(zi)` 1
+  from the cave (about 5% of a plains ride, 31% of a space one); `blastShowPts` makes them in their own frame and
+  `blastRun` splices them into the wandering line (what follows moves with their end; each starts on the 3-unit grid;
+  `p.lu` up hints → `blastUps`), in a stretch made long enough for them, never in the run-out to the stage; `T.shows`;
+  no obstacles on them or 1.5 s after, 8 coins round each (`show.coins`); hills flatten near their starts (a spiral
+  passes back over the way in); no pillars through them; sideways in `blastPt` = up × forward (lanes keep their sides
+  upside down); the camera keeps its heading while the track points up, down or back. Hills: three waves up to (12 + 14
+  × area) high, each under ~9° of slope; turns `0.5 + 0.12 × area` rad. **Always 2-4 close tracks** (`gap` 60 apart that split and merge, corkscrew twists; jump across with
   ← → / ◀ ▶ taps). Obstacle rows dealt from a bag (`obs.bag`, so every ride has each): striped **walls** (jump across;
   every wall has a free line beside it), **blocks** (Jump), **bars** on some lines (`beam`, hold ← or → to lean away:
   hit unless `tilt × side < −0.5`; a jump doesn't help; a free line beside), a **rockfall** over the lines, sometimes
@@ -618,7 +628,9 @@ wrapper that shows that file offline.
   about 1 in 6 (test 15: more situational augments), bad picks get stuck in the cave, the sea or the mountains; Hard (test 7, the user: only very good and a bit lucky
   builds) at 0.92 with sensible picks finishes about half (test 16: 5 of 9), stuck in rides and stages, not bosses;
   **Hard with random picks and perfect play (skill 1) finishes under 1 in 10** (the user's target; test 16: 1 of 10).
-  Normal (test 16): sensible picks 8 of 8, random about 1 in 3 (4 of 12), bad 0 of 4. The maze is simulated
+  Normal (test 16): sensible picks 8 of 8, random about 1 in 3 (4 of 12), bad 0 of 4. Test 17 (with show pieces): Hard
+  random/perfect 0 of 10, Hard sensible 3 of 9, Normal sensible 7 of 8, Normal random 8 of 24 (`SEED=n` shifts the
+  sim's seeds for bigger samples). The maze is simulated
   roughly (the swarm for ~5 s a loop, a crash now and then).
   `node tools/test-adventure.js` must pass (every ride only close tracks (2-4), ~90 s, walls/blocks/bars/rockfalls in
   each, never underground, walls and bars with a free track beside; an area = maze, glide, hunt, boss; the dodges:
@@ -628,7 +640,8 @@ wrapper that shows that file offline.
   mothership; crash 50 → 30 with Bumpers; shield only vs monsters,
   the shield takes crashes too and holds 25 at most; regen ≤ 2/s; no vampire; 5+ augments a tag, base crits 10%, each of test 15's augments; 10 slots, level cap 3, Mastery to 6; every augment tagged, 3 cards of 3 tags, at most 2 a tag, weapons/summons not on the first cards, the reroll (once, not with 10 fixed); each weapon type, two stacking, the Flamethrower's burn spreading, the Sword's slashes; Frenzy, Rage, Brutal crits, Overshield; the fairy mends; jump augments on a jump across; Pounce; Brake guard; old saves converted; upgrades cost 100, 200, 300; 200-330 coins on
   an area's rides; full health after a segment; double jump, Stomp wave, Brake
-  blast; hunt: aim-only gun, survive 60 s; Glide'n'dive arena: no gun, a car on the rails 50, a fast dive smashes, a slow one 50, all smashed = experience, the bot clears one; maze: the hand-over, 8 → 20 loops, its monsters give no experience and get worse; Normal finishes runs; doing nothing loses; determinism).
+  blast; rides: loops and spirals (more with the area), no ride running into itself, nothing to dodge on them, lanes
+  keeping their sides at a loop's top; hunt: aim-only gun, survive 60 s; Glide'n'dive arena: no gun, a car on the rails 50, a fast dive smashes, a slow one 50, all smashed = experience, the bot clears one; maze: the hand-over, 8 → 20 loops, its monsters give no experience and get worse; Normal finishes runs; doing nothing loses; determinism).
 
 - **A level is a maze of loops.** Each loop is a one-way closed circuit inside one
   grid cell: a flat grid (2D) or stacked floors (3D).

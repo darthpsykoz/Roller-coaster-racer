@@ -72,7 +72,7 @@ if (require.main === module) {
   const runs = +(process.argv[2] || 3), skill = +(process.argv[3] || 0.9), maxTries = +(process.argv[4] || 12), hard = !!process.env.HARD;
   console.log(`${hard ? 'Hard' : 'Normal'}: ${runs} runs, skill ${skill}, up to ${maxTries} tries per checkpoint`);
   for (let r = 0; r < runs; r++) {
-    const t0 = Date.now(), res = campaign(1000 + r * 37, { hard, skill, maxTries, log: !!process.env.LOG });
+    const t0 = Date.now(), res = campaign(1000 + r * 37 + (+process.env.SEED || 0), { hard, skill, maxTries, log: !!process.env.LOG });
     const at = res.done ? 'FINISHED' : `stuck in ${BLAST.zones[Math.floor(res.reached / BLAST.segs)]} (${res.reached % BLAST.segs ? 'before the boss' : 'its first stages'})`;
     console.log(`run ${r + 1}: ${at}; tries by area ${res.triesBy.join(' ')}; level ${res.ch.level}; out in ${JSON.stringify(res.deaths)} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
   }

@@ -40,6 +40,25 @@ const none = { jump: false, hop: 0, lean: 0, brake: false };
   ok(minZ > 5, `tracks never underground (lowest ${minZ.toFixed(0)})`);
   ok(wallsOk, 'every wall and bar has a free track next to it');
   ok(sorted, 'obstacles in order');
+  // test 17 (the user: rides were too flat): loops and spirals like Coin Run's, more with the area; no track runs into
+  // another part of itself; nothing to dodge on them; lanes keep their sides upside down
+  { const per = [], clean = []; let clear = true, noObs = true, sides = true;
+    for (let zi = 0; zi < 7; zi++) { let n = 0;
+      for (const k of [0, 1]) { const b = seg(zi, k), T = b.tracks[0]; n += T.shows.length;
+        if (T.obs.some(o => T.shows.some(f => o.s > f.s0 - 50 && o.s < f.s1 + 50))) noObs = false;
+        const pts = []; for (let s = 0; s < T.L; s += 20) { const nn = X.blastN(T, s); for (let j = 0; j < nn; j++) pts.push({ s, q: X.blastPt(T, s, X.blastLaneLat(T, s, j), 0) }); }
+        for (let a = 0; a < pts.length; a += 3) for (let c = a + 1; c < pts.length; c++) { if (Math.abs(pts[a].s - pts[c].s) < 500) continue; const A = pts[a].q, B = pts[c].q; if (Math.hypot(A.x - B.x, A.y - B.y) < 40 && Math.abs(A.z - B.z) < 90) clear = false; }
+        const lp = T.shows.find(f => f.kind === 'loop');
+        if (lp) { const sm = (lp.s0 + lp.s1) / 2, top = X.blastPt(T, sm, 0, 0), l = X.blastPt(T, sm, -60, 0), r = X.blastPt(T, sm, 60, 0), l0 = X.blastPt(T, lp.s0 - 30, -60, 0), r0 = X.blastPt(T, lp.s0 - 30, 60, 0);
+          const side0 = (r0.x - l0.x) * -Math.sin(0) + (r0.y - l0.y), side1 = (r.x - l.x) * (r0.x - l0.x) + (r.y - l.y) * (r0.y - l0.y);
+          if (!(top.uz < -0.5 && side1 > 0)) sides = false; }
+      }
+      per.push(n);
+    }
+    ok(per[0] >= 2 && per[6] > per[0] && per.every((n, i) => i === 0 || n >= per[i - 1] - 2), `show pieces on two rides an area: ${per.join(', ')} (plains → space)`);
+    ok(clear, 'no ride runs into another part of itself (loops, spirals, hills)');
+    ok(noObs, 'nothing to dodge on a loop or spiral');
+    ok(sides, 'upside down at a loop\'s top, the lanes keep their sides'); }
   const plan = G.advPlan(7, 2);
   ok(plan.join() === 'maze,glide,hunt,boss' && BLAST.segs === 4, `an area: ${plan.join(', ')}`);
 }
